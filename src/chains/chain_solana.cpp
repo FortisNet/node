@@ -58,7 +58,7 @@ void append_js_string(const Value* v, OutBuffer& out) {
     case tj::Type::kNull: out.Text("null"); return;
     case tj::Type::kTrue: out.Text("true"); return;
     case tj::Type::kFalse: out.Text("false"); return;
-    case tj::Type::kNumber: JsNumberText(v->number, number, sizeof(number)); out.Text(number); return;
+    case tj::Type::kNumber: ShortestNumberText(v->number, number, sizeof(number)); out.Text(number); return;
     case tj::Type::kString: out.Append(v->text, v->length); return;
     case tj::Type::kObject: out.Text("[object Object]"); return;
     case tj::Type::kArray:
@@ -264,7 +264,7 @@ bool SolanaDriver::Balances(Context& ctx, const Network& network, const char* ad
         error->Upstream("token amount is not an integer");  // BigInt() SyntaxError
         return false;
       }
-      const double shown = JsNumber(tj::Get(token_amount, "uiAmountString"));
+      const double shown = CoerceNumber(tj::Get(token_amount, "uiAmountString"));
       const double fallback = codec::provider_text::ToNumber(amount->text, amount->length) / pow(10, decimals->number);
       MintTotal* found = nullptr;
       for (size_t k = 0; k < count; ++k) {

@@ -69,7 +69,7 @@ struct Canon {
     memcpy(copy, start, length);
     copy[length] = '\0';
     const double value = strtod(copy, nullptr);
-    if (isfinite(value)) hb::AppendJsNumber(*out, value);
+    if (isfinite(value)) hb::AppendNumber(*out, value);
     else out->Text("null");
     return true;
   }

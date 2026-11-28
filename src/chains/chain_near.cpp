@@ -113,7 +113,7 @@ bool view_json(Arena& arena, const Call& call, Value** parsed) {
   if (!buffer) return false;
   for (uint32_t i = 0; i < bytes->count; ++i) {
     // Buffer.from(array): each element is ToNumber(x) & 255.
-    const double d = JsNumber(bytes->items[i]);
+    const double d = CoerceNumber(bytes->items[i]);
     double t = isfinite(d) ? trunc(d) : 0;
     t = fmod(t, 256);
     if (t < 0) t += 256;
@@ -298,7 +298,7 @@ bool height_of(void* opaque, const Value* row, double* height) {
   if (!row || row->type == tj::Type::kNull) w->failed = true;
   const Value* value = tj::Get(tj::Get(row, "block"), "block_height");
   if (!value || value->type == tj::Type::kNull) return false;
-  *height = JsNumber(value);
+  *height = CoerceNumber(value);
   return true;
 }
 

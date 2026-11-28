@@ -2,9 +2,10 @@
 // (docs/compat-decisions.md, "Replaced behaviours" and "Expectation
 // mapping in the replay tests").
 //
-// The fixtures record the earlier TypeScript implementation's answers. The
-// oracle replays keep them and map a recorded answer to this server's answer
-// with the helpers below, so each removed behaviour is named in one place.
+// The replay fixtures were captured from the implementation this node was
+// ported from. The replays keep them and map a captured answer to this
+// node's answer with the helpers below, so each removed behaviour is named
+// in one place.
 // Host-only test code.
 #pragma once
 

@@ -16,7 +16,7 @@
 #include "threading.h"
 #include "token_json.h"
 #include "provider_text.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -779,9 +779,9 @@ bool LoadProviderSettings(const CrossChainConfig& config, ProviderSettings* out)
   // zod url() on every entry (loadConfig refuses the process otherwise), then
   // apiRoots(): trailing slashes removed, the first root of each WHATWG
   // origin kept. NativeConfig already holds only trimmed https:// entries.
-  auto scratch_storage = base::AllocateStorage<fortis::compat::url::UrlScratch>(sizeof(fortis::compat::url::UrlScratch));
+  auto scratch_storage = base::AllocateStorage<fortis::codec::url::UrlScratch>(sizeof(fortis::codec::url::UrlScratch));
   auto* scratch = scratch_storage.get();
-  auto parsed_storage = base::AllocateStorage<fortis::compat::url::Url>(sizeof(fortis::compat::url::Url));
+  auto parsed_storage = base::AllocateStorage<fortis::codec::url::Url>(sizeof(fortis::codec::url::Url));
   auto* parsed = parsed_storage.get();
   char origins[kMaxMayaRoots][512]{};
   bool ok = scratch && parsed && config.maya_node_url_count <= kMaxMayaRoots;
@@ -789,12 +789,12 @@ bool LoadProviderSettings(const CrossChainConfig& config, ProviderSettings* out)
     char root[512];
     snprintf(root, sizeof(root), "%s", config.maya_node_urls[i]);
     size_t length = strlen(root);
-    ok = fortis::compat::url::Parse(root, length, nullptr, parsed, scratch);
+    ok = fortis::codec::url::Parse(root, length, nullptr, parsed, scratch);
     while (length && root[length - 1] == '/') root[--length] = '\0';
-    if (!ok || !length || !fortis::compat::url::Parse(root, length, nullptr, parsed, scratch)) continue;
-    const fortis::compat::url::View protocol = fortis::compat::url::Protocol(*parsed);
-    const fortis::compat::url::View host = fortis::compat::url::Host(*parsed);
-    const fortis::compat::url::View path = fortis::compat::url::Pathname(*parsed);
+    if (!ok || !length || !fortis::codec::url::Parse(root, length, nullptr, parsed, scratch)) continue;
+    const fortis::codec::url::View protocol = fortis::codec::url::Protocol(*parsed);
+    const fortis::codec::url::View host = fortis::codec::url::Host(*parsed);
+    const fortis::codec::url::View path = fortis::codec::url::Pathname(*parsed);
     if (protocol.length != 6 || memcmp(protocol.data, "https:", 6) != 0) continue;
     char origin[512];
     snprintf(origin, sizeof(origin), "https://%.*s", static_cast<int>(host.length), host.data);

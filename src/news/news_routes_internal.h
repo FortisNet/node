@@ -6,7 +6,7 @@
 #include "news_routes.h"
 
 #include "device_enrollment.h"
-#include "js_case.h"
+#include "ascii_case.h"
 #include "json_document_writer.h"
 #include "proto_wire.h"
 #include "news_json.h"

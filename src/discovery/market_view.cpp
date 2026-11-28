@@ -1,9 +1,10 @@
 #include "ownership.h"
 #include "market_view.h"
 
-#include "js_case.h"
+#include "ascii_case.h"
+#include "date_parse.h"
 #include "threading.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <mbedtls/sha256.h>
@@ -14,7 +15,7 @@
 namespace fortis::discovery::market_view {
 namespace {
 
-using codec::history_batch::AppendJsNumber;
+using codec::history_batch::AppendNumber;
 using codec::history_batch::AppendJsonString;
 
 const codec::BoundedJsonToken* field(const codec::BoundedJsonDocument& document, uint32_t row,
@@ -34,7 +35,7 @@ bool number(const codec::BoundedJsonDocument& document, uint32_t row, const char
 void append_number(OutBuffer& out, const codec::BoundedJsonDocument& document, uint32_t row,
                    const char* name) {
   double value = 0;
-  if (number(document, row, name, &value)) AppendJsNumber(out, value);
+  if (number(document, row, name, &value)) AppendNumber(out, value);
   else out.Text("null");
 }
 
@@ -64,9 +65,9 @@ bool AppendMarketEntry(const codec::BoundedJsonDocument& document, uint32_t row,
   out.Text(",\"symbol\":");
   if (string_field(document, row, "symbol", scratch, sizeof(buffers->text), &length)) {
     size_t mapped = 0;
-    // Display text, not an identifier: the full Unicode upper-casing stays
+    // Display text: upper-cased in ASCII only, so "ß" stays "ß"
     // (compat-decisions.md#js-case).
-    if (!compat::JsToUpperCase(scratch, length, upper, sizeof(buffers->upper), &mapped)) return false;
+    if (!codec::AsciiToUpperCase(scratch, length, upper, sizeof(buffers->upper), &mapped)) return false;
     AppendJsonString(out, upper, mapped);
   } else {
     out.Text("null");
@@ -94,7 +95,7 @@ bool AppendMarketEntry(const codec::BoundedJsonDocument& document, uint32_t row,
   // int(): Math.trunc of a finite number (-0.5 truncates to -0, written 0).
   out.Text(",\"marketCapRank\":");
   double rank = 0;
-  if (number(document, row, "market_cap_rank", &rank)) AppendJsNumber(out, trunc(rank));
+  if (number(document, row, "market_cap_rank", &rank)) AppendNumber(out, trunc(rank));
   else out.Text("null");
   static constexpr Numeric kTrailing[] = {
     {"fdvUsd", "fully_diluted_valuation"},
@@ -150,7 +151,7 @@ bool AppendMarketEntry(const codec::BoundedJsonDocument& document, uint32_t row,
       if (skip) { --skip; continue; }
       if (!first) out.Byte(',');
       first = false;
-      AppendJsNumber(out, value);
+      AppendNumber(out, value);
     }
   }
   out.Text("],\"logoMediaKey\":");
@@ -168,92 +169,9 @@ bool RowImage(const codec::BoundedJsonDocument& document, uint32_t row, char* ou
          document.DecodeString(index, output, capacity, length);
 }
 
-namespace {
-
-bool digits(const char* text, size_t length, size_t* position, size_t count, int* value) {
-  if (length - *position < count) return false;
-  int result = 0;
-  for (size_t i = 0; i < count; ++i) {
-    const char c = text[*position + i];
-    if (c < '0' || c > '9') return false;
-    result = result * 10 + (c - '0');
-  }
-  *position += count;
-  *value = result;
-  return true;
-}
-
-bool time_part(const char* text, size_t length, size_t* position, bool allow_zone) {
-  int hour = 0, minute = 0, second = 0;
-  bool seconds = false, fraction_nonzero = false;
-  if (!digits(text, length, position, 2, &hour) || *position >= length || text[*position] != ':')
-    return false;
-  ++*position;
-  if (!digits(text, length, position, 2, &minute)) return false;
-  if (*position < length && text[*position] == ':') {
-    ++*position;
-    if (!digits(text, length, position, 2, &second)) return false;
-    seconds = true;
-    if (*position < length && text[*position] == '.') {
-      ++*position;
-      size_t count = 0;
-      while (*position < length && text[*position] >= '0' && text[*position] <= '9') {
-        if (text[*position] != '0') fraction_nonzero = true;
-        ++*position; ++count;
-      }
-      if (!count) return false;
-    }
-  }
-  static_cast<void>(seconds);
-  if (minute > 59 || second > 59 || hour > 24) return false;
-  if (hour == 24 && (minute || second || fraction_nonzero)) return false;
-  if (!allow_zone || *position == length) return true;
-  const char zone = text[*position];
-  if (zone == 'Z' || zone == 'z') return ++*position == length;
-  if (zone != '+' && zone != '-') return false;
-  ++*position;
-  int offset_hour = 0, offset_minute = 0;
-  if (!digits(text, length, position, 2, &offset_hour) || *position >= length || text[*position] != ':')
-    return false;
-  ++*position;
-  if (!digits(text, length, position, 2, &offset_minute)) return false;
-  return offset_hour <= 23 && offset_minute <= 59 && *position == length;
-}
-
-}  // namespace
-
 bool DateParseValid(const char* text, size_t length) {
-  size_t position = 0;
-  int year = 0, month = 1, day = 1;
-  if (length && (text[0] == '+' || text[0] == '-')) {
-    const bool negative = text[0] == '-';
-    position = 1;
-    if (!digits(text, length, &position, 6, &year)) return false;
-    if (negative && year == 0) return false;  // -000000
-  } else if (!digits(text, length, &position, 4, &year)) {
-    return false;
-  }
-  if (position < length && text[position] == '-') {
-    ++position;
-    if (!digits(text, length, &position, 2, &month)) return false;
-    if (position < length && text[position] == '-') {
-      ++position;
-      if (!digits(text, length, &position, 2, &day)) return false;
-    }
-  }
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  if (position == length) return true;
-  const char separator = text[position];
-  if (separator == 'T' || separator == 't') {
-    ++position;
-    return time_part(text, length, &position, true);
-  }
-  if (separator == ' ' && position == 10) {
-    // V8's legacy parser: "YYYY-MM-DD HH:mm[:ss[.fff]]" in local time.
-    ++position;
-    return time_part(text, length, &position, false) && position == length;
-  }
-  return false;
+  double ignored = 0;
+  return codec::ParseDate(text, length, &ignored);
 }
 
 namespace {
@@ -263,8 +181,8 @@ namespace {
 // instead of sharing unguarded static buffers.
 fortis::base::Mutex g_url_mutex;
 struct UrlWorkspace {
-  fortis::compat::url::Url url;
-  fortis::compat::url::UrlScratch scratch;
+  fortis::codec::url::Url url;
+  fortis::codec::url::UrlScratch scratch;
 };
 std::unique_ptr<UrlWorkspace, base::StorageDeleter> g_url_workspace;
 
@@ -274,9 +192,9 @@ bool IsHttpUrl(const char* raw, size_t raw_length) {
   fortis::base::LockGuard g_url_lock(g_url_mutex);
   if (!g_url_workspace) g_url_workspace = base::AllocateStorage<UrlWorkspace>(sizeof(UrlWorkspace));
   bool http = false;
-  if (g_url_workspace && fortis::compat::url::Parse(raw, raw_length, nullptr, &g_url_workspace->url,
+  if (g_url_workspace && fortis::codec::url::Parse(raw, raw_length, nullptr, &g_url_workspace->url,
                                             &g_url_workspace->scratch)) {
-    const fortis::compat::url::View protocol = fortis::compat::url::Protocol(g_url_workspace->url);
+    const fortis::codec::url::View protocol = fortis::codec::url::Protocol(g_url_workspace->url);
     http = (protocol.length == 5 && memcmp(protocol.data, "http:", 5) == 0) ||
            (protocol.length == 6 && memcmp(protocol.data, "https:", 6) == 0);
   }

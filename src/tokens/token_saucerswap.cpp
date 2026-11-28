@@ -10,7 +10,7 @@
 #include "token_liquidity.h"
 #include "provider_text.h"
 #include "token_views.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -55,11 +55,11 @@ const char* well_formed(Arena& a, const char* text, size_t length, size_t* out_l
 
 // The URL parser's working memory, allocated once per projection.
 struct UrlWork {
-  std::unique_ptr<compat::url::UrlScratch, base::StorageDeleter> scratch;
-  std::unique_ptr<compat::url::Url, base::StorageDeleter> parsed;
+  std::unique_ptr<codec::url::UrlScratch, base::StorageDeleter> scratch;
+  std::unique_ptr<codec::url::Url, base::StorageDeleter> parsed;
   UrlWork()
-      : scratch(base::AllocateStorage<compat::url::UrlScratch>(sizeof(compat::url::UrlScratch))),
-        parsed(base::AllocateStorage<compat::url::Url>(sizeof(compat::url::Url))) {}
+      : scratch(base::AllocateStorage<codec::url::UrlScratch>(sizeof(codec::url::UrlScratch))),
+        parsed(base::AllocateStorage<codec::url::Url>(sizeof(codec::url::Url))) {}
   ~UrlWork() = default;
   UrlWork(const UrlWork&) = delete;
   UrlWork& operator=(const UrlWork&) = delete;
@@ -74,10 +74,10 @@ Value* safe_https(Arena& a, UrlWork& work, const Value* value) {
   size_t length = 0;
   const char* clean = well_formed(a, value->text, value->length, &length);
   if (!clean) return nullptr;
-  if (!compat::url::Parse(clean, length, nullptr, work.parsed.get(), work.scratch.get())) return tj::Null(a);
-  const compat::url::View protocol = compat::url::Protocol(*work.parsed);
+  if (!codec::url::Parse(clean, length, nullptr, work.parsed.get(), work.scratch.get())) return tj::Null(a);
+  const codec::url::View protocol = codec::url::Protocol(*work.parsed);
   if (protocol.length != 6 || memcmp(protocol.data, "https:", 6) != 0) return tj::Null(a);
-  const compat::url::View href = compat::url::Href(*work.parsed);
+  const codec::url::View href = codec::url::Href(*work.parsed);
   return tj::Str(a, href.data, href.length);
 }
 

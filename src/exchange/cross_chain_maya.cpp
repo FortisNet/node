@@ -4,7 +4,7 @@
 // request before the wallet may sign anything.
 #include "cross_chain_deposit_internal.h"
 
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <stdio.h>

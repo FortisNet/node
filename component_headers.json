@@ -93,17 +93,11 @@
         "codec/sandbox_wire.h",
         "codec/json_document_writer.h",
         "codec/text_sanitize.h",
-        "codec/provider_text.h"
-      ],
-      "private": []
-    },
-    "compat": {
-      "public": [
-        "compat/idna.h",
-        "compat/js_case.h",
-        "compat/js_date_parse.h",
-        "compat/js_regex.h",
-        "compat/whatwg_url.h"
+        "codec/provider_text.h",
+        "codec/ascii_case.h",
+        "codec/bounded_regex.h",
+        "codec/date_parse.h",
+        "codec/url.h"
       ],
       "private": []
     },

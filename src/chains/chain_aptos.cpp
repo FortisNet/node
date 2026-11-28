@@ -40,7 +40,7 @@ bool regex_digits_or_empty(const Value* v) {
   if (tj::IsString(v)) return digits_only(v->text, v->length);
   if (tj::IsNumber(v)) {
     char text[64];
-    JsNumberText(v->number, text, sizeof(text));
+    ShortestNumberText(v->number, text, sizeof(text));
     return digits_only(text, strlen(text));
   }
   return false;
@@ -50,7 +50,7 @@ bool regex_digits_or_empty(const Value* v) {
 bool to_big(const Value* v, BigInt* out) {
   if (tj::IsString(v)) return BigInt::ParseDecimal(v->text, v->length, out);
   char text[64];
-  JsNumberText(v->number, text, sizeof(text));
+  ShortestNumberText(v->number, text, sizeof(text));
   return BigInt::ParseDecimal(text, strlen(text), out);
 }
 
@@ -281,7 +281,7 @@ void read_metadata(Arena& a, const Call& call, Meta* meta) {
   }
   double decimals = NAN;
   if (tj::IsNumber(raw)) decimals = raw->number;
-  else if (tj::IsString(raw)) decimals = JsNumber(raw);
+  else if (tj::IsString(raw)) decimals = CoerceNumber(raw);
   if (symbol_length == 0 || !isfinite(decimals) || trunc(decimals) != decimals || decimals < 0 || decimals > 255)
     return;
   meta->symbol = a.CopyText(symbol_text, symbol_length);
@@ -311,7 +311,7 @@ bool build_record(Context& ctx, const Network& network, const char* holder, cons
                                      (hash->type == tj::Type::kNumber && (hash->number == 0 || isnan(hash->number))));
   if (!truthy_hash || !tj::IsString(timestamp)) return true;
   // new Date(Number(timestamp) / 1000): microseconds -> ms (TimeClip).
-  const double ms = JsNumber(timestamp) / 1000;
+  const double ms = CoerceNumber(timestamp) / 1000;
   if (!isfinite(ms) || fabs(ms) > 8.64e15) {
     error->Upstream("aptos tx: invalid timestamp");  // toISOString throws at upsert
     return false;
@@ -348,13 +348,13 @@ bool build_record(Context& ctx, const Network& network, const char* holder, cons
   if (!tj::IsString(hash)) {
     // `${tx.hash}` of a truthy non-string (a number): String(value).
     char text[64];
-    JsNumberText(hash->type == tj::Type::kNumber ? hash->number : 0, text, sizeof(text));
+    ShortestNumberText(hash->type == tj::Type::kNumber ? hash->number : 0, text, sizeof(text));
     record_id = Format(a, "%s:%s", network.id, hash->type == tj::Type::kNumber ? text : "true");
   }
   auto base = [&]() -> bool {
     return tj::Set(a, r, "status", tj::Str(a, failed ? "failed" : "confirmed")) &&
            tj::Set(a, r, "ts", tj::Num(a, trunc(ms))) && tj::Set(a, r, "hash", tj::Clone(a, hash)) &&
-           tj::Set(a, r, "blockNumber", version ? tj::Num(a, JsNumber(version)) : tj::Null(a)) &&
+           tj::Set(a, r, "blockNumber", version ? tj::Num(a, CoerceNumber(version)) : tj::Null(a)) &&
            tj::Set(a, r, "fromAddress", sender ? tj::Clone(a, sender) : tj::Null(a)) &&
            tj::Set(a, r, "feeRaw", pays_fee ? tj::Str(a, fee_text) : tj::Null(a)) &&
            tj::Set(a, r, "feeDecimals", pays_fee ? tj::Num(a, native_decimals) : tj::Null(a)) &&
@@ -517,7 +517,7 @@ bool AptosSource::Fetch(Context& ctx, const Network& network, const char* addres
     Call calls[kHydrationConcurrency];
     for (size_t i = 0; i < n; ++i) {
       char number[48];
-      JsNumberText(versions[start + i], number, sizeof(number));
+      ShortestNumberText(versions[start + i], number, sizeof(number));
       // `${fullnode}/transactions/...`: joinUrl would drop a trailing "/" the
       // TypeScript template keeps, so put it back into the path.
       const Value* path = Format(a, "%s/transactions/by_version/%s", trailing_slash ? "/" : "", number);

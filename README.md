@@ -87,7 +87,7 @@ The API is described by [contracts/openapi.base.yaml](contracts/openapi.base.yam
 | Component | Responsibility |
 | --- | --- |
 | `src/app` | Configuration, dependency composition, worker ownership and ordered shutdown |
-| `src/http`, `src/codec` | Bounded HTTP/HTTPS, JSON and protobuf serialization |
+| `src/http`, `src/codec` | Bounded HTTP/HTTPS, JSON and protobuf serialization, and the node's date, case, URL and pattern rules |
 | `src/storage` | Checksummed append-only KV transactions, recovery, expiry and compaction |
 | `src/auth` | Device enrollment, rotation, revocation and attestation |
 | `src/networks`, `src/chains`, `src/wallet` | Network catalog, chain adapters, address views and wallet synchronization |
@@ -95,7 +95,7 @@ The API is described by [contracts/openapi.base.yaml](contracts/openapi.base.yam
 | `src/discovery`, `src/tokens` | Market discovery and token views |
 | `src/news`, `src/ai`, `src/exchange` | News/media, durable AI jobs and exchange integrations |
 | `src/operations` | Health, metrics, public status/error pages and diagnostic persistence |
-| `src/base`, `src/compat`, `src/crypto` | Ownership, concurrency, compatibility contracts and cryptographic glue |
+| `src/base`, `src/crypto` | Ownership, concurrency and cryptographic glue |
 | `src/security` | Redaction of secrets from diagnostic and AI text |
 | `contracts`, `proto/schema` | Project-owned generator inputs and wire schemas |
 | `tests`, `scripts` | Native units, independent replays, analysis and build/deployment tools |
@@ -214,8 +214,8 @@ make verify
 This is the gate, and it runs in a container it builds itself, so Docker
 must be running. It builds with Clang and GCC with warnings as errors, runs
 the Clang Static Analyzer, clang-tidy and Cppcheck, then every unit test
-with both compilers, the checks against recorded JavaScript behaviour and
-the HTTP and TLS replays. The result is
+with both compilers, the checks against the answers pinned in `tests/corpus`
+and the HTTP and TLS replays. The result is
 `build-verify/report.json`: every stage must pass and `inputs_unchanged`
 must be true. `make lean-verify` is a quicker subset for small changes.
 [docs/verification.md](docs/verification.md) has the details, and
@@ -288,9 +288,15 @@ are secrets.
 - **Leftovers of a second build.** The same sources also build as a
   Unikraft unikernel. That build's files are not published yet, so the
   `FORTIS_UNIKRAFT` branches and a few guest-only sources are unused here.
-- **Expected values from an earlier implementation.** The node reproduces
-  the behaviour of an earlier TypeScript service, and many tests record
-  that service's answers. It is not part of this repository.
+- **Expected values that began in an earlier implementation.** The node was
+  ported from an earlier TypeScript service, which is not part of this
+  repository, and many expected values in `tests/corpus` began as that
+  service's recorded answers. They are now the node's own reference and are
+  not regenerated. The node no longer has to match that service: dates,
+  case mapping and URL hosts follow the node's own rules
+  ([docs/compat-decisions.md](docs/compat-decisions.md)), and the expected
+  values those rules changed were rewritten. Source comments and some test
+  names still describe behaviour in JavaScript terms.
 
 ## Contributing
 

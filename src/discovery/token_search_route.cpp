@@ -8,7 +8,7 @@
 // the test clock and jitter arrive only through the DiscoveryCache seams.
 
 #include "device_enrollment.h"
-#include "js_case.h"
+#include "ascii_case.h"
 #include "media_registry.h"
 #include "price_history_batch_codec.h"
 #include "proto_wire.h"
@@ -397,10 +397,10 @@ void append_items_json(OutBuffer& out, const Item* items, size_t count) {
     out.Text(",\"name\":");
     codec::AppendSanitizedJsonString(out, item.name, item.name_length);
     out.Text(",\"decimals\":");
-    hb::AppendJsNumber(out, item.decimals);
+    hb::AppendNumber(out, item.decimals);
     out.Text(item.verified ? ",\"verified\":true,\"holderCount\":" :
                              ",\"verified\":false,\"holderCount\":");
-    if (item.has_holders) hb::AppendJsNumber(out, item.holders);
+    if (item.has_holders) hb::AppendNumber(out, item.holders);
     else out.Text("null");
     out.Text(",\"logoMediaKey\":");
     if (item.has_logo) { out.Byte('"'); out.Text(item.logo); out.Byte('"'); }
@@ -508,7 +508,7 @@ size_t dedupe(Item* items, size_t count) {
   size_t kept = 0;
   for (size_t i = 0; i < count && kept < kMaxItems; ++i) {
     size_t length = 0;
-    if (!fortis::compat::JsToLowerCase(items[i].address, items[i].address_length, lowered[kept],
+    if (!fortis::codec::AsciiToLowerCase(items[i].address, items[i].address_length, lowered[kept],
                                sizeof(lowered[kept]), &length)) continue;
     bool seen = false;
     for (size_t j = 0; j < kept && !seen; ++j)
@@ -598,7 +598,7 @@ bool build_coingecko(TokenSearchState* state, Job& job, Item* items, size_t* cou
     if (!arena_string(state, document, document.FindObjectValue(platforms, job.platform),
                       &raw_address, &raw_length)) continue;
     size_t begin = 0, end = 0;
-    hb::JsTrim(raw_address, raw_length, &begin, &end);
+    hb::TrimWhitespace(raw_address, raw_length, &begin, &end);
     if (begin == end) continue;
     const uint32_t detail_platforms = document.FindObjectValue(root, "detail_platforms");
     if (detail_platforms == codec::kBoundedJsonNoToken ||
@@ -683,7 +683,7 @@ bool build_jupiter(TokenSearchState* state, const codec::BoundedJsonDocument& do
     if (!arena_string(state, document, document.FindObjectValue(row, "id"), &raw, &raw_length))
       continue;
     size_t begin = 0, end = 0;
-    hb::JsTrim(raw, raw_length, &begin, &end);
+    hb::TrimWhitespace(raw, raw_length, &begin, &end);
     const uint32_t places = document.FindObjectValue(row, "decimals");
     double decimals = 0;
     if (begin == end || places == codec::kBoundedJsonNoToken ||
@@ -746,7 +746,7 @@ bool catalog_text(Catalog& catalog, const codec::BoundedJsonDocument& document, 
       !document.DecodeString(index, out, sizeof(catalog.arena) - catalog.used, &decoded))
     return false;
   size_t begin = 0, end = 0;
-  hb::JsTrim(out, decoded, &begin, &end);
+  hb::TrimWhitespace(out, decoded, &begin, &end);
   if (begin == end || hb::Utf16Units(out + begin, end - begin) > max) return false;
   memmove(out, out + begin, end - begin);
   out[end - begin] = '\0';
@@ -765,7 +765,7 @@ bool hex_address(const char* text, size_t length, size_t digits) {
 // decimal(): /^\d+(?:\.\d{1,18})?$/ after trim, and Number() > 0.
 bool positive_decimal(const char* text, size_t length) {
   size_t begin = 0, end = 0;
-  hb::JsTrim(text, length, &begin, &end);
+  hb::TrimWhitespace(text, length, &begin, &end);
   size_t i = begin, digits = 0, fraction = 0;
   bool nonzero = false;
   while (i < end && text[i] >= '0' && text[i] <= '9') { nonzero |= text[i] != '0'; ++i; ++digits; }
@@ -804,7 +804,7 @@ bool chain_matches(const codec::BoundedJsonDocument& document, uint32_t index) {
   static char text[256], scratch[260];
   size_t length = 0;
   if (!document.DecodeString(index, text, sizeof(text), &length)) return false;
-  return hb::JsStringToNumber(text, length, scratch, sizeof(scratch)) == 4663;
+  return hb::NumberFromText(text, length, scratch, sizeof(scratch)) == 4663;
 }
 
 bool parse_catalog(Catalog& catalog, const codec::BoundedJsonDocument& document) {
@@ -903,11 +903,11 @@ bool build_robinhood(TokenSearchState* state, const Job& job, Item* items, size_
     const CatalogAsset& asset = catalog.assets[i];
     if (!asset.active) continue;
     size_t length = 0;
-    bool match = fortis::compat::JsToLowerCase(catalog.arena + asset.symbol, asset.symbol_length, lowered,
+    bool match = fortis::codec::AsciiToLowerCase(catalog.arena + asset.symbol, asset.symbol_length, lowered,
                                        sizeof(lowered), &length) &&
                  contains(lowered, length, job.query, job.query_length);
     if (!match)
-      match = fortis::compat::JsToLowerCase(catalog.arena + asset.name, asset.name_length, lowered,
+      match = fortis::codec::AsciiToLowerCase(catalog.arena + asset.name, asset.name_length, lowered,
                                     sizeof(lowered), &length) &&
               contains(lowered, length, job.query, job.query_length);
     if (!match) continue;
@@ -1316,8 +1316,8 @@ enum class TermStatus : uint8_t { kOk, kInvalid, kMemory };
 
 // searchQuery's q over the raw target (fast-querystring, JS trim, 1..100
 // UTF-16 units; absent, repeated or out of bounds is kInvalid, the bare
-// 400), then the facet's term: trim().toLowerCase() into `term` (100 units
-// lower-case to at most 300 bytes).
+// 400), then the facet's term: trimmed and ASCII lower-cased into `term`
+// (100 units are at most 300 bytes).
 TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* term_length) {
   *term_length = 0;
   const auto query = http::query_string::Query::FromTarget(target);
@@ -1330,14 +1330,14 @@ TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* t
   bool valid = raw_length != SIZE_MAX;
   size_t begin = 0, end = 0;
   if (valid) {
-    hb::JsTrim(memory, raw_length, &begin, &end);
+    hb::TrimWhitespace(memory, raw_length, &begin, &end);
     // Cppcheck 2.13 loses this smart owner's typed element; Clang/GCC reject actual void-pointer arithmetic.
     // cppcheck-suppress arithOperationsOnVoidPointer
     const size_t units = hb::Utf16Units(memory + begin, end - begin);
     valid = units >= 1 && units <= kMaxQueryUnits &&
             // Cppcheck 2.13 loses this smart owner's typed element; Clang/GCC reject actual void-pointer arithmetic.
             // cppcheck-suppress arithOperationsOnVoidPointer
-            fortis::compat::JsToLowerCase(memory + begin, end - begin, term, capacity, term_length);
+            fortis::codec::AsciiToLowerCase(memory + begin, end - begin, term, capacity, term_length);
   }
   memory_storage.reset();
   return valid ? TermStatus::kOk : TermStatus::kInvalid;
@@ -1378,9 +1378,11 @@ TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* t
 //      a generic EVM network for any other eip155:<digits>; else the facet's
 //      RangeError 400 {"error":"BAD_REQUEST","detail":"unknown network: <as
 //      decoded>"} (JSON.stringify'd: a NUL is \u0000, DEL raw).
-// The term is q.trim().toLowerCase() (String.prototype.toLowerCase: U+212A
-// becomes "k", U+0130 "i̇", ẞ stays) and the answer is cached under
-// keys.tokenSearch(network.id, term) — aliases share the canonical entry.
+// The term is q trimmed and lower-cased in ASCII only (non-ASCII characters
+// are kept as typed: compat-decisions.md#js-case), and the answer is cached
+// under keys.tokenSearch(network.id, term) — aliases share the canonical
+// entry. Two spellings that differ only in the case of a non-ASCII letter
+// are therefore two terms and two cache entries.
 //
 // Search by network (each a fresh read only on a cache miss):
 //  - robinhood: the stock-token catalog (GET api.robinhood.com/rhj/assets,

@@ -26,7 +26,7 @@ void append_js_string(const Value* v, OutBuffer& out) {
     case tj::Type::kNull: out.Text("null"); return;
     case tj::Type::kTrue: out.Text("true"); return;
     case tj::Type::kFalse: out.Text("false"); return;
-    case tj::Type::kNumber: JsNumberText(v->number, number, sizeof(number)); out.Text(number); return;
+    case tj::Type::kNumber: ShortestNumberText(v->number, number, sizeof(number)); out.Text(number); return;
     case tj::Type::kString: out.Append(v->text, v->length); return;
     case tj::Type::kObject: out.Text("[object Object]"); return;
     case tj::Type::kArray:

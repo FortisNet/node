@@ -34,7 +34,7 @@ namespace fortis::prices {
 
 namespace {
 using fortis::codec::history_batch::AppendInteger;
-using fortis::codec::history_batch::AppendJsNumber;
+using fortis::codec::history_batch::AppendNumber;
 using fortis::codec::history_batch::AppendJsonString;
 using fortis::codec::history_batch::BatchProtoRequest;
 using fortis::prices::history_batch::HistoryAvailability;
@@ -58,7 +58,7 @@ constexpr size_t kMaxGaps = 8;         // CandleHistory MAX_GAP_REQUESTS
 // one handler that holds work_mutex, so a cached batch always gets a slot.
 constexpr size_t kDeferredSlots = 4;
 constexpr size_t kBatchSlots = kDeferredSlots + 1;
-constexpr int64_t kJsMaxSafeInteger = 9007199254740991LL;
+constexpr int64_t kMaxExactInteger = 9007199254740991LL;
 // Response-size policy (BatchWorstResponseBytes): the handoff copies at most
 // 1 MiB, so a request whose worst-case reply could exceed it is refused
 // before any provider work.
@@ -226,7 +226,7 @@ double json_number(const RequestBody& body, uint32_t index) {
 // refused.
 bool id_string_valid(const char* text, size_t length) {
   size_t begin = 0, end = 0;
-  fortis::codec::history_batch::JsTrim(text, length, &begin, &end);
+  fortis::codec::history_batch::TrimWhitespace(text, length, &begin, &end);
   const size_t units = fortis::codec::history_batch::Utf16Units(text + begin, end - begin);
   return units >= 1 && units <= kMaxIdUnits;
 }
@@ -263,7 +263,7 @@ bool ids_valid(const RequestBody& body, size_t* id_count) {
 // z.coerce.number().int().safe().positive().
 bool integer_valid(double value, int64_t* output) {
   if (!isfinite(value) || floor(value) != value) return false;
-  if (fabs(value) > static_cast<double>(kJsMaxSafeInteger) || !(value > 0)) return false;
+  if (fabs(value) > static_cast<double>(kMaxExactInteger) || !(value > 0)) return false;
   *output = static_cast<int64_t>(value);
   return true;
 }
@@ -338,7 +338,7 @@ bool next_trimmed_id(const RequestBody& body, size_t* cursor, uint32_t* json_chi
     raw = decode_scratch;
   }
   size_t begin = 0, end = 0;
-  fortis::codec::history_batch::JsTrim(raw, raw_length, &begin, &end);
+  fortis::codec::history_batch::TrimWhitespace(raw, raw_length, &begin, &end);
   *text = raw + begin; *length = end - begin;
   return true;
 }

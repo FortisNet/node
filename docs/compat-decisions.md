@@ -4,14 +4,17 @@ This document lists the compatibility decisions of the node: which behaviours
 are its contract with clients, which behaviours of the earlier implementation
 it deliberately does not reproduce, which of them it still reproduces, and
 which rules are security decisions that must never be weakened. Anyone who
-changes request parsing, response encoding or anything under `src/compat/`
-needs it.
+changes request parsing, response encoding, or the node's date, case, URL or
+pattern rules in `src/codec/` needs it.
 
 The node was ported from an earlier TypeScript service (Node.js, Fastify,
 zod, protobuf-es). It first reproduced that service byte for byte.
 Compatibility with it is no longer required: **this server is the contract.**
 A source comment that says "as TypeScript does" describes the current
-behaviour of this server. It is not a requirement to match anything.
+behaviour of this server. It is not a requirement to match anything. Dates,
+case mapping and URL hosts no longer follow JavaScript at all: they follow
+the node's own, smaller rules ([date-parse](#date-parse), [js-case](#js-case),
+[idna](#idna)), and there is no `src/compat/` directory any more.
 
 Codec-level detail (JSON readers, protobuf writer and readers) is in
 [codec-semantics.md](codec-semantics.md). Its "JS parity only" column gives
@@ -31,8 +34,11 @@ implementation, the comment carries a greppable tag:
 `grep -rn 'compat-decisions.md#' src tests` lists the sites. The tag marks
 the defining site of a mechanism, not every caller.
 
-An entry is one behaviour, not one file. A `src/compat/` component whose
-parts fall in different classes appears under each.
+An entry is one behaviour, not one file. A component whose parts fall in
+different classes appears under each. Some entry names (`js-case`,
+`js-regex`, `whatwg-url`) are kept from the time the code emulated
+JavaScript, because source comments link to them; the rules they describe
+are the node's own.
 
 | Class | Meaning | Rule |
 |---|---|---|
@@ -65,12 +71,13 @@ the operator tools.
 | Server order irrelevant | The Robinhood stock catalog (re-sorted by code unit), news (by `publishedAt`), markets (keyed map) |
 | DashPay | The response `name` must equal the lower-case ASCII name the application sent, byte for byte |
 | EVM addresses | Lower-case in sync rows |
-| Dates sent | `DateTime.toUtc().toIso8601String()`: ISO 8601 with `Z` and three or six fractional digits (crash report `occurredAt`, sync `after`, AI `timestamp`). The AI conversation `timestamp` is embedded verbatim in the signed proof message |
+| Dates sent | `DateTime.toUtc().toIso8601String()`: ISO 8601 with `Z` and three or six fractional digits (crash report `occurredAt`, sync `after`, AI `timestamp`). The AI conversation `timestamp` is embedded verbatim in the signed proof message. No other date form is ever sent |
+| URLs sent | None. The application never sends a URL for the node to parse |
 | Dates received | Parsed with `DateTime.parse` / `tryParse`. A device `expiresAt` that does not parse fails enrollment and rotation. A sync change without a parseable `changedAt` is dropped |
 | Query strings | Built by Dio with `Uri.encodeQueryComponent`: **a space is sent as `+`**, everything else outside `A-Za-z0-9-_.~*` as UTF-8 `%XX` (a comma is `%2C`, a colon `%3A`). Every value is a scalar, so no key is repeated. Numbers are decimal digits. The one boolean is the literal `refresh=true` |
 | Path values | Network ids, token ids and refs, news ids and Robinhood contract addresses go through `Uri.encodeComponent`, so a `/` inside an id arrives as `%2F` and a `:` as `%3A`, and must decode **inside one segment**. Addresses, transaction hashes and conversation ids are sent raw |
 | Field presence | Tested with `has…()`: token search `decimals` and `holderCount`, `change24hPct`, the `history` / `failure` oneof of a history batch entry, and the Struct `payload` of a structured read (absent means the response is refused as malformed). A zero that is present and a missing field are different answers |
-| Search text | `q` is user text of any script. Ids that the application lower-cases itself are ASCII |
+| Search text | `q` is user text of any script, sent verbatim. Nothing depends on how the node folds its case. Ids that the application lower-cases itself are ASCII |
 
 ### Operator tools
 
@@ -95,24 +102,29 @@ the operator tools.
    in front of it normalises a query string, joins a repeated header or
    decodes a path. Every rule below applies to the client's own bytes.
 
-## Inventory: `src/compat`
+## Inventory: the node's own text rules
 
-About 16,900 lines, of which about 12,500 are generated tables.
+`src/compat/` is gone. It held code that reproduced JavaScript exactly. What
+replaced it is the node's own definition of each rule, in `src/codec/`:
 
-| Component | Lines | What it is | Callers (modules) | Entries |
-|---|---:|---|---|---|
-| `whatwg_url.{h,cpp}` | 2,050 | A WHATWG URL parser (the behaviour of `new URL()` in Node.js 22, Ada 2.9.2), plus `CanonicalArticleUrl` | news (feed and media fetch, clustering), discovery (`IsHttpUrl`), exchange (provider links, MAYA roots), tokens, wallet | [whatwg-url](#whatwg-url) |
-| `idna.{h,cpp}` + `idna_tables.cpp` | 652 + 8,738 | `to_ascii`: UTS #46 mapping, NFC, punycode, bidi | `whatwg_url.cpp` only | [idna](#idna) |
-| `js_regex.{h,cpp}` | 864 | Bounded backtracking matcher for a fixed ECMAScript subset over UTF-16 | news (`news_text.cpp`), ai (`ai_reply.cpp` secret-request patterns) | [js-regex](#js-regex) |
-| `js_date_parse.{h,cpp}` | 595 | `new Date(string)` as V8 12.4 parses it: the ISO form, then the legacy free-form parser | prices (provider `last_updated`), news (feed dates), ai (proof timestamp), and through `provider_text::DateParse` exchange, tokens, wallet, chains | [date-parse](#date-parse) |
-| `js_case.{h,cpp}` + `js_case_tables.cpp` | 240 + 3,715 | ASCII case mapping for identifiers, and Unicode `toUpperCase` / `toLowerCase` with full special casing for text | prices, providers, discovery, news, ai, tokens | [js-case](#js-case) |
+| Component | What it is | Callers (modules) | Entries |
+|---|---|---|---|
+| `src/codec/url.{h,cpp}` | The URL parser (WHATWG URL Standard syntax, ASCII hosts only), plus `CanonicalArticleUrl` | news (feed and media fetch, clustering), discovery (`IsHttpUrl`), exchange (provider links, MAYA roots), tokens, wallet | [whatwg-url](#whatwg-url), [idna](#idna) |
+| `src/codec/bounded_regex.{h,cpp}` | Bounded backtracking pattern matcher over UTF-16, with step and frame budgets | news (`news_text.cpp`), ai (`ai_reply.cpp` secret-request patterns) | [js-regex](#js-regex) |
+| `src/codec/date_parse.{h,cpp}` | `ParseDate`: ISO 8601 / RFC 3339 and RFC 822 / 1123 / 2822 dates, nothing else | prices (provider `last_updated`), news (feed dates), ai (proof timestamp), discovery (`market_view::DateParseValid`), and through `provider_text::DateParse` exchange, tokens, wallet, chains | [date-parse](#date-parse) |
+| `src/codec/ascii_case.{h,cpp}` | `AsciiToLowerCase` / `AsciiToUpperCase`: the only case mapping | prices, providers, discovery, news, ai, tokens, and through `provider_text::ToLowerCase` / `ToUpperCase` chains, exchange, tokens, wallet | [js-case](#js-case) |
 
-`idna` has exactly one consumer (`whatwg_url.cpp`). `js_date_parse` is reached
-directly and through `provider_text::DateParse` (`src/codec`) and
-`cross_chain_support::DateParse`.
+Removed with it: the V8 date parser emulation, the Unicode case tables, the
+IDNA implementation and its tables (with the vendored Ada IDNA source they
+were generated from), and the tests that proved their equivalence with
+JavaScript.
 
-These modules once lived in `src/compat` and now sit with the component that
-owns what they do. The entries below still describe their rules.
+`ParseDate` is reached directly and through `provider_text::DateParse`
+(`src/codec`), `cross_chain_support::DateParse`, `chains::ParseTime`,
+`news::ParseFeedDate` and `market_view::DateParseValid`.
+
+These modules sit with the component that owns what they do. The entries
+below describe their rules.
 
 | Component | Lines | What it is | Callers (modules) | Entries |
 |---|---:|---|---|---|
@@ -145,6 +157,7 @@ prefix omitted).
 | <a id="path-encoding"></a>path-encoding | A path value is percent-decoded inside its segment (`%2F` does not split it), must be strict UTF-8 and at most 512 bytes | The application and the administrative tool percent-encode ids | Malformed values are refused by the router: [opaque-params](#opaque-params) | `http_server_test.cpp`, token and news replays |
 | <a id="field-presence"></a>field-presence | Explicit-presence protobuf fields (proto3 `optional`, oneof members, sub-messages) are written whenever they are set, **including when the value is zero or the message is empty**. The Struct `payload` of a structured read is always written | The application's `has…()` tests: a present zero and an absent field are different answers, and an absent `payload` is a refused response | [protobuf-es-writer](#protobuf-es-writer) covers implicit-presence scalars only | `proto_wire_golden_test`, Struct replays |
 | <a id="date-output"></a>date-output | The date strings that clients parse (device `expiresAt`, sync `asOf` / `changedAt`, cache `timestamp`, token page `asOf`) are UTC ISO 8601, `YYYY-MM-DDTHH:mm:ss.sssZ` | The application parses them with `DateTime.parse`; the administrative tool compares token page `asOf` values as strings | [date-parse](#date-parse) concerns dates the server **reads** | device, sync and token page replays |
+| <a id="date-parse"></a>date-parse | A date string the server reads (from a client, a provider or a news feed) is a date only in one of two families. **ISO 8601 / RFC 3339**: `YYYY-MM-DD`, or `YYYY-MM-DD` + `T`, `t` or one space + `HH:MM[:SS[.f]]` with 1 to 9 fraction digits (truncated to milliseconds) and an optional zone `Z`, `z`, `±HH:MM` or `±HHMM`; without a zone the time is UTC, and a date alone is midnight UTC. **RFC 822 / 1123 / 2822**: `[Day, ]D Mon YYYY HH:MM[:SS] ZONE` with English three-letter names in any case, a one- or two-digit day, a four-digit year (or two digits: 00-49 are 2000s, 50-99 are 1900s) and the zone `GMT`, `UT`, `UTC`, `Z`, `±HHMM`, EST, EDT, CST, CDT, MST, MDT, PST or PDT. Years 0000 to 9999, real calendar dates only, hour 0-23, no leap second. Everything else is "no date" | The application sends ISO 8601 with `Z` only. Providers send ISO 8601; news feeds send RFC 822 or ISO 8601. A small, strict grammar is easy to state and to test | Refused on purpose: signed and six-digit years, `YYYY-MM`, hour 24, `:60`, a day that does not exist (2026-02-30), month-name free forms ("Jan 2, 2026"), `GMT+1`, parenthesised comments, a comma fraction, more than nine fraction digits, surrounding white space. A provider or feed date in such a form is treated as absent. The code is `codec/date_parse.{h,cpp}` (`codec::ParseDate`) | `date_parse_test.cpp`, `sync_request_test.cpp`, `ai_conversation_test.cpp`, `market_view_test.py`, `news_*` |
 | <a id="snapshot-json"></a>snapshot-json | The `/v1/prices/snapshot` JSON shape; millisecond fields are integer literals | The application drops a row whose millisecond field is not an integer literal | Any change to number output must keep integers as integer literals | `price_snapshot*` tests |
 | <a id="health-status"></a>health-status | `/healthz` (`ok`, `supportedModels`) and `/statusz` (`ok`, `version`, `node` = `native-cpp…`, `uptimeSec`, `stats.window10m`) as `application/json` | Read by the application's health view | - | `smoke.py`, operations tests |
 | <a id="struct-kind"></a>struct-kind | Every `google.protobuf.Value` written has a kind. An absent member is omitted from the Struct, never written as an empty `Value` | Dart `toProto3Json` throws on a `Value` without a kind | This differs from protobuf-es on purpose | Struct replays, `proto_wire_golden_test` |
@@ -172,15 +185,15 @@ contract. Do not reintroduce the earlier behaviour.
 | <a id="fastify-errors"></a>fastify-errors | Body-framing refusals used Fastify's envelope (`statusCode`, `code: FST_ERR_…`, `error`, `message`) and were raised before authentication. A body was written even for HEAD | One envelope for every refusal: `{"error":"<CODE>"}` as `application/json; charset=utf-8`. See [Refusals and their order](#refusals-and-their-order) |
 | <a id="zod-issues"></a>zod-issues | A schema refusal returned `{"error":"BAD_REQUEST","detail":[…]}` with zod issue objects | A schema refusal is `{"error":"BAD_REQUEST"}`. Every bound and every accept/refuse decision is unchanged. String `detail` values that are this server's own messages (for example `"1–100 ids"`, `"unrecognized id"`, `"invalid history range"`, `"invalid protobuf body"`) are kept |
 | <a id="form-bodies"></a>form-bodies | `/v1` POST routes accepted `application/x-www-form-urlencoded` and `text/plain` bodies, then usually refused them at the schema | Both are 415 `UNSUPPORTED_MEDIA_TYPE`. Accepted request types: `application/protobuf`, `application/json`, none |
-| <a id="request-coercion"></a>request-coercion | JSON and query values were coerced as ajv and `z.coerce.number()` do: `Number()` of a string (hex, octal, binary, `Infinity`, empty string is 0), scalars wrapped into arrays, booleans from strings | Strict types. See [Query strings and request types](#query-strings-and-request-types). `history_batch::JsStringToNumber` remains for **provider** payloads only (see [Parity-only behaviours that remain](#parity-only-behaviours-that-remain)) |
+| <a id="request-coercion"></a>request-coercion | JSON and query values were coerced as ajv and `z.coerce.number()` do: `Number()` of a string (hex, octal, binary, `Infinity`, empty string is 0), scalars wrapped into arrays, booleans from strings | Strict types. See [Query strings and request types](#query-strings-and-request-types). `history_batch::NumberFromText` remains for **provider** payloads only (see [Parity-only behaviours that remain](#parity-only-behaviours-that-remain)) |
 | <a id="query-string"></a>query-string | A repeated key became an array (then refused, or first or last by route); a malformed escape was kept verbatim; undecodable input fell back to the raw bytes | The first value wins for a repeated key. A malformed escape, or a component that is not UTF-8 after decoding, is 400. `+` as a space and `%XX` decoding stay ([query-encoding](#query-encoding)) |
 | <a id="js-prototype-keys"></a>js-prototype-keys | `__proto__` keys were skipped, renamed or made the body invalid; a `constructor` object that owned `prototype` made the body invalid | They are ordinary keys and names. A strict schema refuses an unknown key (400 `BAD_REQUEST` after the quota); a non-strict schema ignores it. A `__proto__` map entry of a Bittensor query is an unsupported query, and a Bittensor path that names such a member is an unsupported path (400) |
 | <a id="lone-surrogates"></a>lone-surrogates | Strings could hold lone UTF-16 surrogates: kept by the parser, produced by truncating in the middle of a pair, written as `\udXXX` in JSON and as U+FFFD in protobuf, with a separate rule for stored strings | Strings are valid UTF-8 everywhere. See [Unicode](#unicode) |
-| <a id="js-property-order"></a>js-property-order | Objects were emitted in JavaScript property order (array-index keys first, ascending), in JSON and in Struct map entries | Source order for relayed documents, insertion order for built ones. A duplicate key keeps its first position and its last value. `history_batch::JsArrayIndexKey` remains as an index parser for provider arrays; it sorts nothing |
+| <a id="js-property-order"></a>js-property-order | Objects were emitted in JavaScript property order (array-index keys first, ascending), in JSON and in Struct map entries | Source order for relayed documents, insertion order for built ones. A duplicate key keeps its first position and its last value. `history_batch::ArrayIndexKey` remains as an index parser for provider arrays; it sorts nothing |
 | <a id="protobuf-es-reader"></a>protobuf-es-reader | Request decoders mimicked protobuf-es 2.x: known fields read by declared type whatever the wire type, over-long 32-bit varints truncated, one cursor so that a field could run past its message, a leading BOM dropped from strings | One strict reader, `proto_wire::Reader`. See [Protobuf requests](#protobuf-requests) |
 | <a id="protobuf-es-writer"></a>protobuf-es-writer | Encoders copied different zero tests from protobuf-es: one wrote `-0`, another omitted it | One rule, `proto_wire::PutImplicitDouble`: an implicit-presence double is omitted only when it is positive zero. Negative zero is written, as the [protobuf specification](https://protobuf.dev/programming-guides/proto3/) requires. `optional` fields, oneof members and sub-messages are written whenever set ([field-presence](#field-presence)) |
 | <a id="locale-compare"></a>locale-compare | Sorts approximated `String.prototype.localeCompare` (ICU root collation) | Byte order. `RobinhoodSymbolCompare` orders by the bytes after ASCII lower-casing, a prefix first, then by the symbols' own bytes, which gives a total, deterministic order. The coin-popularity tie-break (`IdCompare`) is plain byte order. Ranking keys are unchanged ([list-order](#list-order)) |
-| <a id="js-case"></a>js-case | Identifiers were case-mapped with the full Unicode tables (ß to SS, Final_Sigma, U+212A KELVIN SIGN to k) | Identifiers use ASCII case mapping (`compat::AsciiToLowerCase` / `AsciiToUpperCase`). Text keeps Unicode mapping. See [Case mapping](#case-mapping) |
+| <a id="js-case"></a>js-case | Identifiers and text were case-mapped with the full Unicode tables (ß to SS, Final_Sigma, U+212A KELVIN SIGN to k) | One case mapping, ASCII only (`codec::AsciiToLowerCase` / `AsciiToUpperCase`, `codec/ascii_case.h`): A-Z and a-z change, every other character is kept. It applies to identifiers, search text, news text and display symbols alike. See [Case mapping](#case-mapping) |
 | <a id="lmdb-msgpack"></a>lmdb-msgpack | Stored NFT and transaction records were rewritten as an lmdb/msgpack round trip left them (replacement of lone surrogates, `__proto__` renamed, a 1,978-byte key limit) | Records are stored as their JSON text, and a cached read answers what was written. An NFT item key over the native 1,024-byte bound is refused. A record written by an earlier version (with U+FFFD or a `__proto_` key) reads as stored; `address_nfts_test.cpp` and `transaction_test.cpp` pin this |
 | <a id="opaque-params"></a>opaque-params | Some routes let a path value with a control character, an empty segment or an over-long value reach the handler, which authenticated first and then refused it | The router refuses such a path with 404 `{"error":"NOT_FOUND"}` for every route, before any handler, without authentication or quota. Percent-decoding of well-formed values, `%2F` inside a value and the 512-byte bound are unchanged ([path-encoding](#path-encoding)) |
 | <a id="node-header-join"></a>node-header-join | A repeated `x-intelligence-authorization` was accepted by the parser and then authorized nothing | The request parser refuses it with 400, like every other repeated credential or framing header ([request-framing](#request-framing)) |
@@ -280,23 +293,28 @@ new 400 on the diagnose route blocks signing.
 
 ### Case mapping
 
-| Site | Kind | Mapping |
+The node has one case mapping, and it is ASCII only: `A-Z` and `a-z` change,
+every other character passes through unchanged (`codec/ascii_case.h`; the
+news text code applies the same rule to its UTF-16 strings). There are no
+Unicode case tables.
+
+| Site | Kind | Consequence of ASCII-only mapping |
 |---|---|---|
-| `providers/price_id_parser.cpp`: network of a contract id, CoinGecko id | identifier | ASCII. A non-ASCII byte fails the id pattern |
-| `prices/coin_price_scheduler.cpp`: provider row `id` | identifier (matched against requested ids) | ASCII |
-| `discovery/price_markets_route.cpp`: requested ids | identifier | ASCII |
-| `discovery/coin_popularity.cpp`: recorded ids | identifier | ASCII |
-| `news/news_routes.cpp`: news id (ULID) | identifier | ASCII |
-| `ai/ai_proof.cpp`: owner id and signer match | identifier (EVM address) | ASCII. The owner id is an HMAC over the lower-cased address, and ASCII mapping gives the same owner id for every `0x` + 40 hex address |
-| `discovery/market_view.cpp`: provider `symbol` upper-casing | display text | Unicode |
-| `tokens/token_comparison_store.cpp`: stored symbol upper-casing | display text | Unicode |
-| `discovery/token_search_route.cpp`: search term, catalog symbol and name matching | user search text | Unicode |
-| `news/news_text.cpp` | news text | Unicode |
-| `codec/provider_text` `ToLowerCase` / `ToUpperCase` (callers in chains, tokens, wallet, exchange) | provider payload values | Unicode |
+| `providers/price_id_parser.cpp`: network of a contract id, CoinGecko id | identifier | None. A non-ASCII byte fails the id pattern |
+| `prices/coin_price_scheduler.cpp`: provider row `id` | identifier (matched against requested ids) | None |
+| `discovery/price_markets_route.cpp`: requested ids | identifier | None |
+| `discovery/coin_popularity.cpp`: recorded ids | identifier | None |
+| `news/news_routes.cpp`: news id (ULID), topic names | identifier | None |
+| `ai/ai_proof.cpp`: owner id and signer match | identifier (EVM address) | None. The owner id is an HMAC over the lower-cased `0x` + 40 hex address |
+| `discovery/market_view.cpp`: provider `symbol` upper-casing | display text | `ß` stays `ß` (not `SS`); a non-ASCII letter keeps its case |
+| `tokens/token_comparison_store.cpp`: stored symbol upper-casing | display text | The same |
+| `discovery/token_search_route.cpp`: search term, catalog symbol and name matching | user search text | Search is case-insensitive for ASCII letters only: `éth` no longer finds `ÉTH`. The term is also part of the `search:` cache key, so two spellings that differ in the case of a non-ASCII letter are two cache entries |
+| `news/news_text.cpp` | news text: feed tag scanning, categories, tickers, headline words, publisher counts | Accented and non-Latin words are compared with their case. The matching itself works on `[a-z0-9]`, so only letters that Unicode lower-cased **into** ASCII (U+212A, U+0130) change a result |
+| `news/news_text.cpp` `CanonicalUrl` fallback | part of a stored news key | A link that the URL parser refuses is keyed by its trimmed, ASCII lower-cased text. See [idna](#idna) |
+| `codec/provider_text` `ToLowerCase` / `ToUpperCase` (callers in chains, tokens, wallet, exchange) | provider payload values: addresses, ids, symbols, labels | None for the ASCII values providers send |
 
 An id or network name with a non-ASCII letter keeps that letter, and a
-Kelvin sign is not `k`. The Unicode tables in `js_case_tables.cpp` stay,
-because search and news use them.
+Kelvin sign is not `k`.
 
 ## Parity-only behaviours that remain
 
@@ -306,10 +324,8 @@ under the stated condition.
 
 | Entry | Behaviour | Native rule | Condition and risk | Code |
 |---|---|---|---|---|
-| <a id="date-parse"></a>date-parse | Date strings are parsed as V8 does: the ISO form, then the legacy free-form parser (month names, `GMT+hh`, parenthesised comments, two-digit years, local-time `YYYY-MM-DD HH:mm`) | A parser for exactly ISO 8601 and RFC 822/1123 dates; anything else is "no date". The ISO form must accept `Z` and `±hh:mm` offsets and one to nine fractional digits, and must keep reading a zone-less date-time as UTC | Clients send ISO 8601 only. News feeds send RFC 822 / RFC 1123 or ISO 8601. Whether every provider sends only those forms has **not** been verified, and many call sites read cross-chain and chain provider payloads. A provider with an unusual date format would lose its dates; for a cross-chain status that is a wrong answer, not a missing decoration. Sample real feed and provider dates first. Medium risk | `compat/js_date_parse.{h,cpp}`, `discovery/market_view.cpp` (`DateParseValid`), callers through `provider_text::DateParse` and `cross_chain_support::DateParse` |
 | <a id="promise-all"></a>promise-all | Concurrent provider calls reproduce `Promise.all` timing: every request is issued before the first answer, and the failure that **settled first** decides the error | Deterministic: the first failure in call order decides | A client sees a failure code, not which sub-call lost the race. High risk: this is concurrency code with a sensitive shutdown order. Change it only when that code is reworked for another reason | `chains/chain_transport.{h,cpp}` (`FirstSettledFailure`) and its callers in chains, exchange, wallet and tokens |
-| js-case (provider values) | `codec/provider_text` `ToLowerCase` / `ToUpperCase` map provider payload values with the Unicode tables | - | They are payload text, not identifiers. See [Case mapping](#case-mapping) | `codec/provider_text.{h,cpp}` |
-| request-coercion (provider values) | `history_batch::JsStringToNumber` converts provider payload strings with ECMAScript `Number()` rules | - | It no longer applies to requests ([request-coercion](#request-coercion)) | callers in chains, tokens, wallet |
+| request-coercion (provider values) | `history_batch::NumberFromText` converts provider payload strings with ECMAScript `Number()` rules | - | It no longer applies to requests ([request-coercion](#request-coercion)) | callers in chains, tokens, wallet |
 | js-prototype-keys (relayed data) | `exchange/cross_chain_support.cpp` drops a `__proto__` member when it copies a provider payload | - | Response side only. Requests treat the key as ordinary ([js-prototype-keys](#js-prototype-keys)) | `exchange/cross_chain_support.cpp` |
 
 ## Security
@@ -319,10 +335,10 @@ them.
 
 | Entry | Behaviour | Why it is security-relevant | Constraint | Tests |
 |---|---|---|---|---|
-| <a id="whatwg-url"></a>whatwg-url | Every URL the server fetches or republishes is parsed by one WHATWG-conformant parser: scheme, credentials, host type (domain / IPv4 / IPv6), port, percent-decoding of the host, IPv4 number forms (`0x7f.1`, `2130706433`) | `news/media_service.cpp` and `news/news_service.cpp` decide from the parsed host and port whether a feed, image or redirect target may be dialled (SSRF). The `https_url` / `safe_https` helpers in exchange, tokens and wallet and `market_view::IsHttpUrl` decide which provider links reach a client. `cross_chain_service.cpp` refuses to start on a bad MAYA root | Do not replace the parser with ad-hoc string checks. The IPv4 number forms and host percent-decoding are exactly what an SSRF filter must normalise | `whatwg_url_test.py`, `media_get_*`, `news_*` |
-| <a id="idna"></a>idna | Non-ASCII and `xn--` hosts go through UTS #46 mapping, normalisation, bidi and joiner checks before the address policy sees them | A host that maps to a different ASCII name after normalisation must be judged by the name that will be resolved | A stricter alternative exists: refuse every host that is not already lower-case ASCII LDH, and every `xn--` label. It would remove `idna.{h,cpp}` and `idna_tables.cpp`, and would drop images and feeds served from internationalised domains. That is a product decision, not a clean-up | `whatwg_url_test.py` |
+| <a id="whatwg-url"></a>whatwg-url | Every URL the server fetches or republishes is parsed by one parser, `codec/url.{h,cpp}`, which follows the syntax of the [WHATWG URL Standard](https://url.spec.whatwg.org/): scheme, credentials, host type (domain / IPv4 / IPv6), port, percent-decoding of the host, IPv4 number forms (`0x7f.1`, `2130706433`). `CanonicalArticleUrl` builds on it | `news/media_service.cpp` and `news/news_service.cpp` decide from the parsed host and port whether a feed, image or redirect target may be dialled (SSRF). The `https_url` / `safe_https` helpers in exchange, tokens and wallet and `market_view::IsHttpUrl` decide which provider links reach a client. `cross_chain_service.cpp` refuses to start on a bad MAYA root. The canonical article URL is part of the stored key of an article without a guid | Do not replace the parser with ad-hoc string checks. The IPv4 number forms and host percent-decoding are exactly what an SSRF filter must normalise. `CanonicalArticleUrl` must keep producing the same text for the same input, or stored articles are duplicated | `url_test.py` (`tests/corpus/url_corpus.json`), `media_get_*`, `news_*` |
+| <a id="idna"></a>idna | **Internationalised domain names are not accepted.** The URL parser refuses, for every scheme, a host that contains a non-ASCII character, a percent-encoded non-ASCII byte (`%80` to `%FF`), or a label that starts with `xn--` in any letter case. Percent-encoded ASCII is decoded first and judged decoded | A host that would map to a different name after Unicode normalisation (full-width digits that spell `127.0.0.1`, an ideographic full stop) must never reach the address policy as something else. The node has no IDNA mapping, so it cannot know the name that would be resolved; refusing is always safe | Never accept such a host without a full, tested IDNA implementation (the node had one and removed it on purpose). The cost is known and accepted: feeds, article links, images and provider links on internationalised domains are dropped, and an article without a guid whose link has such a host is keyed by its lower-cased link text instead of its canonical URL | `url_test.py`: every Unicode scalar value from U+0080 up, raw and in a punycode label, is probed in a host and refused |
 | <a id="redaction"></a>redaction | Crash reports and AI conversation text are scanned for secrets (private keys, seed phrases, tokens), with NFKC folding and confusable mapping so that disguised secrets are still caught. Wallet addresses and user paths are scrubbed | Decides what is stored and what is sent to the model provider | Keep the generated tables and their `check-redaction-tables` gate | `diagnostic_redaction_test` (`tests/corpus/crash_redaction_corpus.json`), `ai_conversation_test.cpp` |
-| <a id="js-regex"></a>js-regex | A bounded backtracking matcher (step and frame budgets) runs the secret-request patterns of the AI reply filter and the patterns of the news pipeline | `ai/ai_reply.cpp` withholds a model reply that asks the user for a seed phrase or remote access. The budgets bound hostile input | Keep the engine and both pattern sets. "JavaScript" names the syntax it accepts | `ai_*` reply tests |
+| <a id="js-regex"></a>js-regex | A bounded backtracking matcher (step and frame budgets), `codec/bounded_regex.{h,cpp}`, runs the secret-request patterns of the AI reply filter and the patterns of the news pipeline. Its header defines the syntax it accepts | `ai/ai_reply.cpp` withholds a model reply that asks the user for a seed phrase or remote access. The budgets bound hostile input | Keep the engine and both pattern sets. A budget that runs out is reported as such, never as "no match" | `ai_*` reply tests |
 | <a id="request-framing"></a>request-framing | The request parser refuses (400) a repeated `Host`, `Content-Length`, `Content-Type`, `Authorization`, `x-intelligence-authorization`, `Accept`, `Origin` or `If-None-Match`, any `Transfer-Encoding`, a non-digit or empty `Content-Length`, a header name that is not a token, a control character in a header value and a NUL anywhere in the head. A body longer than the limit is 413 before it is read | Two parties that disagree on which `Content-Length`, `Host` or `Authorization` counts is the request-smuggling and credential-confusion pattern. This parser is the only place where repeated fields are judged | Never relax a duplicate refusal to "first value wins" | `http_server_test.cpp`, `*_edges_test.py` |
 | <a id="json-bounds"></a>json-bounds | The bounded tokenizer's limits (256 KiB, 8,192 tokens, depth 16, strict UTF-8) and every native input bound | Resource exhaustion from untrusted bodies and provider replies | Listed as "no" in codec-semantics.md | codec tests |
 | <a id="auth-order"></a>auth-order | Authentication, then quota, then validation, then work; attestation and bearer checks | Unauthenticated callers cause no validation work and learn nothing about stored state | Body-framing refusals come after authentication ([fastify-errors](#fastify-errors)) | route edge tests, `auth_before_body_test.py` |
@@ -342,15 +358,17 @@ Whatever else changes, keep:
   value;
 - the AI headers and proof rules;
 - the refusal of repeated framing and credential headers;
-- the URL parser, redaction and the regex engine.
+- the URL parser and its refusal of internationalised hosts, redaction and
+  the bounded pattern matcher.
 
 ## Expectation mapping in the replay tests
 
-Some expectations under `tests/corpus/` record the answers of the earlier
-TypeScript implementation. The tests do not regenerate them. Where the node
-deliberately answers differently (the [replaced behaviours](#replaced-behaviours)),
-a replay maps the recorded answer to this server's answer through one helper
-per behaviour:
+The expectations under `tests/corpus/` are the node's own reference. Many
+began as the recorded answers of the earlier TypeScript implementation; the
+tests do not regenerate them. Where the node deliberately answers
+differently in a way a rule can express (the
+[replaced behaviours](#replaced-behaviours)), a replay maps the recorded
+answer to this server's answer through one helper per behaviour:
 
 - `tests/compat_expectations.h` for the C++ tests;
 - `tests/compat_expectations.py` for the Python replays.
@@ -376,5 +394,14 @@ other request is still compared byte for byte. Examples:
 - `QuotaShift` moves later recorded `x-rate-limit-remaining` values by the
   cost that a changed refusal adds or removes.
 
-Never change an expected value in `tests/corpus/` to make a test pass. Add or
-extend a mapping helper, and name the entry.
+Where a rule cannot express the difference, the corpus itself holds the
+node's answer. That is the case for the node's own date rules
+([date-parse](#date-parse)), ASCII-only case mapping ([js-case](#js-case))
+and the refusal of internationalised hosts ([idna](#idna)): the affected
+expected values were rewritten once, deliberately, with their `.sha256`
+sidecars.
+
+Never change an expected value in `tests/corpus/` to make a test pass. A
+deliberate change of behaviour either adds or extends a mapping helper and
+names the entry, or rewrites the affected values and says so in the
+changelog.

@@ -28,9 +28,29 @@ those decisions.
 | Mutable DOM (`tj`) | `src/codec/token_json.{h,cpp}` | Arena DOM with JavaScript value semantics; parse, build, patch, stringify, Struct | Documents the server builds or patches itself and then writes as JSON and as a Struct |
 | News DOM (`news::json`) | `src/news/news_json.{h,cpp}` | Read-only arena DOM, UTF-16 strings, source spans | The news store's own cached documents (re-emitting elements byte for byte) |
 | Shared JSON lexer (`json_lex`) | `src/codec/json_lex.h` | Header-only: whitespace, number grammar, hex digits, UTF-8 encode | Internal to the three readers above |
-| JS text helpers (`history_batch`) | `src/codec/price_history_batch_codec.{h,cpp}` | `OutBuffer`, `AppendJsNumber`, `AppendJsonString`, `JsStringToNumber`, ... | Hand-written JSON output and JavaScript string/number rules |
+| JS text helpers (`history_batch`) | `src/codec/price_history_batch_codec.{h,cpp}` | `OutBuffer`, `AppendNumber`, `AppendJsonString`, `NumberFromText`, ... | Hand-written JSON output and JavaScript string/number rules |
 | Protobuf wire codec (`proto_wire`) | `src/codec/proto_wire.{h,cpp}` | The one hand-written writer (templates over a byte sink) and bounded typed request readers | Every hand-written protobuf encoder and the request decoders listed below |
 | nanopb | `third_party/nanopb`, `proto/generated` | Generated fixed-shape messages | Device challenge / enrollment / rotation, `/v1/networks`, DashPay name response |
+
+`src/codec` also holds the node's own text rules, which are not codecs but
+are what the codecs' callers apply to the strings they read:
+
+| Rule | Files | What it defines | Use it for |
+|---|---|---|---|
+| Dates (`codec::ParseDate`) | `src/codec/date_parse.{h,cpp}` | ISO 8601 / RFC 3339 and RFC 822 / 1123 / 2822 date strings to epoch milliseconds; anything else is "no date". Years 0000 to 9999, real calendar dates, no hour 24, no leap second | Every date string read from a client, a provider or a feed. `provider_text::DateParse` is the same function |
+| Case (`codec::AsciiToLowerCase` / `AsciiToUpperCase`) | `src/codec/ascii_case.{h,cpp}` | ASCII-only case mapping over valid UTF-8; non-ASCII characters are kept | Every case fold: identifiers, search text, display symbols. `provider_text::ToLowerCase` / `ToUpperCase` are the same mapping into an arena |
+| URLs (`codec::url`) | `src/codec/url.{h,cpp}` | WHATWG URL Standard syntax with ASCII hosts only: an internationalised host (non-ASCII, percent-encoded non-ASCII, or an `xn--` label) is refused. `CanonicalArticleUrl` | Every URL the node fetches, republishes or keys an article by |
+| Patterns (`codec::bounded_regex`) | `src/codec/bounded_regex.{h,cpp}` | A backtracking matcher over UTF-16 with step and frame budgets; its header defines the syntax | The news pipeline's patterns and the AI reply filter |
+
+None of these follows JavaScript: each header is the definition, and
+[compat-decisions.md](compat-decisions.md) gives the reasons
+([date-parse](compat-decisions.md#date-parse),
+[js-case](compat-decisions.md#js-case),
+[whatwg-url](compat-decisions.md#whatwg-url),
+[idna](compat-decisions.md#idna),
+[js-regex](compat-decisions.md#js-regex)). Dates the node **writes** are a
+separate contract: `provider_text::IsoString` writes
+`YYYY-MM-DDTHH:mm:ss.sssZ` ([date-output](compat-decisions.md#date-output)).
 
 The three JSON readers are kept apart on purpose: none is a subset of
 another (see the tables and
@@ -88,13 +108,13 @@ What they have in common, the lexical rules, lives once in `json_lex.h`.
 | `tj::Stringify` | Non-finite number written as `null`; `-0` written as `0` | yes (`JSON.stringify`) | same |
 | `tj::AppendProtoStruct` | The same valid UTF-8 strings used by JSON | no | exchange (cross-chain, Robinhood), tokens, wallet (address, sync) |
 | `tj::AppendProtoStruct` | `-0`, NaN and the infinities are written bit for bit as `number_value` | yes for `-0` (see above); NaN/Infinity only arise from documents built in code | same |
-| `news::json::Parse` | Strings decoded to UTF-16 units; lone surrogates kept; source spans kept | partly: UTF-16 is what the ported news text code (JavaScript string indices, `.length`, regex) operates on | news (routes, reactions, reaction prices) |
+| `news::json::Parse` | Strings decoded to UTF-16 units; lone surrogates kept; source spans kept | partly: UTF-16 is what the news text code (string indices, lengths, `bounded_regex`) operates on | news (routes, reactions, reaction prices) |
 | `news::json::Find` | Returns the last duplicate | yes (`JSON.parse` last-wins) | news |
 | `news::json::Parse` | Depth 32; number literal < 64 bytes; structural UTF-8 check only | no (native bounds; the input is the server's own output) | news |
-| `history_batch::AppendJsNumber` | Shortest round-trip digits, then `Number.prototype.toString` layout: plain decimal for 1e-7 <= abs(x) < 1e21, otherwise `d.ddde+x` / `d.ddde-x`; `-0` is `0`; non-finite is `null` | yes for the layout thresholds, the `e+21` form and the `-0` / `null` rules; shortest round-trip digits themselves are a sound native choice | chains, codec (also `provider_text`), discovery, news, operations, prices, tokens, wallet |
+| `history_batch::AppendNumber` | Shortest round-trip digits, then `Number.prototype.toString` layout: plain decimal for 1e-7 <= abs(x) < 1e21, otherwise `d.ddde+x` / `d.ddde-x`; `-0` is `0`; non-finite is `null` | yes for the layout thresholds, the `e+21` form and the `-0` / `null` rules; shortest round-trip digits themselves are a sound native choice | chains, codec (also `provider_text`), discovery, news, operations, prices, tokens, wallet |
 | `history_batch::AppendJsonString` | `JSON.stringify` escaping of valid UTF-8 (same set as above; no lone-surrogate handling, input must be UTF-8) | yes (which characters are escaped, and lowercase hex) | app, codec, discovery, news, operations, prices, tokens, wallet |
-| `history_batch::JsStringToNumber` | ECMAScript `Number("...")`: trims JS whitespace, accepts hex/octal/binary prefixes and `Infinity`, empty string is 0 | yes | chains, codec (`provider_text`), discovery, news, prices, tokens, wallet |
-| `history_batch::JsArrayIndexKey` | Canonical array-index key test (a decimal index without a leading zero), used to index into provider arrays | yes | chains (asset index) |
+| `history_batch::NumberFromText` | ECMAScript `Number("...")`: trims JS whitespace, accepts hex/octal/binary prefixes and `Infinity`, empty string is 0 | yes | chains, codec (`provider_text`), discovery, news, prices, tokens, wallet |
+| `history_batch::ArrayIndexKey` | Canonical array-index key test (a decimal index without a leading zero), used to index into provider arrays | yes | chains (asset index) |
 
 ## Protobuf writer
 

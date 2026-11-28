@@ -6,7 +6,7 @@
 
 #include "ai_snapshot.h"
 #include "diagnostic_redaction.h"
-#include "js_regex.h"
+#include "bounded_regex.h"
 #include "price_history_batch_codec.h"
 
 #include <pthread.h>
@@ -78,17 +78,17 @@ constexpr size_t kPatternCount = sizeof(kSecretRequestPatterns) / sizeof(kSecret
 constexpr size_t kPoolInstructions = 4096;
 constexpr size_t kPoolClasses = 96;
 
-compat::js_regex::Instruction g_code[kPoolInstructions];
-compat::js_regex::CharClass g_classes[kPoolClasses];
-compat::js_regex::Program g_patterns[kPatternCount];
+codec::bounded_regex::Instruction g_code[kPoolInstructions];
+codec::bounded_regex::CharClass g_classes[kPoolClasses];
+codec::bounded_regex::Program g_patterns[kPatternCount];
 bool g_patterns_ok = false;
 pthread_once_t g_patterns_once = PTHREAD_ONCE_INIT;
 
 void compile_patterns() {
-  compat::js_regex::ProgramPool pool{g_code, kPoolInstructions, 0, g_classes, kPoolClasses, 0};
+  codec::bounded_regex::ProgramPool pool{g_code, kPoolInstructions, 0, g_classes, kPoolClasses, 0};
   bool ok = true;
   for (size_t i = 0; i < kPatternCount; ++i)
-    ok = compat::js_regex::Compile(kSecretRequestPatterns[i], "i", &pool, &g_patterns[i]) && ok;
+    ok = codec::bounded_regex::Compile(kSecretRequestPatterns[i], "i", &pool, &g_patterns[i]) && ok;
   g_patterns_ok = ok;
 }
 
@@ -144,8 +144,8 @@ static_assert(kPatternCount == kSecretRequestPatternCount, "SECRET_REQUEST_PATTE
 bool SecretRequestMatches(const uint16_t* text, size_t units, bool matched[kSecretRequestPatternCount]) {
   if (!OutboundPatternsReady()) return false;
   for (size_t i = 0; i < kPatternCount; ++i) {
-    compat::js_regex::Match match;
-    matched[i] = compat::js_regex::Exec(g_patterns[i], text, units, 0, &match) != compat::js_regex::MatchOutcome::kNoMatch;
+    codec::bounded_regex::Match match;
+    matched[i] = codec::bounded_regex::Exec(g_patterns[i], text, units, 0, &match) != codec::bounded_regex::MatchOutcome::kNoMatch;
   }
   return true;
 }
@@ -166,10 +166,10 @@ bool OutboundSuppressed(const char* text, size_t length) {
   auto wide = utf16(folded, folded_length, &units);
   if (!wide) suppressed = true;
   for (size_t i = 0; !suppressed && i < kPatternCount; ++i) {
-    compat::js_regex::Match match;
-    const compat::js_regex::MatchOutcome status = compat::js_regex::Exec(g_patterns[i], wide.get(), units, 0, &match);
+    codec::bounded_regex::Match match;
+    const codec::bounded_regex::MatchOutcome status = codec::bounded_regex::Exec(g_patterns[i], wide.get(), units, 0, &match);
     // A step-budget exhaustion is treated as a match (fail closed).
-    suppressed = status != compat::js_regex::MatchOutcome::kNoMatch;
+    suppressed = status != codec::bounded_regex::MatchOutcome::kNoMatch;
   }
   wide.reset();
   if (!suppressed) {
@@ -315,7 +315,7 @@ bool ParseAnthropicReply(int status, const uint8_t* body, size_t length, tj::Are
   }
   joined[used] = '\0';
   size_t begin = 0, end = 0;
-  hb::JsTrim(joined, used, &begin, &end);
+  hb::TrimWhitespace(joined, used, &begin, &end);
   if (begin == end) return false;
   if (usage) {
     const Value* stats = tj::Get(root, "usage");
@@ -421,7 +421,7 @@ bool ParseOpenAiReply(int status, const uint8_t* body, size_t length, tj::Arena&
     if (pass == 1) {
       joined[used] = '\0';
       size_t begin = 0, end = 0;
-      hb::JsTrim(joined, used, &begin, &end);
+      hb::TrimWhitespace(joined, used, &begin, &end);
       if (begin == end) return false;
       return Utf16Slice(joined + begin, end - begin, kReplyMaxUnits, arena, text, text_length);
     }

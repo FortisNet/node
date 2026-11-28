@@ -104,7 +104,7 @@ bool parse_feed_query(const http::HttpRequest& request, FeedQuery* query) {
     query->valid = false;
   } else if (count == 1) {
     const U16 raw = arena->FromUtf8(scratch.values[0], lengths[0]);
-    const U16 trimmed = fortis::news::JsTrim(raw);
+    const U16 trimmed = fortis::news::TrimWhitespace(raw);
     if (!arena->ok) return false;
     if (trimmed.length > 200) {
       query->valid = false;
@@ -114,7 +114,7 @@ bool parse_feed_query(const http::HttpRequest& request, FeedQuery* query) {
       for (size_t i = 0; i <= trimmed.length; ++i) {
         if (i < trimmed.length && trimmed.data[i] != ',') continue;
         const U16 part{trimmed.data + start, i - start};
-        const U16 lowered = fortis::news::JsToLowerCase(fortis::news::JsTrim(part), arena);
+        const U16 lowered = fortis::news::AsciiToLowerCase(fortis::news::TrimWhitespace(part), arena);
         Topic topic;
         if (fortis::news::TopicFromName(lowered, &topic) && query->topic_count < 64)
           query->topics[query->topic_count++] = topic;
@@ -194,10 +194,10 @@ void variant_key(const FeedQuery& query, char* output, size_t capacity) {
 bool normalize_id_text(const char* param, size_t length, char output[27]) {
   if (!hb::ValidUtf8(reinterpret_cast<const uint8_t*>(param), length)) return false;
   size_t begin = 0, end = 0;
-  hb::JsTrim(param, length, &begin, &end);
+  hb::TrimWhitespace(param, length, &begin, &end);
   char upper[http::kHttpPathParamValueBytes * 3 + 1];
   size_t upper_length = 0;
-  if (!fortis::compat::AsciiToUpperCase(param + begin, end - begin, upper, sizeof(upper), &upper_length) ||
+  if (!fortis::codec::AsciiToUpperCase(param + begin, end - begin, upper, sizeof(upper), &upper_length) ||
       upper_length != 26) return false;
   for (size_t i = 0; i < 26; ++i) {
     const char c = upper[i];
@@ -232,7 +232,7 @@ void append_item_fields(OutBuffer& out, const Cluster& cluster, Arena* arena) {
     out.Text(",\"coinId\":");
     if (t.has_coin_id) AppendJsonString(out, t.coin_id); else out.Text("null");
     out.Text(",\"change24hPct\":");
-    if (t.has_change24h && isfinite(t.change24h_pct)) hb::AppendJsNumber(out, t.change24h_pct);
+    if (t.has_change24h && isfinite(t.change24h_pct)) hb::AppendNumber(out, t.change24h_pct);
     else out.Text("null");
     out.Byte('}');
   }

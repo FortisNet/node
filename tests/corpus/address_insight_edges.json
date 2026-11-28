@@ -726,7 +726,7 @@
     "x-rate-limit-cost": "1",
     "x-rate-limit-remaining": "1188"
    },
-   "responseText": "{\"error\":\"BAD_REQUEST\",\"detail\":\"not an EVM address: 0x111111111111111111111111111111111111111é\"}",
+   "responseText": "{\"error\":\"BAD_REQUEST\",\"detail\":\"not an EVM address: 0x111111111111111111111111111111111111111É\"}",
    "upstream": []
   },
   {
@@ -741,7 +741,7 @@
    "status": 400,
    "headers": {
     "content-type": "application/json; charset=utf-8",
-    "content-length": "99",
+    "content-length": "98",
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
@@ -749,7 +749,7 @@
     "x-rate-limit-cost": "1",
     "x-rate-limit-remaining": "1187"
    },
-   "responseText": "{\"error\":\"BAD_REQUEST\",\"detail\":\"not an EVM address: 0x111111111111111111111111111111111111111i̇\"}",
+   "responseText": "{\"error\":\"BAD_REQUEST\",\"detail\":\"not an EVM address: 0x111111111111111111111111111111111111111İ\"}",
    "upstream": []
   },
   {
@@ -6234,12 +6234,12 @@
    {
     "network": "eth-mainnet",
     "address": "0x111111111111111111111111111111111111111É",
-    "key": "ins:eth-mainnet:0x111111111111111111111111111111111111111é"
+    "key": "ins:eth-mainnet:0x111111111111111111111111111111111111111É"
    },
    {
     "network": "eth-mainnet",
     "address": "0x111111111111111111111111111111111111111İ",
-    "key": "ins:eth-mainnet:0x111111111111111111111111111111111111111i̇"
+    "key": "ins:eth-mainnet:0x111111111111111111111111111111111111111İ"
    },
    {
     "network": "eth-mainnet",

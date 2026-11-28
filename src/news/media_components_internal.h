@@ -83,7 +83,7 @@ class MediaFetcher {
   static bool allow_media_address(void*, uint32_t ip);
   static bool allow_loopback(void*, uint32_t ip);
   bool cancelled() const;
-  HopResult Hop(const fortis::compat::url::Url& target, int64_t deadline, char* location,
+  HopResult Hop(const fortis::codec::url::Url& target, int64_t deadline, char* location,
                 size_t location_capacity);
   Fetched FetchAndStore(const char* key, const char* source_url, size_t source_length,
                         const char** content_type, size_t* length);
@@ -95,8 +95,8 @@ class MediaFetcher {
   fortis::base::Buffer fetch_buffer;   // kMediaMaxBytes
   fortis::base::Buffer worker_record;  // kRecordBytes
   fortis::base::Buffer worker_url;     // kRecordBytes
-  std::unique_ptr<fortis::compat::url::Url, fortis::base::StorageDeleter> urls;  // current and next hop
-  std::unique_ptr<fortis::compat::url::UrlScratch, fortis::base::StorageDeleter> url_scratch;
+  std::unique_ptr<fortis::codec::url::Url, fortis::base::StorageDeleter> urls;  // current and next hop
+  std::unique_ptr<fortis::codec::url::UrlScratch, fortis::base::StorageDeleter> url_scratch;
 };
 class MediaPruner {
  public:
@@ -204,7 +204,7 @@ struct MediaRuntime {
   // An unreadable record → 404. Otherwise the key is fetched.
   //
   // Fetch (one bounded worker, src: Impl::Hop). Each hop is parsed with
-  // WHATWG rules (whatwg_url.h) and judged before anything is dialled:
+  // the node's URL rules (url.h) and judged before anything is dialled:
   // http/https, port ""/80/443, an IPv4 literal must be public, a domain must
   // resolve and EVERY resolved address be public (MediaAddressBlocked), and
   // only those judged addresses are dialled (no second lookup, no DNS

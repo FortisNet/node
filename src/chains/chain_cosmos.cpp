@@ -376,7 +376,7 @@ bool walk(Context& ctx, const Network& network, const char* attribute, const cha
           double since_height, double budget, Value* txs, bool* exhausted, Error* error) {
   Arena& a = *ctx.arena;
   char since[48];
-  JsNumberText(since_height, since, sizeof(since));
+  ShortestNumberText(since_height, since, sizeof(since));
   const Value* query = since_height > 0
       ? Format(a, "%s='%s' AND tx.height>%s", attribute, address, since)
       : Format(a, "%s='%s'", attribute, address);
@@ -385,8 +385,8 @@ bool walk(Context& ctx, const Network& network, const char* attribute, const cha
     uint8_t buffer[2048];
     OutBuffer out{buffer, sizeof(buffer), 0, true};
     char limit[24], offset[32];
-    JsNumberText(kPageLimit, limit, sizeof(limit));
-    JsNumberText((page - 1) * kPageLimit, offset, sizeof(offset));
+    ShortestNumberText(kPageLimit, limit, sizeof(limit));
+    ShortestNumberText((page - 1) * kPageLimit, offset, sizeof(offset));
     out.Text("/cosmos/tx/v1beta1/txs?query=");
     form_append(out, query->text);
     out.Text("&order_by=ORDER_BY_ASC&pagination.limit=");
@@ -543,7 +543,7 @@ bool to_records(Context& ctx, const Network& network, const char* address, const
   if (!is_string(hash) || hash->length == 0) return true;
   const Value* code = tj::Get(tx, "code");
   const bool failed = tj::IsNumber(code) && code->number != 0;
-  const double height = JsNumber(tj::Get(tx, "height"));
+  const double height = CoerceNumber(tj::Get(tx, "height"));
   const Value* events_value = tj::Get(tx, "events");
   Value empty_events;
   empty_events.type = tj::Type::kArray;
@@ -567,7 +567,7 @@ bool to_records(Context& ctx, const Network& network, const char* address, const
     const char* text = nullptr;
     size_t length = 0;
     if (is_string(raw)) { text = raw->text; length = raw->length; }
-    else if (tj::IsNumber(raw)) { JsNumberText(raw->number, number, sizeof(number)); text = number; length = strlen(number); }
+    else if (tj::IsNumber(raw)) { ShortestNumberText(raw->number, number, sizeof(number)); text = number; length = strlen(number); }
     else if (!raw || raw->type == tj::Type::kNull) { text = ""; length = 0; }
     if (text && digits_only(text, length) && !BigInt::ParseDecimal(text, length, &signed_fee)) {
       error->Upstream("cosmos fee overflow");
@@ -821,7 +821,7 @@ bool CosmosSource::Fetch(Context& ctx, const Network& network, const char* addre
       bool any = false;
       double max = 0;
       for (uint32_t i = 0; i < txs->count; ++i) {
-        const double h = JsNumber(tj::Get(txs->items[i], "height"));
+        const double h = CoerceNumber(tj::Get(txs->items[i], "height"));
         if (!isfinite(h)) continue;
         if (!any || h > max) max = h;
         any = true;
@@ -830,7 +830,7 @@ bool CosmosSource::Fetch(Context& ctx, const Network& network, const char* addre
     }
     for (uint32_t i = 0; i < txs->count; ++i) {
       const Value* tx = txs->items[i];
-      const double h = JsNumber(tj::Get(tx, "height"));
+      const double h = CoerceNumber(tj::Get(tx, "height"));
       if (isfinite(h) && h > high_water) high_water = h;
       Value* produced = tj::Arr(a);
       if (!produced || !to_records(ctx, network, address, tx, produced, error)) {

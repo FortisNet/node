@@ -1,6 +1,6 @@
 #include "price_id_parser.h"
 
-#include "js_case.h"
+#include "ascii_case.h"
 
 #include <string.h>
 
@@ -11,11 +11,11 @@ struct Slice { size_t begin; size_t length; };
 
 // String.prototype.trim: the JavaScript WhiteSpace and LineTerminator set.
 Slice trim_js(const char* input, Slice value) {
-  while (size_t width = fortis::providers::JsWhitespaceAtStart(input + value.begin, value.length)) {
+  while (size_t width = fortis::providers::WhitespaceAtStart(input + value.begin, value.length)) {
     value.begin += width;
     value.length -= width;
   }
-  while (size_t width = fortis::providers::JsWhitespaceAtEnd(input + value.begin, value.length))
+  while (size_t width = fortis::providers::WhitespaceAtEnd(input + value.begin, value.length))
     value.length -= width;
   return value;
 }
@@ -225,7 +225,7 @@ bool parse_contract(const char* input, Slice id, ParsedPriceId* output) {
   }
   // The network id, ASCII lower-cased (an identifier: js-case).
   size_t network_length = 0;
-  if (!fortis::compat::AsciiToLowerCase(input + network_input.begin, network_input.length,
+  if (!fortis::codec::AsciiToLowerCase(input + network_input.begin, network_input.length,
                              output->network, sizeof(output->network),
                              &network_length)) return false;
   if (strcmp(standard, "erc20") == 0) {
@@ -346,7 +346,7 @@ bool ParsePriceId(const char* raw, size_t raw_length, ParsedPriceId* output) {
   return true;
 }
 
-size_t JsWhitespaceAtStart(const char* text, size_t length) {
+size_t WhitespaceAtStart(const char* text, size_t length) {
   if (!length) return 0;
   const auto* p = reinterpret_cast<const unsigned char*>(text);
   if ((p[0] >= 0x09 && p[0] <= 0x0d) || p[0] == 0x20) return 1;
@@ -363,13 +363,13 @@ size_t JsWhitespaceAtStart(const char* text, size_t length) {
   return 0;
 }
 
-size_t JsWhitespaceAtEnd(const char* text, size_t length) {
+size_t WhitespaceAtEnd(const char* text, size_t length) {
   if (!length) return 0;
   const auto* p = reinterpret_cast<const unsigned char*>(text);
   const unsigned char last = p[length - 1];
   if ((last >= 0x09 && last <= 0x0d) || last == 0x20) return 1;
-  if (length >= 2 && JsWhitespaceAtStart(text + length - 2, 2) == 2) return 2;
-  if (length >= 3 && JsWhitespaceAtStart(text + length - 3, 3) == 3) return 3;
+  if (length >= 2 && WhitespaceAtStart(text + length - 2, 2) == 2) return 2;
+  if (length >= 3 && WhitespaceAtStart(text + length - 3, 3) == 3) return 3;
   return 0;
 }
 

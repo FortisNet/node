@@ -52,7 +52,7 @@ bool same_value(const Value* a, const Value* b) {
 // String(number).
 Value* number_text(Arena& arena, double value) {
   char text[40];
-  JsNumberText(value, text, sizeof(text));
+  ShortestNumberText(value, text, sizeof(text));
   return tj::Str(arena, text);
 }
 
@@ -170,7 +170,7 @@ bool AlgorandDriver::Balances(Context& ctx, const Network& network, const char* 
     for (uint32_t i = 0; i < count; ++i) {
       new (&calls[i]) Call();
       char id[40];
-      JsNumberText(tj::Get(held[wave + i], "asset-id")->number, id, sizeof(id));
+      ShortestNumberText(tj::Get(held[wave + i], "asset-id")->number, id, sizeof(id));
       Value* asset_path = Format(arena, "/v2/assets/%s", id);
       calls[i].kind = CallKind::kGet;
       calls[i].urls = network.rpc_urls;
@@ -190,7 +190,7 @@ bool AlgorandDriver::Balances(Context& ctx, const Network& network, const char* 
       const Value* asset = held[wave + i];
       Value* token = tj::Obj(arena);
       char id[40];
-      JsNumberText(tj::Get(asset, "asset-id")->number, id, sizeof(id));
+      ShortestNumberText(tj::Get(asset, "asset-id")->number, id, sizeof(id));
       tj::Set(arena, token, "tokenId", Format(arena, "asa:%s", id));
       tj::Set(arena, token, "balanceRaw", number_text(arena, tj::Get(asset, "amount")->number));
       tj::Set(arena, token, "decimals", tj::Num(arena, decimals->number));
@@ -267,7 +267,7 @@ Value* record(Arena& arena, const Network& network, const char* holder, const Va
     // A 0-amount self-axfer is the opt-in idiom — visible as its own kind.
     const bool opt_in = amount->number == 0 && same_value(receiver, sender);
     char asset_text[40];
-    JsNumberText(asset_id->number, asset_text, sizeof(asset_text));
+    ShortestNumberText(asset_id->number, asset_text, sizeof(asset_text));
     tj::Set(arena, r, "recordId", TransferRecordId(arena, network.id, id_text, asset_text));
     tj::Set(arena, r, "txType", tj::Str(arena, opt_in ? "approve" : TypeFromDirection(direction)));
     tj::Set(arena, r, "direction", tj::Str(arena, direction));
@@ -299,8 +299,8 @@ bool AlgorandSource::Fetch(Context& ctx, const Network& network, const char* add
   const double min_round = tj::IsNumber(stored) ? stored->number : 0;
   const double limit = fmin(backfill_depth, 500);
   char limit_text[40], round_text[40];
-  JsNumberText(limit, limit_text, sizeof(limit_text));
-  JsNumberText(min_round, round_text, sizeof(round_text));
+  ShortestNumberText(limit, limit_text, sizeof(limit_text));
+  ShortestNumberText(min_round, round_text, sizeof(round_text));
   const char* encoded = EncodeUri(arena, address);
   Value* path = Format(arena, "/v2/accounts/%s/transactions?limit=%s%s%s", encoded ? encoded : "",
                        limit_text, min_round > 0 ? "&min-round=" : "", min_round > 0 ? round_text : "");

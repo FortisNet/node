@@ -183,22 +183,28 @@ void store() {
   CHECK(records[0].market_as_of.present && records[0].market_as_of.ms == kNow);
   CHECK(!records[1].symbol.present && !records[1].market_price_usd.present);
   CHECK(strcmp(records[2].network, "eth mainnet/x") == 0);
-  // String.prototype.toUpperCase on read: ß becomes SS; a symbol whose
-  // upper-case form outgrows the bound is refused at write time.
+  // The symbol is upper-cased in ASCII on read: ß stays ß, so the stored
+  // length never grows. A symbol that is not valid UTF-8 is refused at
+  // write time.
   identity = token_store::IdentityPatch{};
   identity.symbol = {token_store::FieldState::kValue, "stra\xc3\x9f""e", 7};
   CHECK(store.PatchIdentity("eth-mainnet", "sharp", identity, kNow));
   token_store::Key sharp[1] = {{"eth-mainnet", "sharp"}};
   CHECK(store.Read(sharp, 1, "usd", kNow, records) == token_store::ReadStatus::kOk);
-  CHECK(records[0].symbol.present && strcmp(records[0].symbol.text, "STRASSE") == 0);
+  CHECK(records[0].symbol.present && strcmp(records[0].symbol.text, "STRA\xc3\x9f""E") == 0);
   static char eszett[256];
   for (size_t i = 0; i < sizeof(eszett); i += 2) { eszett[i] = '\xc3'; eszett[i + 1] = '\x9f'; }
   identity.symbol = {token_store::FieldState::kValue, eszett, sizeof(eszett)};
   CHECK(store.PatchIdentity("eth-mainnet", "sharp", identity, kNow));  // 256 bytes -> 256
   static char eszett_plus[256];
   memcpy(eszett_plus, eszett, sizeof(eszett_plus));
-  eszett_plus[0] = '\xc5'; eszett_plus[1] = '\x89';  // U+0149 -> two code points, 3 bytes
+  eszett_plus[0] = '\xc5'; eszett_plus[1] = '\x89';  // U+0149 keeps its two bytes
   identity.symbol = {token_store::FieldState::kValue, eszett_plus, sizeof(eszett_plus)};
+  CHECK(store.PatchIdentity("eth-mainnet", "sharp", identity, kNow));
+  static char broken[256];
+  memcpy(broken, eszett, sizeof(broken));
+  broken[1] = 'x';  // a lead byte without its continuation
+  identity.symbol = {token_store::FieldState::kValue, broken, sizeof(broken)};
   CHECK(!store.PatchIdentity("eth-mainnet", "sharp", identity, kNow));
   // Another fiat's metrics are not read; identity still is.
   CHECK(store.Read(keys, 1, "eur", kNow, records) == token_store::ReadStatus::kOk);

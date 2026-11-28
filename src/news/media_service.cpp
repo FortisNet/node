@@ -11,7 +11,7 @@
 #include "media_registry.h"
 #include "price_history_batch_codec.h"
 #include "threading.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -148,9 +148,9 @@ bool MediaKeyValid(const char* key) {
   return true;
 }
 
-bool MediaRequestTarget(const fortis::compat::url::Url& url, char* output, size_t capacity) {
-  const fortis::compat::url::View pathname = fortis::compat::url::Pathname(url);
-  const fortis::compat::url::View search = fortis::compat::url::Search(url);
+bool MediaRequestTarget(const fortis::codec::url::Url& url, char* output, size_t capacity) {
+  const fortis::codec::url::View pathname = fortis::codec::url::Pathname(url);
+  const fortis::codec::url::View search = fortis::codec::url::Search(url);
   if (!output || pathname.length + search.length + 1 > capacity) return false;
   memcpy(output, pathname.data, pathname.length);
   memcpy(output + pathname.length, search.data, search.length);
@@ -158,8 +158,8 @@ bool MediaRequestTarget(const fortis::compat::url::Url& url, char* output, size_
   return true;
 }
 
-bool MediaResolveLocation(const char* location, const fortis::compat::url::Url& base,
-                          fortis::compat::url::Url* next, fortis::compat::url::UrlScratch* scratch) {
+bool MediaResolveLocation(const char* location, const fortis::codec::url::Url& base,
+                          fortis::codec::url::Url* next, fortis::codec::url::UrlScratch* scratch) {
   // A Location value is at most 1023 bytes (OutboundResponse::location), so
   // its UTF-8 form fits twice that.
   char converted[2 * sizeof(http::OutboundResponse{}.location)];
@@ -173,11 +173,11 @@ bool MediaResolveLocation(const char* location, const fortis::compat::url::Url& 
       converted[used++] = static_cast<char>(0x80 | (*p & 0x3f));
     }
   }
-  return fortis::compat::url::Parse(converted, used, &base, next, scratch);
+  return fortis::codec::url::Parse(converted, used, &base, next, scratch);
 }
 
-bool MediaUrlAllowed(const fortis::compat::url::Url& url) {
-  using namespace fortis::compat::url;
+bool MediaUrlAllowed(const fortis::codec::url::Url& url) {
+  using namespace fortis::codec::url;
   const View protocol = Protocol(url);
   const bool https = protocol.length == 6 && memcmp(protocol.data, "https:", 6) == 0;
   const bool http = protocol.length == 5 && memcmp(protocol.data, "http:", 5) == 0;
@@ -344,7 +344,7 @@ bool WriteMediaRecord(const MediaRecord& record, unsigned char* output, size_t c
   iso(",\"fetchedAt\":", record.has_fetched_at, record.fetched_at_ms);
   iso(",\"lastAccessAt\":", record.has_last_access_at, record.last_access_at_ms);
   out.Text(",\"fetchCount\":");
-  fortis::codec::history_batch::AppendJsNumber(out, record.fetch_count);
+  fortis::codec::history_batch::AppendNumber(out, record.fetch_count);
   iso(",\"updatedAt\":", true, record.updated_at_ms);
   out.Byte('}');
   if (!out.ok) return false;
@@ -356,8 +356,8 @@ bool MediaFetcher::AllocateBuffers() {
   fetch_buffer = fortis::base::Buffer::Allocate(kMediaMaxBytes);
   worker_record = fortis::base::Buffer::Allocate(kRecordBytes);
   worker_url = fortis::base::Buffer::Allocate(kRecordBytes);
-  urls = base::AllocateStorage<fortis::compat::url::Url>(2 * sizeof(fortis::compat::url::Url));
-  url_scratch = base::AllocateStorage<fortis::compat::url::UrlScratch>(sizeof(fortis::compat::url::UrlScratch));
+  urls = base::AllocateStorage<fortis::codec::url::Url>(2 * sizeof(fortis::codec::url::Url));
+  url_scratch = base::AllocateStorage<fortis::codec::url::UrlScratch>(sizeof(fortis::codec::url::UrlScratch));
   if (!fetch_buffer || !worker_record || !worker_url || !urls || !url_scratch) {
     ReleaseBuffers();
     return false;
@@ -540,9 +540,9 @@ bool MediaFetcher::allow_loopback(void*, uint32_t ip) { return ip == 0x7f000001U
 
 bool MediaFetcher::cancelled() const { return (cancel).load(std::memory_order_acquire) != 0; }
 
-MediaFetcher::HopResult MediaFetcher::Hop(const fortis::compat::url::Url& target, int64_t deadline, char* location,
+MediaFetcher::HopResult MediaFetcher::Hop(const fortis::codec::url::Url& target, int64_t deadline, char* location,
                 size_t location_capacity) {
-    using namespace fortis::compat::url;
+    using namespace fortis::codec::url;
     HopResult result;
     // Scheme, port and a literal host are judged before anything is dialled.
     if (!MediaUrlAllowed(target)) return result;
@@ -628,7 +628,7 @@ MediaFetcher::HopResult MediaFetcher::Hop(const fortis::compat::url::Url& target
 
 MediaFetcher::Fetched MediaFetcher::FetchAndStore(const char* key, const char* source_url, size_t source_length,
                         const char** content_type, size_t* length) {
-    using namespace fortis::compat::url;
+    using namespace fortis::codec::url;
     const int64_t deadline = monotonic_ms() + kFetchBudgetMs;
     Url* current = &urls.get()[0];
     Url* next = &urls.get()[1];

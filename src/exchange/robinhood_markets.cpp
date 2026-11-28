@@ -13,7 +13,7 @@
 #include "threading.h"
 #include "token_search_route.h"
 #include "provider_text.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -96,7 +96,7 @@ Value* text_value(Arena& arena, const Value* v, size_t max) {
 
 // positive(value): `typeof value === 'number' ? value : Number(value)`, > 0.
 bool positive(const Value* v, double* out) {
-  const double number = tj::IsNumber(v) ? v->number : cc::JsNumber(v);
+  const double number = tj::IsNumber(v) ? v->number : cc::CoerceNumber(v);
   if (!isfinite(number) || !(number > 0)) return false;
   *out = number;
   return true;
@@ -145,15 +145,15 @@ Value* iso_value(Arena& arena, const Value* v) {
 }
 
 // httpsUrl(value): new URL(value) with https: and no credentials, as href.
-Value* https_url(Arena& arena, const Value* v, compat::url::Url* parsed, compat::url::UrlScratch* scratch) {
+Value* https_url(Arena& arena, const Value* v, codec::url::Url* parsed, codec::url::UrlScratch* scratch) {
   if (!tj::IsString(v)) return nullptr;
   size_t length = 0;
   const char* input = cc::WellFormed(arena, v->text, v->length, &length);
-  if (!input || !compat::url::Parse(input, length, nullptr, parsed, scratch)) return nullptr;
-  const compat::url::View protocol = compat::url::Protocol(*parsed);
+  if (!input || !codec::url::Parse(input, length, nullptr, parsed, scratch)) return nullptr;
+  const codec::url::View protocol = codec::url::Protocol(*parsed);
   if (protocol.length != 6 || memcmp(protocol.data, "https:", 6) != 0) return nullptr;
-  if (compat::url::Username(*parsed).length || compat::url::Password(*parsed).length) return nullptr;
-  const compat::url::View href = compat::url::Href(*parsed);
+  if (codec::url::Username(*parsed).length || codec::url::Password(*parsed).length) return nullptr;
+  const codec::url::View href = codec::url::Href(*parsed);
   return tj::Str(arena, href.data, href.length);
 }
 
@@ -162,7 +162,7 @@ const Value* chain_deployment(const Value* deployments) {
   if (!tj::IsArray(deployments)) return nullptr;
   for (uint32_t i = 0; i < deployments->count; ++i) {
     const Value* d = deployments->items[i];
-    if (is_record(d) && cc::JsNumber(tj::Get(d, "chainId")) == kChainId && hex_text(tj::Get(d, "contractAddress"), 40))
+    if (is_record(d) && cc::CoerceNumber(tj::Get(d, "chainId")) == kChainId && hex_text(tj::Get(d, "contractAddress"), 40))
       return d;
   }
   return nullptr;
@@ -221,7 +221,7 @@ int64_t utc_days(int64_t year, int64_t month, int64_t day) {
 
 // integer(value, min, max): Number(value) is an integer in range.
 bool integer_in(const Value* v, double min, double max, double* out) {
-  const double number = cc::JsNumber(v);
+  const double number = cc::CoerceNumber(v);
   if (!isfinite(number) || trunc(number) != number || number < min || number > max) return false;
   *out = number;
   return true;
@@ -369,9 +369,9 @@ bool encode_map_entry(OutBuffer& out, const Value* member_pair) {
 Value* ParseAssets(Arena& arena, const Value* body) {
   const Value* assets = tj::Get(body, "assets");
   if (!is_record(body) || !tj::IsArray(assets)) return nullptr;
-  auto parsed_storage = base::AllocateStorage<compat::url::Url>(sizeof(compat::url::Url));
+  auto parsed_storage = base::AllocateStorage<codec::url::Url>(sizeof(codec::url::Url));
   auto* parsed = parsed_storage.get();
-  auto scratch_storage = base::AllocateStorage<compat::url::UrlScratch>(sizeof(compat::url::UrlScratch));
+  auto scratch_storage = base::AllocateStorage<codec::url::UrlScratch>(sizeof(codec::url::UrlScratch));
   auto* scratch = scratch_storage.get();
   Value* out = tj::Arr(arena);
   bool ok = parsed && scratch && out;
@@ -452,7 +452,7 @@ Value* ParseReferenceQuote(Arena& arena, const Value* body, const Value* asset) 
     if (!tj::IsArray(deployments)) continue;
     for (uint32_t k = 0; k < deployments->count; ++k) {
       const Value* d = deployments->items[k];
-      if (is_record(d) && cc::JsNumber(tj::Get(d, "chainId")) == kChainId &&
+      if (is_record(d) && cc::CoerceNumber(tj::Get(d, "chainId")) == kChainId &&
           same_address(tj::Get(d, "contractAddress"), contract_lower)) {
         raw = value;
         break;
@@ -472,7 +472,7 @@ Value* ParseReferenceQuote(Arena& arena, const Value* body, const Value* asset) 
   bool has_volume = false;
   double volume_value = 0;
   if (tj::IsNumber(volume) || (tj::IsString(volume) && !cc::Blank(volume->text, volume->length))) {
-    const double number = tj::IsNumber(volume) ? volume->number : cc::JsNumber(volume);
+    const double number = tj::IsNumber(volume) ? volume->number : cc::CoerceNumber(volume);
     if (isfinite(number) && number >= 0) { has_volume = true; volume_value = number; }
   }
   const Value* halted = tj::Get(raw, "isTradingHalt");

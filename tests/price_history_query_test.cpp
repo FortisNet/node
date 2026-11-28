@@ -10,7 +10,7 @@
 // - Every 200 must pass both, and a JSON 200's `id` and `interval` must be
 //   the canonical source id and interval the parser and ParsePriceId give.
 // - The fixture's `numbers` table (String(Number(input)) from Node) must be
-//   reproduced by JsStringToNumber, whole and fed one byte at a time.
+//   reproduced by NumberFromText, whole and fed one byte at a time.
 // Requests the HTTP layer refuses natively (targets over 12,500 bytes)
 // still run here, so the pure function is held to TypeScript beyond them.
 //
@@ -30,8 +30,8 @@ using namespace fortis::providers;
 
 namespace {
 
-using fortis::prices::history_query::JsNumberParser;
-using fortis::prices::history_query::JsStringToNumber;
+using fortis::prices::history_query::NumberTextParser;
+using fortis::prices::history_query::NumberFromText;
 using fortis::prices::history_query::Query;
 using fortis::prices::history_query::HistoryQueryOutcome;
 namespace tj = fortis::codec::tj;
@@ -204,8 +204,8 @@ void check_fixture(tj::Arena& arena, const tj::Value* fixture) {
     const tj::Value* input = tj::Get(numbers->items[i], "input");
     const char* output = tj::CString(arena, tj::Get(numbers->items[i], "output"));
     const double expected = oracle_number(output);
-    const double whole = JsStringToNumber(input->text, input->length);
-    JsNumberParser bytes;
+    const double whole = NumberFromText(input->text, input->length);
+    NumberTextParser bytes;
     for (size_t b = 0; b < input->length; ++b)
       bytes.FeedByte(static_cast<unsigned char>(input->text[b]));
     const double streamed = bytes.Finish();

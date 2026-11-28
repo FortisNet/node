@@ -54,7 +54,7 @@ bool check_string(const RawReport& report, Field field, bool trim, size_t minimu
   Slice text = value.text;
   if (trim) {
     size_t begin = 0, end = 0;
-    history_batch::JsTrim(text.data, text.length, &begin, &end);
+    history_batch::TrimWhitespace(text.data, text.length, &begin, &end);
     text = {text.data + begin, end - begin};
   }
   const size_t units = history_batch::Utf16Units(text.data, text.length);

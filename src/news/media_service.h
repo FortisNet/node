@@ -6,7 +6,7 @@
 #include "http_server.h"
 #include "kv_store.h"
 #include "outbound_https.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -112,16 +112,16 @@ bool MediaKeyValid(const char* key);
 // The request target pinnedFetch sends for `url`: pathname + search, so no
 // fragment and no lone "?" (url.search is "" for an empty query). False when
 // it does not fit `capacity` (with its NUL).
-bool MediaRequestTarget(const fortis::compat::url::Url& url, char* output, size_t capacity);
+bool MediaRequestTarget(const fortis::codec::url::Url& url, char* output, size_t capacity);
 // new URL(location, base) for a Location header value whose bytes Node reads
 // as Latin-1 (each byte one code point). False when it does not parse.
-bool MediaResolveLocation(const char* location, const fortis::compat::url::Url& base,
-                          fortis::compat::url::Url* next, fortis::compat::url::UrlScratch* scratch);
+bool MediaResolveLocation(const char* location, const fortis::codec::url::Url& base,
+                          fortis::codec::url::Url* next, fortis::codec::url::UrlScratch* scratch);
 // checkPublicUrl's rules a URL can fail without DNS: http/https, port ""/80/
 // 443, and an IPv4 literal host that is public. Native refusal: every IPv6
 // literal (the guest network stack is IPv4-only). A domain host passes here;
 // its resolved addresses are judged by the transport (every one public).
-bool MediaUrlAllowed(const fortis::compat::url::Url& url);
+bool MediaUrlAllowed(const fortis::codec::url::Url& url);
 // fetchAndStore's decision for one transport answer, in the TypeScript order:
 // a 3xx redirects (no Location: permanent); a declared Content-Length over
 // 2 MiB is permanent whatever the status; a 2xx body over 2 MiB is

@@ -27,7 +27,7 @@ using chains::Value;
 
 // Number.prototype.toFixed(digits) for 0 <= digits <= 100, exact (ties away
 // from zero, as V8 picks the larger n); |x| >= 1e21 uses String(x).
-void JsToFixed(double value, int digits, char* output, size_t capacity);
+void FixedDecimalText(double value, int digits, char* output, size_t capacity);
 
 // transferRowToAppJson(row, network, tipHeight); `has_tip` false = null.
 Value* TransferAppJson(Arena& arena, const Value* row, const Network& network, bool has_tip, double tip);

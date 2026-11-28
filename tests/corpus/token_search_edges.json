@@ -4474,7 +4474,7 @@
       "unit": {
         "network": "eth-mainnet",
         "q": "K",
-        "term": "k"
+        "term": "K"
       },
       "method": "GET",
       "status": 200,
@@ -4492,7 +4492,7 @@
       "upstream": [
         {
           "method": "GET",
-          "url": "https://api.coingecko.com/api/v3/search?query=k",
+          "url": "https://api.coingecko.com/api/v3/search?query=%E2%84%AA",
           "status": 200,
           "body": "{\"coins\":[]}",
           "headers": {
@@ -4515,7 +4515,7 @@
       "unit": {
         "network": "eth-mainnet",
         "q": "İ",
-        "term": "i̇"
+        "term": "İ"
       },
       "method": "GET",
       "status": 200,
@@ -4533,7 +4533,7 @@
       "upstream": [
         {
           "method": "GET",
-          "url": "https://api.coingecko.com/api/v3/search?query=i%CC%87",
+          "url": "https://api.coingecko.com/api/v3/search?query=%C4%B0",
           "status": 200,
           "body": "{\"coins\":[]}",
           "headers": {
@@ -4597,7 +4597,7 @@
       "unit": {
         "network": "eth-mainnet",
         "q": "ΣΣ",
-        "term": "σς"
+        "term": "ΣΣ"
       },
       "method": "GET",
       "status": 200,
@@ -4615,7 +4615,7 @@
       "upstream": [
         {
           "method": "GET",
-          "url": "https://api.coingecko.com/api/v3/search?query=%CF%83%CF%82",
+          "url": "https://api.coingecko.com/api/v3/search?query=%CE%A3%CE%A3",
           "status": 200,
           "body": "{\"coins\":[]}",
           "headers": {

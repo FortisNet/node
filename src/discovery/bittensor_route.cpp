@@ -349,7 +349,7 @@ bool member_text(const DiscoveryMember& member, uint8_t* storage, size_t capacit
     case DiscoveryValueKind::kFalse: *text = reinterpret_cast<const uint8_t*>("false"); *length = 5; return true;
     case DiscoveryValueKind::kNumber: {
       OutBuffer out{storage, capacity};
-      fortis::codec::history_batch::AppendJsNumber(out, member.number);
+      fortis::codec::history_batch::AppendNumber(out, member.number);
       *text = storage; *length = out.used;
       return out.ok;
     }

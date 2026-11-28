@@ -687,7 +687,7 @@ const char* axelar_timestamp(Arena& arena, const Value* event) {
 const Value* axelar_chain_id(Arena& arena, const Value* event) {
   const Value* value = Field(Field(event, "transaction"), "chainId");
   if (!value || (value->type != tj::Type::kString && value->type != tj::Type::kNumber)) return nullptr;
-  return JsString(arena, value);
+  return CoerceString(arena, value);
 }
 
 bool axelar_event_failed(Arena& arena, const Value* event) {
@@ -729,24 +729,24 @@ const Value* axelar_detail(Arena& arena, const Value* event, const char* fallbac
   };
   if (const Value* name = StringValue(tj::Get(event, "event"), 128)) bit("", name, "");
   const Value* block = tj::Get(event, "blockNumber");
-  if (!Nullish(block)) { const Value* s = JsString(arena, block); if (!s) return nullptr; bit("block ", s, ""); }
+  if (!Nullish(block)) { const Value* s = CoerceString(arena, block); if (!s) return nullptr; bit("block ", s, ""); }
   if (const Value* chain = StringValue(Field(values, "destinationChain"), 128)) bit("destination ", chain, "");
   if (const Value* symbol = StringValue(Field(values, "symbol"), 64)) bit("asset ", symbol, "");
   const Value* raw_amount = Field(values, "amount");
   const Value* amount = tj::Get(event, "amount");
   if (!Nullish(raw_amount)) {
-    const Value* s = JsString(arena, raw_amount);
+    const Value* s = CoerceString(arena, raw_amount);
     if (!s) return nullptr;
     bit("raw amount ", s, "");
   } else if (!Nullish(amount)) {
-    const Value* s = JsString(arena, amount);
+    const Value* s = CoerceString(arena, amount);
     if (!s) return nullptr;
     bit("amount ", s, "");
   }
   const Value* gas_fee = Field(values, "gasFeeAmount");
-  if (!Nullish(gas_fee)) { const Value* s = JsString(arena, gas_fee); if (!s) return nullptr; bit("gas fee ", s, " base units"); }
+  if (!Nullish(gas_fee)) { const Value* s = CoerceString(arena, gas_fee); if (!s) return nullptr; bit("gas fee ", s, " base units"); }
   const Value* poll = tj::Get(event, "poll_id");
-  if (!Nullish(poll)) { const Value* s = JsString(arena, poll); if (!s) return nullptr; bit("poll ", s, ""); }
+  if (!Nullish(poll)) { const Value* s = CoerceString(arena, poll); if (!s) return nullptr; bit("poll ", s, ""); }
   if (bits) out.Byte('.');
   if (!out.ok) return nullptr;
   return tj::Str(arena, reinterpret_cast<const char*>(buffer), out.used);

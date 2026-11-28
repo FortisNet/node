@@ -58,7 +58,7 @@ bool digits(const char* text, size_t length) {
 
 Value* number_text(Arena& arena, double value) {
   char text[40];
-  JsNumberText(value, text, sizeof(text));
+  ShortestNumberText(value, text, sizeof(text));
   return tj::Str(arena, text);
 }
 
@@ -250,7 +250,7 @@ bool HederaDriver::Balances(Context& ctx, const Network& network, const char* ad
     for (uint32_t i = 0; i < count; ++i) {
       // One token's metadata failing must not sink the rest.
       if (!calls[i].ok()) continue;
-      const double decimals = JsNumber(tj::Get(calls[i].value, "decimals"));
+      const double decimals = CoerceNumber(tj::Get(calls[i].value, "decimals"));
       if (!isfinite(decimals) || trunc(decimals) != decimals || decimals < 0) continue;  // never mis-scale
       const Value* symbol = tj::Get(calls[i].value, "symbol");
       if (truthy(symbol) && !is_str(symbol)) continue;  // sanitizeSymbol would throw (caught -> null)
@@ -369,7 +369,7 @@ bool legs_for(Arena& arena, const Network& network, const char* account_id, cons
   Value* transaction_id = tj::Get(tx, "transaction_id");
   const Value* consensus = tj::Get(tx, "consensus_timestamp");
   if (!truthy(transaction_id) || !truthy(consensus)) return true;
-  const double ts = JsNumber(consensus) * 1000;
+  const double ts = CoerceNumber(consensus) * 1000;
   if (!isfinite(ts) || fabs(ts) > 8.64e15) {
     error->Upstream("mirror: invalid consensus timestamp");
     return false;
@@ -563,7 +563,7 @@ bool HederaSource::Fetch(Context& ctx, const Network& network, const char* addre
   Value* records = tj::Arr(arena);
   for (int page = 0; page < kMaxPagesPerFetch && fetched < budget; ++page) {
     char limit[40];
-    JsNumberText(fmin(budget - fetched, 100), limit, sizeof(limit));
+    ShortestNumberText(fmin(budget - fetched, 100), limit, sizeof(limit));
     Value* path = Format(arena, "/api/v1/transactions?account.id=%s&timestamp=gt:%s&order=asc&limit=%s",
                          account_id, gt, limit);
     Call call{};

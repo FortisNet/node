@@ -2040,7 +2040,7 @@
         "content-type": "application/json; charset=utf-8",
         "content-length": "906",
         "cache-control": "private, max-age=30",
-        "etag": "W/\"token-comparison-5e1882327a57587a1939fda0\"",
+        "etag": "W/\"token-comparison-8bdb69dfe2dfab5d6adb7025\"",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "permissions-policy": "camera=(), microphone=(), geolocation=()",
@@ -2048,7 +2048,7 @@
         "x-rate-limit-remaining": "123"
       },
       "body": {
-        "text": "{\"fiat\":\"usd\",\"computedAt\":\"2026-01-02T03:04:07.000Z\",\"items\":[{\"network\":\"eth-mainnet\",\"tokenId\":\"erc20:0x8888888888888888888888888888888888888888\",\"identity\":{\"symbol\":\"STRASSE\",\"name\":\"Ünïcode ✓\",\"logoMediaKey\":null,\"marketId\":null},\"metrics\":{\"priceUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"},\"marketCapUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"},\"volume24hUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"},\"liquidityUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"}},\"changes\":{\"price1hPct\":null,\"price24hPct\":null,\"price7dPct\":null,\"price30dPct\":null},\"liquidityQuality\":{\"spreadPct\":null,\"topPoolShare\":null,\"poolCount\":null},\"derived\":{\"turnoverPct\":null,\"liquidityToMarketCapPct\":null,\"volumeToLiquidityRatio\":null},\"ranks\":{\"marketCap\":null,\"volume24h\":null,\"liquidity\":null},\"warnings\":[]}],\"errors\":[]}"
+        "text": "{\"fiat\":\"usd\",\"computedAt\":\"2026-01-02T03:04:07.000Z\",\"items\":[{\"network\":\"eth-mainnet\",\"tokenId\":\"erc20:0x8888888888888888888888888888888888888888\",\"identity\":{\"symbol\":\"STRAßE\",\"name\":\"Ünïcode ✓\",\"logoMediaKey\":null,\"marketId\":null},\"metrics\":{\"priceUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"},\"marketCapUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"},\"volume24hUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"},\"liquidityUsd\":{\"value\":null,\"asOf\":null,\"source\":null,\"status\":\"unavailable\"}},\"changes\":{\"price1hPct\":null,\"price24hPct\":null,\"price7dPct\":null,\"price30dPct\":null},\"liquidityQuality\":{\"spreadPct\":null,\"topPoolShare\":null,\"poolCount\":null},\"derived\":{\"turnoverPct\":null,\"liquidityToMarketCapPct\":null,\"volumeToLiquidityRatio\":null},\"ranks\":{\"marketCap\":null,\"volume24h\":null,\"liquidity\":null},\"warnings\":[]}],\"errors\":[]}"
       }
     },
     "unicodeSymbolProtobuf": {
@@ -2064,7 +2064,7 @@
         "content-length": "193",
         "vary": "Accept",
         "cache-control": "private, max-age=30",
-        "etag": "W/\"token-comparison-protobuf-cbf21ebb24150fea2270ff09\"",
+        "etag": "W/\"token-comparison-protobuf-f4916f86688ec8084c312cbb\"",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "permissions-policy": "camera=(), microphone=(), geolocation=()",
@@ -2080,7 +2080,7 @@
               "network": "eth-mainnet",
               "tokenId": "erc20:0x8888888888888888888888888888888888888888",
               "identity": {
-                "symbol": "STRASSE",
+                "symbol": "STRAßE",
                 "name": "Ünïcode ✓"
               },
               "metrics": {
@@ -2104,7 +2104,7 @@
             }
           ]
         },
-        "wireHex": "0a037573641218323032362d30312d30325430333a30343a30372e3030305a1a9f010a0b6574682d6d61696e6e6574123065726332303a3078383838383838383838383838383838383838383838383838383838383838383838383838383838381a180a0753545241535345120dc39c6ec3af636f646520e29c93223c0a0d220b756e617661696c61626c65120d220b756e617661696c61626c651a0d220b756e617661696c61626c65220d220b756e617661696c61626c652a0032003a004200"
+        "wireHex": "0a037573641218323032362d30312d30325430333a30343a30372e3030305a1a9f010a0b6574682d6d61696e6e6574123065726332303a3078383838383838383838383838383838383838383838383838383838383838383838383838383838381a180a0753545241c39f45120dc39c6ec3af636f646520e29c93223c0a0d220b756e617661696c61626c65120d220b756e617661696c61626c651a0d220b756e617661696c61626c65220d220b756e617661696c61626c652a0032003a004200"
       }
     },
     "twentyTokens": {

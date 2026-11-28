@@ -2,7 +2,7 @@
 #include "exception_boundary.h"
 #include "coin_popularity.h"
 
-#include "js_case.h"
+#include "ascii_case.h"
 #include "kv_store.h"
 #include "price_history_batch_codec.h"
 #include "price_id_parser.h"
@@ -451,7 +451,7 @@ struct CoinPopularity::Impl {
       ++dropped;
       return;
     }
-    codec::history_batch::JsTrim(raw, raw_length, &begin, &end);
+    codec::history_batch::TrimWhitespace(raw, raw_length, &begin, &end);
     if (begin == end) return;  // id === ''
     char id[kCoinPopularityMaxIdBytes + 1];
     size_t length = 0;
@@ -460,7 +460,7 @@ struct CoinPopularity::Impl {
       memcpy(id, raw + begin, length);
       id[length] = '\0';
     } else if (options.preserve_case ||
-               !compat::AsciiToLowerCase(raw + begin, end - begin, id, sizeof(id), &length) || !length) {
+               !codec::AsciiToLowerCase(raw + begin, end - begin, id, sizeof(id), &length) || !length) {
       ++dropped;
       return;
     }

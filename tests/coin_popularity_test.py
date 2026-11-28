@@ -156,7 +156,7 @@ def main(binary):
         only. An input id whose Unicode lower case differs (e.g. "Ünï-Coin")
         is sent already lower-cased the way TypeScript did, so these scripts
         keep comparing the tracker's arithmetic against the oracle; the
-        ASCII mapping itself is pinned by js_case_test and price_markets_test."""
+        ASCII mapping itself is pinned by ascii_case_test and price_markets_test."""
         trimmed = raw.strip()
         return trimmed.lower() if trimmed.lower() != ascii_lower(trimmed) else raw
 

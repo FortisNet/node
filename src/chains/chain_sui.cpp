@@ -425,7 +425,7 @@ const char* transactions_query(Arena& a, const char* address, double page_size, 
   if (!bytes) return nullptr;
   OutBuffer q{bytes, kQueryBytes, 0, true};
   char size[32];
-  JsNumberText(page_size, size, sizeof(size));
+  ShortestNumberText(page_size, size, sizeof(size));
   q.Text("query FortisSuiTransfers {\n        address(address: ");
   json_string(a, q, address);
   q.Text(") {\n          transactions(last: ");
@@ -623,7 +623,7 @@ bool decimal_big(const Value* v, BigInt* out) {
   }
   if (tj::IsNumber(v)) {
     char text[64];
-    JsNumberText(v->number, text, sizeof(text));
+    ShortestNumberText(v->number, text, sizeof(text));
     if (digits(text, strlen(text), false)) return BigInt::ParseDecimal(text, strlen(text), out);
   }
   return true;
@@ -671,7 +671,7 @@ bool to_records(Context& ctx, const Network& network, const char* address, const
   const Value* kind_raw = tj::Get(tj::Get(block, "kind"), "__typename");
   const Value* kind = kind_raw && kind_raw->type != tj::Type::kNull ? kind_raw : nullptr;
   if (kind && !tj::IsString(kind)) threw = true;  // sanitizeText(non-string) throws
-  const double checkpoint = JsNumber(tj::Get(tj::Get(effects, "checkpoint"), "sequenceNumber"));
+  const double checkpoint = CoerceNumber(tj::Get(tj::Get(effects, "checkpoint"), "sequenceNumber"));
   const bool has_checkpoint = isfinite(checkpoint);
 
   // Sponsored transactions bill the sponsor, never the affected recipient.

@@ -40,7 +40,7 @@ bool regex_digits(const Value* v) {
   if (tj::IsString(v)) return digits_only(v->text, v->length);
   if (tj::IsNumber(v)) {
     char text[64];
-    JsNumberText(v->number, text, sizeof(text));
+    ShortestNumberText(v->number, text, sizeof(text));
     return digits_only(text, strlen(text));
   }
   return false;  // null / booleans / objects never stringify to digits
@@ -77,7 +77,7 @@ bool IcpDriver::Balances(Context& ctx, const Network& network, const char* addre
     } else if (tj::IsNumber(balance) && isfinite(balance->number) && trunc(balance->number) == balance->number &&
                fabs(balance->number) <= 9007199254740991.0) {
       char text[64];
-      JsNumberText(balance->number, text, sizeof(text));
+      ShortestNumberText(balance->number, text, sizeof(text));
       raw = tj::Str(a, text);
     }
   } else if (!(call.answer() && call.http_status == 404)) {
@@ -118,7 +118,7 @@ bool fetch_page(void* opaque, double index, const char*, HeightWalkPage* page, E
   Walk& w = *static_cast<Walk*>(opaque);
   Arena& a = *w.ctx->arena;
   char offset[32];
-  JsNumberText(index * kPageLimit, offset, sizeof(offset));
+  ShortestNumberText(index * kPageLimit, offset, sizeof(offset));
   const Value* path = Format(a, "/accounts/%s/transactions?limit=100&offset=%s", w.account, offset);
   if (!path) { error->Upstream("arena exhausted"); return false; }
   Call call;
@@ -145,7 +145,7 @@ bool fetch_page(void* opaque, double index, const char*, HeightWalkPage* page, E
 }
 
 bool height_of(void*, const Value* row, double* height) {
-  *height = JsNumber(tj::Get(row, "block_height"));
+  *height = CoerceNumber(tj::Get(row, "block_height"));
   return isfinite(*height);
 }
 
@@ -184,7 +184,7 @@ void on_row(void* opaque, Value* block) {
   const bool incoming = tj::StringEquals(to, w.account);
   const bool outgoing = tj::StringEquals(from, w.account);
   const char* direction = DirectionFromFlow(incoming, outgoing);
-  const double height = JsNumber(tj::Get(block, "block_height"));
+  const double height = CoerceNumber(tj::Get(block, "block_height"));
   const bool is_incoming = strcmp(direction, "incoming") == 0;
   // The ledger bills the fee to the sender; a received transfer paid none.
   const Value* fee = tj::Get(block, "fee");
@@ -194,7 +194,7 @@ void on_row(void* opaque, Value* block) {
   const bool no_memo = !memo || tj::StringEquals(memo, "0");
   const Value* created = tj::Get(block, "created_at");
   // new Date((created_at ?? 0) * 1000): JavaScript multiplication coercion.
-  const double seconds = !created || created->type == tj::Type::kNull ? 0 : JsNumber(created);
+  const double seconds = !created || created->type == tj::Type::kNull ? 0 : CoerceNumber(created);
   const double ms = seconds * 1000;
   if (!isfinite(ms) || fabs(ms) > 8.64e15) {
     w.failed = true;  // an Invalid Date throws when the row is serialized

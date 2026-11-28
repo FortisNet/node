@@ -101,7 +101,7 @@ uint32_t request_cost(BodyKind kind, const codec::BoundedJsonDocument& json) {
 bool trimmed_string(const char* text, size_t length, size_t max_units, size_t max_bytes,
                     char* out, size_t* out_length) {
   size_t begin = 0, end = 0;
-  fortis::codec::history_batch::JsTrim(text, length, &begin, &end);
+  fortis::codec::history_batch::TrimWhitespace(text, length, &begin, &end);
   const size_t units = fortis::codec::history_batch::Utf16Units(text + begin, end - begin);
   if (!units || units > max_units || end - begin > max_bytes) return false;
   memcpy(out, text + begin, end - begin);

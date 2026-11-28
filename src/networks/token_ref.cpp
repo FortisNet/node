@@ -532,7 +532,7 @@ bool contains_line_terminator(Span s) {
 
 Span js_trim(Span s) {
   size_t begin = 0, end = 0;
-  fortis::codec::history_batch::JsTrim(s.data, s.length, &begin, &end);
+  fortis::codec::history_batch::TrimWhitespace(s.data, s.length, &begin, &end);
   return Span{s.data + begin, end - begin};
 }
 

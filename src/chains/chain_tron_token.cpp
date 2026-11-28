@@ -35,7 +35,7 @@ void append_js_string(const Value* v, tj::OutBuffer& out) {
     case tj::Type::kNull: out.Text("null"); return;
     case tj::Type::kTrue: out.Text("true"); return;
     case tj::Type::kFalse: out.Text("false"); return;
-    case tj::Type::kNumber: chains::JsNumberText(v->number, number, sizeof(number)); out.Text(number); return;
+    case tj::Type::kNumber: chains::ShortestNumberText(v->number, number, sizeof(number)); out.Text(number); return;
     case tj::Type::kString: out.Append(v->text, v->length); return;
     case tj::Type::kObject: out.Text("[object Object]"); return;
     case tj::Type::kArray:
@@ -160,7 +160,7 @@ Value* scale_digits(Arena& a, const Value* raw, double decimals) {
 
 Value* number_text(Arena& a, double value) {
   char text[40];
-  chains::JsNumberText(value, text, sizeof(text));
+  chains::ShortestNumberText(value, text, sizeof(text));
   return tj::Str(a, text);
 }
 
@@ -197,7 +197,7 @@ bool IsAddress(const char* text, size_t length) {
 
 bool IsTrc10Id(const char* text, size_t length) { return length >= 1 && length <= 20 && all_digits(text, length); }
 
-bool JsStringEquals(const Value* v, const char* text) {
+bool StringValueEquals(const Value* v, const char* text) {
   uint8_t bytes[1024];
   tj::OutBuffer out{bytes, sizeof(bytes), 0, true};
   append_js_string(v, out);
@@ -261,7 +261,7 @@ Read TronscanTrc10(Arena& a, const Value* body, const char* asset_id, Snapshot* 
     if (nullish(candidate)) return Read::kThrow;
     // `${value.tokenID ?? value.id ?? ''}` === assetId
     const Value* id = coalesce(tj::Get(candidate, "tokenID"), tj::Get(candidate, "id"));
-    if (!(nullish(id) ? asset_id[0] == '\0' : JsStringEquals(id, asset_id))) continue;
+    if (!(nullish(id) ? asset_id[0] == '\0' : StringValueEquals(id, asset_id))) continue;
     static const RowKeys kKeys = {
         {"abbr", "tokenAbbr", "symbol"}, {"name", "tokenName"}, {"precision", "tokenDecimal", "decimals"}, 36,
         {"totalSupply", "total_supply"}, {"totalTransactions", "transferCount", "transfer_count"},
@@ -275,7 +275,7 @@ Read OnChainTrc10(Arena& a, const Value* body, const char* asset_id, Snapshot* o
   *out = Snapshot{};
   if (nullish(body)) return Read::kNull;  // row.id on null throws; caught as null
   const Value* id = tj::Get(body, "id");
-  if (!(nullish(id) ? asset_id[0] == '\0' : JsStringEquals(id, asset_id))) return Read::kNull;
+  if (!(nullish(id) ? asset_id[0] == '\0' : StringValueEquals(id, asset_id))) return Read::kNull;
   double decimals = 0;
   if (!safe_int(tj::Get(body, "precision"), 36, &decimals)) return Read::kNull;
   bool ok = true;
@@ -443,7 +443,7 @@ Value* Insight(Arena& a, const Snapshot* s) {
     char text[96];
     if (s->has_holders) {
       char count[40];
-      chains::JsNumberText(s->holders, count, sizeof(count));
+      chains::ShortestNumberText(s->holders, count, sizeof(count));
       snprintf(text, sizeof(text), "%s accounts hold this token", count);
     } else {
       snprintf(text, sizeof(text), "%s token", standard);

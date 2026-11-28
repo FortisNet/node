@@ -449,7 +449,7 @@ Value* extract_balance_changes(Arena& arena, const Value* const* logs, size_t lo
     const Value* topics = tj::Get(log, "topics");
     if (!is_record(log) || !tj::IsArray(topics) || topics->count < 3) continue;
     // String(topics[0]).toLowerCase() !== TRANSFER_TOPIC.
-    Value* first = cross_chain::JsString(arena, topics->items[0]);
+    Value* first = cross_chain::CoerceString(arena, topics->items[0]);
     if (!first) return nullptr;
     if (!lower_equals(first->text, first->length, kTransferTopic)) continue;
     char source[43], destination[43];

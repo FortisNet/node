@@ -1,28 +1,24 @@
 #!/usr/bin/env python3
-"""Check src/codec/json_document_writer.cpp against recorded reference answers.
+"""Check src/codec/json_document_writer.cpp against the node's reference answers.
 
 What is promised: for a JSON document the server
-  * re-serializes it as JavaScript's JSON.stringify(JSON.parse(text)) would
-    format every number and string (1e21 -> "1e+21", -0 -> "0", shortest
-    round-trip digits, the same string escapes), keeping object members in
-    source order (a repeated key keeps its first position and its last value);
-  * encodes it as a google.protobuf.Value exactly as protobuf-es 2.x does;
+  * re-serializes it with the number and string forms of the JSON standard
+    (1e21 -> "1e+21", -0 -> "0", the shortest digits that round-trip, the
+    standard string escapes), keeping object members in source order (a
+    repeated key keeps its first position and its last value);
+  * encodes it as a google.protobuf.Value, scalars as the protobuf JSON
+    mapping defines them;
   * counts the elements of a top-level array.
 
 Where the expected answers come from: they are the node's own reference,
-tests/corpus/json_document_writer_expectations.json. They were first recorded from
-Node.js and @bufbuild/protobuf (the header of that file names the versions)
-and are now maintained here: a deliberate change of behaviour changes that
-file in the same commit. This test only replays it: it never parses or formats a document
-itself, and it does not reproduce the JavaScript random generator (the seeded
-documents are stored as data).
+tests/corpus/json_document_writer_expectations.json, maintained here. A
+deliberate change of behaviour changes that file in the same commit. This
+test only replays it: it never parses or formats a document itself.
 
-What is exercised: the hand-written edge cases of the earlier JavaScript
-version of this test and 3000 seeded documents (nested objects and arrays up
-to the accepted depth of 16, numbers in many spellings and magnitudes, strings
-with escapes, non-ASCII and lone surrogate escapes, repeated and integer-like
-keys). The seeded documents come from the recorder's generator, which
-replaces the earlier test's (that one produced almost only `null`).
+What is exercised: hand-written edge cases and 3000 generated documents
+(nested objects and arrays up to the accepted depth of 16, numbers in many
+spellings and magnitudes, strings with escapes, non-ASCII and lone surrogate
+escapes, repeated and integer-like keys).
 
 How the driver is used: build/json_document_writer_test reads one document per line, as
 the hex of its UTF-8 bytes, and prints
@@ -121,8 +117,8 @@ def main():
         print(f"{failures} mismatches ({refused} refused)", file=sys.stderr)
         return 1
     print(f"json document writer: {len(documents)} documents match recorded source-order JSON "
-          f"(Node.js {source['node']}) and protobuf scalar/wire reference "
-          f"{source['protobufLine']} ({source['protobuf']})")
+          f"and protobuf Value bytes (reference first taken from Node.js "
+          f"{source['node']} and {source['protobuf']})")
     return 0
 
 

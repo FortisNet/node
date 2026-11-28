@@ -26,7 +26,7 @@ struct OutBuffer {
 bool ValidUtf8(const uint8_t* bytes, size_t length);
 // String.prototype.trim on valid UTF-8: ECMAScript WhiteSpace and
 // LineTerminator code points are removed from both ends.
-void JsTrim(const char* text, size_t length, size_t* begin, size_t* end);
+void TrimWhitespace(const char* text, size_t length, size_t* begin, size_t* end);
 // String.prototype.length (UTF-16 code units) of valid UTF-8.
 size_t Utf16Units(const char* text, size_t length);
 // ECMAScript StringToNumber (Number("…")) of valid UTF-8. Its use on request
@@ -34,17 +34,17 @@ size_t Utf16Units(const char* text, size_t length);
 // (provider payloads keep it). `scratch` holds a
 // NUL-terminated copy for strtod; it must have room for length + 3 bytes,
 // otherwise NaN is returned.
-double JsStringToNumber(const char* text, size_t length, char* scratch,
+double NumberFromText(const char* text, size_t length, char* scratch,
                         size_t scratch_capacity);
 // ECMAScript array-index property keys ("0".."4294967294", canonical form)
 // enumerate before all other string keys, in ascending numeric order.
 // parity-only, see compat-decisions.md#js-property-order
-bool JsArrayIndexKey(const char* text, size_t length, uint32_t* index);
+bool ArrayIndexKey(const char* text, size_t length, uint32_t* index);
 // JSON.stringify string escaping, without the surrounding quotes.
 void AppendJsonStringBody(OutBuffer& out, const char* text, size_t length);
 void AppendJsonString(OutBuffer& out, const char* text, size_t length);
 // Number.prototype.toString as JSON.stringify writes it (finite values).
-void AppendJsNumber(OutBuffer& out, double value);
+void AppendNumber(OutBuffer& out, double value);
 void AppendInteger(OutBuffer& out, int64_t value);
 
 // protobuf-es 2.x fromBinary(PriceHistoryBatchRequestSchema, body). Known

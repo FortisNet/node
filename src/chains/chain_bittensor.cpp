@@ -79,7 +79,7 @@ bool BittensorDriver::Balances(Context& ctx, const Network& network, const char*
   } else if (tj::IsNumber(candidate) && trunc(candidate->number) == candidate->number &&
              fabs(candidate->number) <= 9007199254740991.0) {
     char text[40];
-    JsNumberText(candidate->number, text, sizeof(text));
+    ShortestNumberText(candidate->number, text, sizeof(text));
     raw = tj::Str(a, text);
   }
   if (!raw) raw = tj::Str(a, "0");
@@ -115,7 +115,7 @@ bool page(void* opaque, double index, const char*, HeightWalkPage* out, Error* e
   Arena& a = *w->ctx->arena;
   const char* encoded = EncodeUri(a, w->address);
   char page_text[40];
-  JsNumberText(index + 1, page_text, sizeof(page_text));  // Taostats pages are 1-based
+  ShortestNumberText(index + 1, page_text, sizeof(page_text));  // Taostats pages are 1-based
   Value* path = encoded ? Format(a, "/api/transfer/v1?address=%s&network=finney&order=timestamp_desc&page=%s&limit=200",
                                  encoded, page_text)
                         : nullptr;
@@ -142,7 +142,7 @@ bool page(void* opaque, double index, const char*, HeightWalkPage* out, Error* e
 bool height_of(void* opaque, const Value* row, double* height) {
   auto* w = static_cast<Walk*>(opaque);
   if (nullish(row)) { w->failed = true; return false; }  // a property read of null throws
-  const double value = JsNumber(tj::Get(row, "block_number"));
+  const double value = CoerceNumber(tj::Get(row, "block_number"));
   if (!isfinite(value)) return false;
   *height = value;
   return true;
@@ -208,7 +208,7 @@ void on_row(void* opaque, Value* row) {
   if (!incoming && !outgoing) return;  // not this holder's row
   const char* direction = DirectionFromFlow(incoming, outgoing);
   const bool inbound = strcmp(direction, "incoming") == 0;
-  const double height = JsNumber(tj::Get(row, "block_number"));
+  const double height = CoerceNumber(tj::Get(row, "block_number"));
   Value* fee = inbound ? tj::Null(a) : IntegerString(a, tj::Get(row, "fee"));
   const bool has_fee = tj::IsString(fee);
   const Network& network = *w->network;

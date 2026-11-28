@@ -5,7 +5,7 @@
 // against the request before the wallet may sign anything.
 #include "cross_chain_deposit_internal.h"
 
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -77,7 +77,7 @@ const char* units_to_decimal(Arena& arena, const char* raw, uint32_t decimals) {
 // decimalToUnits(value, decimals): String(value) of a string or number.
 const char* decimal_to_units(Arena& arena, const Value* value, uint32_t decimals) {
   if (!value || (value->type != tj::Type::kString && value->type != tj::Type::kNumber)) return nullptr;
-  const Value* text = JsString(arena, value);
+  const Value* text = CoerceString(arena, value);
   if (!text) return nullptr;
   size_t i = 0;
   while (i < text->length && text->text[i] >= '0' && text->text[i] <= '9') ++i;
@@ -116,7 +116,7 @@ bool vet_estimate(Arena& arena, const Value* payload, const VetSource& source, V
   const Value* root = AsRecord(payload);
   const Value* extra = StringValue(Field(root, "extraData"), 64);
   const Value* raw_output = Field(root, "output");
-  const double output = raw_output && raw_output->type == tj::Type::kNumber ? raw_output->number : JsNumber(raw_output);
+  const double output = raw_output && raw_output->type == tj::Type::kNumber ? raw_output->number : CoerceNumber(raw_output);
   const char* output_raw = decimal_to_units(arena, raw_output, 18);
   if (!extra) return false;
   // extraData.split(':') must be [a, b, 'vet'] with `${a}:${b}` allowed.
@@ -171,9 +171,9 @@ bool same_swap_id(const Value* payload_id, const Value* swap_id) {
 // amountWithinRange(payload, amount).
 bool vet_amount_within_range(const Value* payload, const Value* amount) {
   const Value* root = AsRecord(payload);
-  const double value = JsNumber(amount);
-  const double min = JsNumber(Field(root, "min"));
-  const double max = JsNumber(Field(root, "max"));
+  const double value = CoerceNumber(amount);
+  const double min = CoerceNumber(Field(root, "min"));
+  const double max = CoerceNumber(Field(root, "max"));
   return isfinite(value) && isfinite(min) && min > 0 && value >= min && (!isfinite(max) || max <= 0 || value <= max);
 }
 
@@ -403,7 +403,7 @@ Outcome BridgeVetProvider::Quote(ProviderContext& context, Arena& arena, const Q
   if (!amount) return Outcome::Ok();
   // decimalToUnits(Number(amount)) must give the exact request back.
   Value* amount_value = tj::Str(arena, amount);
-  const double amount_number = JsNumber(amount_value);
+  const double amount_number = CoerceNumber(amount_value);
   Value* number = tj::Num(arena, amount_number);
   const char* round_trip = number ? decimal_to_units(arena, number, source->decimals) : nullptr;
   if (!round_trip || strcmp(round_trip, amount_in) != 0) return Outcome::Ok();

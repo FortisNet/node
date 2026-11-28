@@ -13,7 +13,7 @@
 namespace fortis::operations {
 
 using fortis::codec::history_batch::AppendInteger;
-using fortis::codec::history_batch::AppendJsNumber;
+using fortis::codec::history_batch::AppendNumber;
 using fortis::codec::history_batch::AppendJsonString;
 using fortis::codec::history_batch::OutBuffer;
 
@@ -437,9 +437,9 @@ size_t ApiTelemetry::RenderHistory(int64_t now_ms, char* output, size_t capacity
   const int64_t current = floor_div(now_ms, 60000);
   auto append_range = [&](const HistorySlot::Range* range) {
     if (!range || !range->samples) { out.Text("null"); return; }
-    out.Text("{\"min\":"); AppendJsNumber(out, range->min);
-    out.Text(",\"avg\":"); AppendJsNumber(out, range->sum / range->samples);
-    out.Text(",\"max\":"); AppendJsNumber(out, range->max);
+    out.Text("{\"min\":"); AppendNumber(out, range->min);
+    out.Text(",\"avg\":"); AppendNumber(out, range->sum / range->samples);
+    out.Text(",\"max\":"); AppendNumber(out, range->max);
     out.Text(",\"samples\":"); AppendCount(out, range->samples);
     out.Byte('}');
   };
@@ -463,9 +463,9 @@ size_t ApiTelemetry::RenderHistory(int64_t now_ms, char* output, size_t capacity
     AppendCount(out, slot ? slot->requests : 0);
     out.Text(",\"errors\":"); AppendCount(out, slot ? slot->errors : 0);
     out.Text(",\"avgDurationMs\":");
-    AppendJsNumber(out, slot && slot->requests ? slot->duration_sum_ms / slot->requests : 0);
+    AppendNumber(out, slot && slot->requests ? slot->duration_sum_ms / slot->requests : 0);
     out.Text(",\"maxDurationMs\":");
-    AppendJsNumber(out, slot ? slot->duration_max_ms : 0);
+    AppendNumber(out, slot ? slot->duration_max_ms : 0);
     out.Text("}}");
   }
   out.Text("]}");
@@ -657,22 +657,22 @@ constexpr size_t literal(const char* text) {
 
 // Digits of the widest value each field can hold (int64 with sign for
 // startSec, size_t client counts, uint64 request/error/bucket counts) and of
-// the longest text AppendJsNumber writes for a non-negative double
+// the longest text AppendNumber writes for a non-negative double
 // ("0.0000012345678901234567"; null and integers are shorter).
 constexpr size_t kInt64Digits = 20;
 constexpr size_t kSizeDigits = 20;
 constexpr size_t kCounterDigits = 20;
-constexpr size_t kJsNumberDigits = 24;
+constexpr size_t kNumberDigits = 24;
 
-constexpr size_t kRangeWorstBytes = literal("{\"min\":") + kJsNumberDigits +
-    literal(",\"avg\":") + kJsNumberDigits + literal(",\"max\":") + kJsNumberDigits +
+constexpr size_t kRangeWorstBytes = literal("{\"min\":") + kNumberDigits +
+    literal(",\"avg\":") + kNumberDigits + literal(",\"max\":") + kNumberDigits +
     literal(",\"samples\":") + kCounterDigits + 1;
 constexpr size_t kHistorySlotWorstBytes = literal(",{\"created\":") + kInt64Digits +
     literal(",\"duration\":60,\"observed\":false,\"memoryMb\":") + kRangeWorstBytes +
     literal(",\"cpuPercent\":") + kRangeWorstBytes + literal(",\"diskScope\":\"filesystem\",\"diskUsedMb\":") +
     kRangeWorstBytes + literal(",\"requests\":{\"total\":") + kCounterDigits +
-    literal(",\"errors\":") + kCounterDigits + literal(",\"avgDurationMs\":") + kJsNumberDigits +
-    literal(",\"maxDurationMs\":") + kJsNumberDigits + literal("}}");
+    literal(",\"errors\":") + kCounterDigits + literal(",\"avgDurationMs\":") + kNumberDigits +
+    literal(",\"maxDurationMs\":") + kNumberDigits + literal("}}");
 constexpr size_t kHistoryWorstBytes = literal("{\"slotDurationSec\":60,\"maxMinutes\":480,\"slots\":[") +
     static_cast<size_t>(ApiTelemetry::kHistoryMinutes) * kHistorySlotWorstBytes + literal("]}");
 static_assert(kHistoryWorstBytes <= ApiTelemetry::kHistoryCapacity,
@@ -683,9 +683,9 @@ constexpr size_t kTotalsWorstBytes = literal("{\"clients\":") + kSizeDigits +
 constexpr size_t kTopRouteWorstBytes = literal(",{\"route\":") +
     2 + 6 * ApiTelemetry::kMaxRouteBytes +
     literal(",\"requests\":") + kCounterDigits + literal(",\"errors\":") + kCounterDigits +
-    literal(",\"durationMs\":") + kJsNumberDigits +
-    literal(",\"maxDurationMs\":") + kJsNumberDigits +
-    literal(",\"durationP95Ms\":") + kJsNumberDigits +
+    literal(",\"durationMs\":") + kNumberDigits +
+    literal(",\"maxDurationMs\":") + kNumberDigits +
+    literal(",\"durationP95Ms\":") + kNumberDigits +
     literal(",\"durationBuckets\":[") +
     ApiTelemetry::kDurationBucketCount * (kCounterDigits + 1) + literal("]}");
 constexpr size_t kMinuteWorstBytes = literal(",{\"startSec\":") + kInt64Digits +
@@ -738,11 +738,11 @@ size_t ApiTelemetry::RenderStatusStats(int64_t now_ms, char* output, size_t capa
     out.Text(",\"errors\":");
     AppendCount(out, route.errors);
     out.Text(",\"durationMs\":");
-    AppendJsNumber(out, route.duration_ms);
+    AppendNumber(out, route.duration_ms);
     out.Text(",\"maxDurationMs\":");
-    AppendJsNumber(out, route.max_duration_ms);
+    AppendNumber(out, route.max_duration_ms);
     out.Text(",\"durationP95Ms\":");
-    AppendJsNumber(out, duration_percentile(route.requests, route.buckets, route.max_duration_ms));
+    AppendNumber(out, duration_percentile(route.requests, route.buckets, route.max_duration_ms));
     out.Text(",\"durationBuckets\":[");
     for (size_t b = 0; b < kDurationBucketCount; ++b) {
       if (b) out.Byte(',');
@@ -826,17 +826,17 @@ size_t ApiTelemetry::RenderRequestStats(int64_t now_ms, char* output, size_t cap
     out.Text(",\"errors5xx\":"); AppendCount(out, total.errors);
     out.Text(",\"errors4xx\":"); AppendCount(out, total.client_errors);
     out.Text(",\"rateLimited\":"); AppendCount(out, total.limited);
-    out.Text(",\"avgMs\":"); AppendJsNumber(out, total.requests ? total.duration / total.requests : 0);
-    out.Text(",\"p50Ms\":"); AppendJsNumber(out, duration_percentile(total.requests, total.histogram, total.max_duration, 0.50));
-    out.Text(",\"p95Ms\":"); AppendJsNumber(out, duration_percentile(total.requests, total.histogram, total.max_duration));
-    out.Text(",\"p99Ms\":"); AppendJsNumber(out, duration_percentile(total.requests, total.histogram, total.max_duration, 0.99));
-    out.Text(",\"maxMs\":"); AppendJsNumber(out, total.max_duration);
-    out.Text(",\"avgQueueMs\":"); AppendJsNumber(out, total.requests ? total.queue / total.requests : 0);
-    out.Text(",\"maxQueueMs\":"); AppendJsNumber(out, total.max_queue);
+    out.Text(",\"avgMs\":"); AppendNumber(out, total.requests ? total.duration / total.requests : 0);
+    out.Text(",\"p50Ms\":"); AppendNumber(out, duration_percentile(total.requests, total.histogram, total.max_duration, 0.50));
+    out.Text(",\"p95Ms\":"); AppendNumber(out, duration_percentile(total.requests, total.histogram, total.max_duration));
+    out.Text(",\"p99Ms\":"); AppendNumber(out, duration_percentile(total.requests, total.histogram, total.max_duration, 0.99));
+    out.Text(",\"maxMs\":"); AppendNumber(out, total.max_duration);
+    out.Text(",\"avgQueueMs\":"); AppendNumber(out, total.requests ? total.queue / total.requests : 0);
+    out.Text(",\"maxQueueMs\":"); AppendNumber(out, total.max_queue);
     out.Text(",\"ownerSamples\":"); AppendCount(out, total.owner_samples);
     out.Text(",\"avgOwnerMs\":");
-    AppendJsNumber(out, total.owner_samples ? total.owner_time / total.owner_samples : 0);
-    out.Text(",\"maxOwnerMs\":"); AppendJsNumber(out, total.max_owner_time);
+    AppendNumber(out, total.owner_samples ? total.owner_time / total.owner_samples : 0);
+    out.Text(",\"maxOwnerMs\":"); AppendNumber(out, total.max_owner_time);
     out.Byte('}');
   };
   out.Text("{\"windowMinutes\":15,\"omittedRouteSamples\":"); AppendCount(out, omitted);

@@ -23,9 +23,9 @@ size_t Utf16Length(const char* text, size_t length);
 // (end clamps to the length), excluding any partial code point.
 codec::tj::Value* Slice(codec::tj::Arena& arena, const char* text, size_t length, size_t begin, size_t end);
 // The span left after trimming white space from both ends (the ECMAScript
-// WhiteSpace and LineTerminator sets, see IsJsWhitespace).
+// WhiteSpace and LineTerminator sets, see IsWhitespace).
 void Trim(const char* text, size_t length, size_t* begin, size_t* end);
-bool IsJsWhitespace(uint32_t cp);
+bool IsWhitespace(uint32_t cp);
 
 // The display sanitizers for third-party text
 // (docs/compat-decisions.md#text-sanitizers): symbol (16 units), name (64)
@@ -36,22 +36,25 @@ codec::tj::Value* SanitizeText(codec::tj::Arena& arena, const char* text, size_t
 
 // Fixed-decimal text with `digits` fraction digits, 0 <= digits <= 20, exact
 // (the mathematical value of the double, ties to the larger magnitude). Values
-// with |x| >= 1e21 are written as history_batch::AppendJsNumber writes them.
+// with |x| >= 1e21 are written as history_batch::AppendNumber writes them.
 void ToFixed(double value, int digits, char* output, size_t capacity);
 
-// Unicode upper/lower case over UTF-8. Null on arena failure.
+// ASCII upper/lower case (ascii_case.h): only A-Z / a-z change, every other
+// character is kept. Malformed UTF-8 is first replaced with U+FFFD. Null on
+// arena failure.
 codec::tj::Value* ToUpperCase(codec::tj::Arena& arena, const char* text, size_t length);
 codec::tj::Value* ToLowerCase(codec::tj::Arena& arena, const char* text, size_t length);
 
 // The number a provider string denotes, by the ECMAScript StringToNumber
-// rules (history_batch::JsStringToNumber); malformed UTF-8 makes it NaN.
+// rules (history_batch::NumberFromText); malformed UTF-8 makes it NaN.
 double ToNumber(const char* text, size_t length);
 
 // "2026-01-02T03:04:05.000Z" (UTC, milliseconds); false before 1970 or after
 // the year 9999.
 bool IsoString(int64_t epoch_ms, char output[32]);
-// The epoch milliseconds of a date string (JsDateParse); false when it does
-// not parse. parity-only, see compat-decisions.md#date-parse
+// The epoch milliseconds of a date string, by the node's date rules
+// (codec::ParseDate, date_parse.h: ISO 8601 and RFC 822 forms only); false
+// when it is not such a date. See compat-decisions.md#date-parse
 bool DateParse(const char* text, size_t length, double* epoch_ms);
 
 }  // namespace fortis::codec::provider_text

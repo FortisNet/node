@@ -49,7 +49,7 @@ struct Request {
   char cursor[kCursorBytes]{};  // trimmed
   size_t cursor_length = 0;
   bool has_after = false;
-  double after_ms = 0;  // new Date(after).getTime() (NaN possible)
+  double after_ms = 0;  // epoch milliseconds of `after` (codec::ParseDate)
   bool include_transfer = true;
   uint32_t limit = 200;
 };

@@ -1,6 +1,6 @@
 #include "token_comparison_store.h"
 
-#include "js_case.h"
+#include "ascii_case.h"
 #include "kv_store.h"
 #include "threading.h"
 
@@ -284,13 +284,13 @@ bool TokenComparisonStore::PatchIdentity(const char* network, const char* token_
                                          const token_store::IdentityPatch& patch, int64_t now) {
   return patch_document(kv_, "registry", identity_type, network, token_id, now,
       [&](Doc& doc) {
-        // The read side upper-cases the symbol (String.prototype.toUpperCase
-        // can grow it, e.g. ß -> SS); a symbol whose mapped form would not
-        // fit is refused. write_upper is guarded by the writer mutex.
+        // The read side upper-cases the symbol in ASCII, which keeps its
+        // length; a symbol that is not valid UTF-8 is refused here.
+        // write_upper is guarded by the writer mutex.
         size_t length = 0;
         if (patch.symbol.state == FieldState::kValue &&
             (!patch.symbol.text || patch.symbol.length > kMaxStoredString ||
-             !compat::JsToUpperCase(patch.symbol.text, patch.symbol.length, write_upper,
+             !codec::AsciiToUpperCase(patch.symbol.text, patch.symbol.length, write_upper,
                             sizeof(write_upper), &length))) return false;
         return apply(doc.fields[kSymbol], patch.symbol) && apply(doc.fields[kName], patch.name) &&
             apply(doc.fields[kLogoMediaKey], patch.logo_media_key) &&
@@ -366,11 +366,11 @@ ReadStatus TokenComparisonStore::Read(const token_store::Key* keys, size_t count
     // `stored?.fiat === fiat ? stored : null`
     const bool use_metrics = m[kFiat].type == kString && m[kFiat].length == strlen(fiat) &&
         memcmp(m[kFiat].text, fiat, m[kFiat].length) == 0;
-    // symbol?.toUpperCase(): PatchIdentity guarantees the mapped form fits.
-    // A display symbol, not a key: the Unicode mapping stays (js-case).
+    // The display symbol, upper-cased in ASCII only (js-case): PatchIdentity
+    // guarantees it is valid UTF-8 and fits.
     if (id[kSymbol].type == kString) {
       size_t length = 0;
-      if (!compat::JsToUpperCase(id[kSymbol].text, id[kSymbol].length, r.symbol.text,
+      if (!codec::AsciiToUpperCase(id[kSymbol].text, id[kSymbol].length, r.symbol.text,
                          sizeof(r.symbol.text), &length)) { result = ReadStatus::kCorrupt; break; }
       r.symbol.present = true;
       r.symbol.length = length;

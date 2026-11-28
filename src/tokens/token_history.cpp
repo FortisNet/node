@@ -67,7 +67,7 @@ Value* numeric_string(Arena& a, bool has, double v) {
   if (!has) return tj::Null(a);
   uint8_t buffer[64];
   tj::OutBuffer out{buffer, sizeof(buffer), 0, true};
-  codec::history_batch::AppendJsNumber(out, v);
+  codec::history_batch::AppendNumber(out, v);
   return tj::Str(a, reinterpret_cast<const char*>(buffer), out.used);
 }
 

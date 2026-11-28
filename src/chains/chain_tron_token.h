@@ -22,7 +22,7 @@ bool IsAddress(const char* text, size_t length);
 bool IsTrc10Id(const char* text, size_t length);
 // `${value}` === text (template-literal coercion of a JSON value; absent
 // reads as "undefined").
-bool JsStringEquals(const Value* value, const char* text);
+bool StringValueEquals(const Value* value, const char* text);
 // The Tron driver's integerString(value): an all-digit string as given, or a
 // safe non-negative integer number as String(value). nullptr when neither.
 Value* IntegerString(Arena& arena, const Value* value);

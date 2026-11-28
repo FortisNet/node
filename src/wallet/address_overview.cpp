@@ -10,7 +10,7 @@
 #include "threading.h"
 #include "token_ref.h"
 #include "provider_text.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -237,17 +237,17 @@ const char* overview_token_prefix(chains::Family family) {
 // new URL(raw): https only, else null (url.toString()).
 const char* https_url(Arena& arena, const char* raw, size_t length) {
   if (!length) return nullptr;
-  auto url_storage = base::AllocateStorage<fortis::compat::url::Url>(sizeof(fortis::compat::url::Url));
+  auto url_storage = base::AllocateStorage<fortis::codec::url::Url>(sizeof(fortis::codec::url::Url));
   auto* url = url_storage.get();
-  auto scratch_storage = base::AllocateStorage<fortis::compat::url::UrlScratch>(sizeof(fortis::compat::url::UrlScratch));
+  auto scratch_storage = base::AllocateStorage<fortis::codec::url::UrlScratch>(sizeof(fortis::codec::url::UrlScratch));
   auto* scratch = scratch_storage.get();
   const char* out = nullptr;
   if (url && scratch) {
-    new (url) fortis::compat::url::Url();
-    if (fortis::compat::url::Parse(raw, length, nullptr, url, scratch)) {
-      const fortis::compat::url::View protocol = fortis::compat::url::Protocol(*url);
+    new (url) fortis::codec::url::Url();
+    if (fortis::codec::url::Parse(raw, length, nullptr, url, scratch)) {
+      const fortis::codec::url::View protocol = fortis::codec::url::Protocol(*url);
       if (protocol.length == 6 && !memcmp(protocol.data, "https:", 6)) {
-        const fortis::compat::url::View href = fortis::compat::url::Href(*url);
+        const fortis::codec::url::View href = fortis::codec::url::Href(*url);
         out = arena.CopyText(href.data, href.length);
       }
     }
@@ -438,7 +438,7 @@ bool WalletOverviewBuilder::HolderFetch(const Network& network, const char* toke
       static const char* const kEtherscan[] = {"https://api.etherscan.io/v2/api"};
       call.urls = kEtherscan;
       char chain_id[32];
-      chains::JsNumberText(network.evm_chain_id, chain_id, sizeof(chain_id));
+      chains::ShortestNumberText(network.evm_chain_id, chain_id, sizeof(chain_id));
       // new URLSearchParams({chainid, module, action, contractaddress, apikey}).
       Value* path = chains::Format(arena, "?chainid=%s&module=token&action=tokenholdercount&contractaddress=%s&apikey=%s",
                                   chain_id, encoded, context_.deps.config->etherscan_api_key);

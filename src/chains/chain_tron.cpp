@@ -62,7 +62,7 @@ void append_js_string(const Value* v, OutBuffer& out) {
     case tj::Type::kNull: out.Text("null"); return;
     case tj::Type::kTrue: out.Text("true"); return;
     case tj::Type::kFalse: out.Text("false"); return;
-    case tj::Type::kNumber: JsNumberText(v->number, number, sizeof(number)); out.Text(number); return;
+    case tj::Type::kNumber: ShortestNumberText(v->number, number, sizeof(number)); out.Text(number); return;
     case tj::Type::kString: out.Append(v->text, v->length); return;
     case tj::Type::kObject: out.Text("[object Object]"); return;
     case tj::Type::kArray:
@@ -437,7 +437,7 @@ bool walk_pages(Context& ctx, bool token_transfers, const char* address, const c
       const Value* row = list->items[i];
       if (nullish(row)) { error->Upstream("TronScan row is null"); return false; }
       const Value* raw = tj::Get(row, ts_key);
-      const double ts = nullish(raw) ? 0 : JsNumber(raw);
+      const double ts = nullish(raw) ? 0 : CoerceNumber(raw);
       if (ts > leg->newest_ts) leg->newest_ts = ts;
       if (since_ts > 0 && ts <= since_ts) { saw_cursor = true; break; }
       if (!tj::Push(a, leg->items, list->items[i])) { error->Upstream("arena exhausted"); return false; }
@@ -616,7 +616,7 @@ bool TronWalletHoldings(Arena& a, const Value* body, Value** holdings, Error* er
     const Value* row = data->items[i];
     if (!is_record(row)) continue;
     const Value* type = tj::Get(row, "token_type");
-    if (!tron_token::JsStringEquals(type, "10") && !tron_token::JsStringEquals(type, "20")) continue;
+    if (!tron_token::StringValueEquals(type, "10") && !tron_token::StringValueEquals(type, "20")) continue;
     Value* item = tj::Obj(a);
     if (!item) { error->Upstream("arena exhausted"); return false; }
     for (const char* field : kFields) {

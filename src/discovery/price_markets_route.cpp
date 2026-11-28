@@ -8,7 +8,7 @@
 
 #include "coin_popularity.h"
 #include "device_enrollment.h"
-#include "js_case.h"
+#include "ascii_case.h"
 #include "market_view.h"
 #include "media_registry.h"
 #include "price_history_batch_codec.h"
@@ -850,7 +850,7 @@ bool PriceMarketsIds(const DiscoveryBody& body, uint8_t* scratch, size_t scratch
   // z.string().trim().min(1).max(100) on every id.
   for (size_t i = 0; valid && i < raw_count; ++i) {
     size_t begin = 0, end = 0;
-    hb::JsTrim(raw[i].text, raw[i].length, &begin, &end);
+    hb::TrimWhitespace(raw[i].text, raw[i].length, &begin, &end);
     raw[i].text += begin;
     raw[i].length = end - begin;
     const size_t units = hb::Utf16Units(raw[i].text, raw[i].length);
@@ -864,7 +864,7 @@ bool PriceMarketsIds(const DiscoveryBody& body, uint8_t* scratch, size_t scratch
     char* out = arena + used;
     size_t length = 0;
     if (used >= arena_capacity ||
-        !fortis::compat::AsciiToLowerCase(raw[i].text, raw[i].length, out, arena_capacity - used, &length) ||
+        !fortis::codec::AsciiToLowerCase(raw[i].text, raw[i].length, out, arena_capacity - used, &length) ||
         !length || length > 0xffff || used + length + 1 > arena_capacity) continue;
     bool duplicate = false;
     for (size_t c = 0; c < n && !duplicate; ++c)

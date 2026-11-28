@@ -8,7 +8,7 @@
 #include "crash_report_codec.h"
 #include "device_auth.h"
 #include "diagnostic_redaction.h"
-#include "js_date_parse.h"
+#include "date_parse.h"
 #include "kv_store.h"
 #include "price_history_batch_codec.h"
 #include "threading.h"
@@ -307,13 +307,9 @@ bool Store::Open(const OpenInput& input, Opened* opened, bool* storage_error) {
   std::unique_ptr<tj::Arena, tj::ArenaBlocksDeleter> arena_blocks(&arena);
 
   // validateConversationOpen(input, now)
-  // The timestamp is ASCII (zod datetime), so its UTF-16 units are its bytes.
   const size_t timestamp_length = strlen(input.timestamp);
-  uint16_t* wide = static_cast<uint16_t*>(arena.Alloc(sizeof(uint16_t) * (timestamp_length + 1)));
-  if (!wide) { *storage_error = true; return false; }
-  for (size_t i = 0; i < timestamp_length; ++i) wide[i] = static_cast<uint8_t>(input.timestamp[i]);
   double signed_at = 0;
-  if (!compat::JsDateParse(wide, timestamp_length, &signed_at)) return false;
+  if (!codec::ParseDate(input.timestamp, timestamp_length, &signed_at)) return false;
   const double age = static_cast<double>(now) - signed_at;
   if (age > kProofTimestampToleranceMs || age < -kProofTimestampToleranceMs) return false;
   char hash[kHashHexBytes];

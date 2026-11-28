@@ -50,7 +50,7 @@ bool is_leap(int year) { return year % 4 == 0 && (year % 100 != 0 || year % 400 
 
 enum class Kind : uint8_t { kNull, kFalse, kTrue, kNumber, kString, kArray, kObject };
 
-struct JsValue {
+struct LoadedValue {
   Kind kind = Kind::kNull;
   double number = 0;
   Text text;
@@ -69,10 +69,10 @@ bool decode_string(const codec::BoundedJsonDocument& doc, uint32_t index, tj::Ar
   return true;
 }
 
-bool load(const codec::BoundedJsonDocument& doc, uint32_t index, tj::Arena& arena, JsValue* out) {
+bool load(const codec::BoundedJsonDocument& doc, uint32_t index, tj::Arena& arena, LoadedValue* out) {
   const codec::BoundedJsonToken* item = doc.token(index);
   if (!item) return false;
-  *out = JsValue{};
+  *out = LoadedValue{};
   out->token = index;
   switch (item->type) {
     case codec::BoundedJsonType::kNull: out->kind = Kind::kNull; return true;
@@ -112,13 +112,13 @@ uint32_t member(const codec::BoundedJsonDocument& doc, uint32_t object, const ch
 
 // JSON requests keep their declared types. No scalar wrapping, one-element
 // array unwrapping, or JavaScript number/string conversion.
-bool string_typed(const JsValue& value, Text* out) {
+bool string_typed(const LoadedValue& value, Text* out) {
   if (value.kind != Kind::kString) return false;
   *out = value.text;
   return true;
 }
 
-bool integer_typed(const JsValue& value, double* out) {
+bool integer_typed(const LoadedValue& value, double* out) {
   if (value.kind != Kind::kNumber || !isfinite(value.number) || fmod(value.number, 1) != 0) return false;
   *out = value.number;
   return true;
@@ -261,14 +261,14 @@ bool CheckSchema(const codec::BoundedJsonDocument* json, tj::Arena& arena, Input
   // the declared properties are checked in schema order.
   const uint32_t cursor = member(doc, root, "cursor", arena);
   if (cursor != codec::kBoundedJsonNoToken) {
-    JsValue value;
+    LoadedValue value;
     if (!load(doc, cursor, arena, &value)) return false;
     if (!string_typed(value, &input->cursor)) return false;
     input->has_cursor = true;
   }
   const uint32_t after = member(doc, root, "after", arena);
   if (after != codec::kBoundedJsonNoToken) {
-    JsValue value;
+    LoadedValue value;
     if (!load(doc, after, arena, &value)) return false;
     if (!string_typed(value, &input->after)) return false;
     if (!AjvDateTime(input->after.data, input->after.length)) return false;
@@ -276,7 +276,7 @@ bool CheckSchema(const codec::BoundedJsonDocument* json, tj::Arena& arena, Input
   }
   const uint32_t models = member(doc, root, "models", arena);
   if (models != codec::kBoundedJsonNoToken) {
-    JsValue value;
+    LoadedValue value;
     if (!load(doc, models, arena, &value)) return false;
     if (value.kind != Kind::kArray) return false;
     const size_t count = array_length(doc, value.token);
@@ -284,7 +284,7 @@ bool CheckSchema(const codec::BoundedJsonDocument* json, tj::Arena& arena, Input
     if (!input->models) return false;
     uint32_t item_token = value.kind == Kind::kArray ? doc.token(value.token)->first_child : codec::kBoundedJsonNoToken;
     for (size_t i = 0; i < count; ++i) {
-      JsValue item = value;
+      LoadedValue item = value;
       if (value.kind == Kind::kArray) {
         if (!load(doc, item_token, arena, &item)) return false;
         item_token = doc.token(item_token)->next_sibling;
@@ -297,7 +297,7 @@ bool CheckSchema(const codec::BoundedJsonDocument* json, tj::Arena& arena, Input
   }
   const uint32_t limit = member(doc, root, "limit", arena);
   if (limit != codec::kBoundedJsonNoToken) {
-    JsValue value;
+    LoadedValue value;
     if (!load(doc, limit, arena, &value)) return false;
     if (!integer_typed(value, &input->limit)) return false;
     // The number keywords apply only to a finite number.
@@ -363,11 +363,17 @@ bool Validate(const Input& input, Request* request) {
   size_t cursor_begin = 0, cursor_end = 0;
   if (input.has_cursor) {
     // .trim().max(64): length in UTF-16 units after trimming.
-    hb::JsTrim(input.cursor.data, input.cursor.length, &cursor_begin, &cursor_end);
+    hb::TrimWhitespace(input.cursor.data, input.cursor.length, &cursor_begin, &cursor_end);
     if (hb::Utf16Units(input.cursor.data + cursor_begin, cursor_end - cursor_begin) > 64)
       valid = false;
   }
-  if (input.has_after && !ZodDateTime(input.after.data, input.after.length)) valid = false;
+  // `after` must pass the request grammar and be a date by the node's date
+  // rules (codec::ParseDate). The two differ only for more than nine fraction
+  // digits, which the grammar admits and the date rules refuse.
+  double after_ms = 0;
+  if (input.has_after && (!ZodDateTime(input.after.data, input.after.length) ||
+                          !fortis::codec::provider_text::DateParse(input.after.data, input.after.length, &after_ms)))
+    valid = false;
   bool include_transfer = !input.has_models;
   if (input.has_models) {
     // .min(1).max(1) of "transfer".
@@ -393,8 +399,7 @@ bool Validate(const Input& input, Request* request) {
   }
   if (input.has_after) {
     request->has_after = true;
-    double ms = 0;
-    request->after_ms = fortis::codec::provider_text::DateParse(input.after.data, input.after.length, &ms) ? ms : NAN;
+    request->after_ms = after_ms;
   }
   request->include_transfer = include_transfer;
   request->limit = input.has_limit ? static_cast<uint32_t>(input.limit) : 200;

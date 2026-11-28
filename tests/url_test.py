@@ -1,41 +1,41 @@
 #!/usr/bin/env python3
-"""Replay tests/corpus/whatwg_url_corpus.json through src/compat/whatwg_url.cpp.
+"""Replay tests/corpus/url_corpus.json through src/codec/url.cpp.
 
-What is promised: the native URL parser gives, for every input, what
-`new URL(input, base)` gave in the production TypeScript runtime
-(node:22-alpine, Ada 2.9.2): the same ten components, or the same refusal.
-The address filters that decide what the server may fetch depend on it.
+What is promised: for every input the node's URL parser gives the ten
+components pinned in the corpus, or the pinned refusal. The address filters
+that decide what the server may fetch depend on it, and the canonical article
+URLs are part of stored news keys.
 
-Where the expected answers come from: the corpus is the node's own reference.
-It was first frozen from that runtime ("source" in the corpus names the
-image, Node.js, Ada and ICU versions) and is now maintained here. This test never consults Python's
-urllib or any other URL implementation; it only compares the driver's output
-with the corpus.
+Where the expected answers come from: the corpus is the node's own reference
+and is maintained here ("source" in it says how it began: as the recorded
+answers of the WHATWG URL parser of an earlier implementation, changed where
+the node's rules differ: an internationalised host is refused). This test
+never consults Python's urllib or any other URL implementation; it only
+compares the driver's output with the corpus.
 
-Three kinds of request, as in the earlier JavaScript version of this test:
+Three kinds of request:
   cases      "P <input> <base | ->": the ten components (href protocol
              username password host hostname port pathname search hash), tab
-             separated, or "null" when parsing throws, or "basefail" when the
-             base does not parse. An input longer than the native bound
-             (kMaxInputBytes in src/compat/whatwg_url.h) must be refused
-             whatever the runtime answered.
+             separated, or "null" when the input is refused, or "basefail"
+             when the base is refused (both are a refusal). An input longer
+             than the native bound (kMaxInputBytes in src/codec/url.h) must
+             be refused whatever the corpus says.
   canonical  "C <input>": the canonical article URL, or "null".
   exhaustive "X <prefix> <suffix>" and "Y <prefix> <suffix> <before> <after>":
-             the driver itself parses prefix + code point + suffix for EVERY
+             the node does not accept internationalised domain names, so the
+             driver itself parses prefix + code point + suffix for EVERY
              Unicode scalar value from U+0080 to U+10FFFF (for Y the code
-             point is first put in a punycode label between `before` and
-             `after`), writes "<code point hex> <href or null>\\n" for each and
-             prints the number of probes, the SHA-256 of all those lines and
-             one SHA-256 per block of 4096 code points. The corpus holds the
-             hashes of the same lines produced by the production runtime, so
-             equal hashes mean every single probe agrees; the block hashes
-             say where a difference lies. That is 1111936 probes per entry
-             without storing them.
+             point is first put in a punycode `xn--` label between `before`
+             and `after`) and counts the URLs accepted. The entries that put
+             the code point in a host pin "accepted": 0 beside the number of
+             probes: not one non-ASCII code point, raw or punycode-encoded,
+             gets a host through. One control entry puts it in a path, where
+             every probe must be accepted. That is 1111936 probes per entry.
 Every field travels as the hex of its UTF-8 bytes, "-" for an empty one.
 
-Usage: whatwg_url_test.py <binary> [corpus file]
+Usage: url_test.py <binary> [corpus file]
 The optional corpus file (with a "<file>.sha256" beside it) replaces
-tests/corpus/whatwg_url_corpus.json; it exists so that a deliberately wrong
+tests/corpus/url_corpus.json; it exists so that a deliberately wrong
 copy can prove the test still fails.
 Exit status: 0 everything matches, 1 a mismatch or a broken run, 2 usage.
 """
@@ -45,11 +45,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_DATA = Path(__file__).resolve().parent / "corpus" / "whatwg_url_corpus.json"
+DEFAULT_DATA = Path(__file__).resolve().parent / "corpus" / "url_corpus.json"
 
 KEYS = ["href", "protocol", "username", "password", "host", "hostname", "port", "pathname",
         "search", "hash"]
-# Native bound (src/compat/whatwg_url.h kMaxInputBytes): longer inputs are refused.
+# Native bound (src/codec/url.h kMaxInputBytes): longer inputs are refused.
 MAX_INPUT_BYTES = 8192
 
 
@@ -63,11 +63,10 @@ def load(path):
 
 
 def utf8_bytes(text):
-    """The UTF-8 bytes, as Buffer.from(text, 'utf8').
+    """The UTF-8 bytes of a corpus string.
 
-    The corpus strings were JavaScript (UTF-16) strings and some hold a lone
-    surrogate, which has no UTF-8 form: that call writes U+FFFD (ef bf bd) in
-    its place, so the same is done here.
+    Some corpus strings hold a lone surrogate, which has no UTF-8 form:
+    U+FFFD (ef bf bd) is written in its place.
     """
     try:
         return text.encode("utf-8")
@@ -81,8 +80,8 @@ def hex_field(text):
 
 
 def unhex_field(field):
-    """Inverse of hex_field, as Buffer.from(field, 'hex').toString('utf8'):
-    stops at the first pair that is not hex, decodes invalid UTF-8 with U+FFFD."""
+    """Inverse of hex_field: stops at the first pair that is not hex, and
+    decodes invalid UTF-8 with U+FFFD."""
     if field == "-":
         return ""
     digits = "0123456789abcdefABCDEF"
@@ -98,7 +97,7 @@ def short(text):
 
 def main():
     if len(sys.argv) not in (2, 3):
-        print("usage: whatwg_url_test.py <binary> [corpus file]", file=sys.stderr)
+        print("usage: url_test.py <binary> [corpus file]", file=sys.stderr)
         return 2
     binary = sys.argv[1]
     fixture = load(Path(sys.argv[2]) if len(sys.argv) == 3 else DEFAULT_DATA)
@@ -145,8 +144,8 @@ def main():
             bounded += 1
             continue
         if item["result"] is None:
-            if actual != "null":
-                fail(f"{label}: expected a throw, got {unhex_field(actual.split(chr(9))[0])}")
+            if actual not in ("null", "basefail"):
+                fail(f"{label}: expected a refusal, got {unhex_field(actual.split(chr(9))[0])}")
             continue
         if actual in ("null", "basefail"):
             fail(f"{label}: expected {item['result']['href']}, got {actual}")
@@ -168,29 +167,24 @@ def main():
     for item in fixture["exhaustive"]:
         fields = output[index].split(" ")
         index += 1
+        label = f"exhaustive {json.dumps(item['prefix'])}<cp>{json.dumps(item['suffix'])}"
         try:
-            count = int(fields[0])
-        except ValueError:
-            count = None
-        total = fields[1] if len(fields) > 1 else None
-        blocks = fields[2:]
-        probes += count or 0
+            count, accepted = int(fields[0]), int(fields[1])
+        except (IndexError, ValueError):
+            fail(f"{label}: unreadable answer {output[index - 1]!r}")
+            continue
+        probes += count
         if count != item["count"]:
-            fail(f"exhaustive {json.dumps(item['prefix'])}…: {fields[0]} probes, "
-                 f"expected {item['count']}")
-        if total != item["sha256"]:
-            expected_blocks = item["blocks"]
-            bad = [str(block) for block, digest in enumerate(blocks)
-                   if block >= len(expected_blocks) or digest != expected_blocks[block]]
-            fail(f"exhaustive {json.dumps(item['prefix'])}<cp>{json.dumps(item['suffix'])}: "
-                 f"hash differs in blocks {','.join(bad)}")
+            fail(f"{label}: {count} probes, expected {item['count']}")
+        if accepted != item["accepted"]:
+            fail(f"{label}: {accepted} URLs accepted, expected {item['accepted']} "
+                 f"(the first is U+{fields[2].upper()})")
     if failures:
         print(f"{failures} mismatches", file=sys.stderr)
         return 1
-    source = fixture["source"]
-    print(f"whatwg url: {len(fixture['cases'])} cases, {len(fixture['canonical'])} canonical URLs, "
-          f"{probes} exhaustive code-point probes match {source['image'].split('@')[0]} "
-          f"(Ada {source['ada']}); {bounded} over-bound input refused by design")
+    print(f"url: {len(fixture['cases'])} cases, {len(fixture['canonical'])} canonical URLs, "
+          f"{probes} exhaustive code-point probes match the corpus; "
+          f"{bounded} over-bound input refused by design")
     return 0
 
 

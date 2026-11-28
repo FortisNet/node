@@ -136,7 +136,7 @@ PLAY_INTEGRITY_OBJECTS = build/play_integrity.o build/play_integrity_google.o bu
 # The landing page background, embedded by landing_background.cpp (.incbin).
 LANDING_BACKGROUND = assets/background.jpg
 # The tracker's own objects for binaries that link the spot owner alone.
-COIN_POPULARITY_OBJECTS = build/coin_popularity.o build/js_case.o build/js_case_tables.o
+COIN_POPULARITY_OBJECTS = build/coin_popularity.o build/ascii_case.o
 # The proof-verified DashPay name resolver — the
 # DPNS proof verifier over the vendored blst (BLS12-381) and BLAKE3, the
 # trusted-quorum client and DashPayService, composed behind
@@ -503,7 +503,12 @@ build/base_status_test: tests/base_status_test.cpp $(FLAGS_STAMP)
 build/base_log_test: tests/base_log_test.cpp $(FLAGS_STAMP)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/base_log_test.cpp -o $@
-build/js_case_test: tests/js_case_test.cpp build/js_case.o build/js_case_tables.o
+build/ascii_case_test: tests/ascii_case_test.cpp build/ascii_case.o
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
+build/date_parse_test: tests/date_parse_test.cpp build/date_parse.o
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
+# What the wallet application needs from the node's formatting (tests/wallet_contract_test.cpp).
+build/wallet_contract_test: tests/wallet_contract_test.cpp build/price_history_batch_codec.o build/provider_text.o build/date_parse.o build/ascii_case.o build/proto_wire.o build/bounded_json.o build/token_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 build/json_document_writer_test: tests/json_document_writer_test.cpp build/json_document_writer.o build/bounded_json.o build/price_history_batch_codec.o build/proto_wire.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
@@ -512,7 +517,7 @@ build/json_document_writer_test: tests/json_document_writer_test.cpp build/json_
 # golden bytes captured from the per-module writers it replaced.
 build/proto_wire_golden_test: tests/proto_wire_golden_test.cpp build/json_document_writer.o build/token_json.o build/bounded_json.o build/price_history_batch_codec.o build/proto_wire.o
 	$(CXX) $(CPPFLAGS) -Isrc -Itests $(CXXFLAGS) tests/proto_wire_golden_test.cpp build/json_document_writer.o build/token_json.o build/bounded_json.o build/price_history_batch_codec.o build/proto_wire.o -o $@
-build/market_view_test: tests/market_view_test.cpp build/market_view.o build/whatwg_url.o build/idna.o build/idna_tables.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/price_history_batch_codec.o build/proto_wire.o $(MBEDTLS_LIB)/libmbedcrypto.a
+build/market_view_test: tests/market_view_test.cpp build/market_view.o build/url.o build/ascii_case.o build/date_parse.o build/bounded_json.o build/price_history_batch_codec.o build/proto_wire.o $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # The news route test binary: the normal objects plus the test main
 # (loopback publishers/CoinGecko/media, clock, ids, manual jobs) and the
@@ -527,9 +532,9 @@ build/device_auth_news_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) | $
 TEST_NEWS_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,news_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_news_route_test.o
 build/fortis_node_news_route_test: $(TEST_NEWS_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_NEWS_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/whatwg_url_test: tests/whatwg_url_test.cpp build/whatwg_url.o build/idna.o build/idna_tables.o $(MBEDTLS_LIB)/libmbedcrypto.a
+build/url_test: tests/url_test.cpp build/url.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
-build/token_ref_test: tests/token_ref_test.cpp build/token_ref.o build/text_sanitize.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o build/network_registry.o build/price_id_parser.o build/js_case.o build/js_case_tables.o
+build/token_ref_test: tests/token_ref_test.cpp build/token_ref.o build/text_sanitize.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o build/network_registry.o build/price_id_parser.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # The chain helper corpus links every object but main (the chain catalog
 # resolves the family tables).
@@ -587,7 +592,7 @@ build/price_markets_test: tests/price_markets_test.cpp $(filter-out build/main.o
 # (socketpair dispatch, KV image restarts), plus concurrency and durability.
 build/token_comparison_edges_test: tests/token_comparison_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_discovery_route_test.o build/token_comparison_seed.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc -Itests $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_DISCOVERY_ROUTE_TEST_ONLY tests/token_comparison_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_discovery_route_test.o build/token_comparison_seed.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/token_comparison_test: tests/token_comparison_test.cpp build/token_comparison.o build/token_comparison_store.o $(KV_STORE_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o build/js_case.o build/js_case_tables.o
+build/token_comparison_test: tests/token_comparison_test.cpp build/token_comparison.o build/token_comparison_store.o $(KV_STORE_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # Atomic token writes (token_writes.h) against the KV with its test-only
 # failure and kill points; `--measure` prints frame and latency figures.
@@ -600,7 +605,7 @@ build/token_bittensor_unit_test: tests/token_bittensor_unit_test.cpp $(filter-ou
 build/token_robinhood_unit_test: tests/token_robinhood_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_robinhood_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
-build/token_atomicity_test: tests/token_atomicity_test.cpp build/token_writes.o build/token_data.o build/token_json.o build/token_comparison.o build/token_comparison_store.o $(KV_STORE_FAILURE_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o build/js_case.o build/js_case_tables.o
+build/token_atomicity_test: tests/token_atomicity_test.cpp build/token_writes.o build/token_data.o build/token_json.o build/token_comparison.o build/token_comparison_store.o $(KV_STORE_FAILURE_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -pthread -o $@
 
 # The flag-independent test units of the replay server binaries.
@@ -699,11 +704,11 @@ build/guest_cpu_stats.o: src/operations/guest_cpu_stats.c $(FLAGS_STAMP) | $(COM
 build/robinhood_price_test: tests/robinhood_price_test.cpp build/robinhood_price.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/tronscan_price_test: tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/tronscan_price_test: tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
-build/vestige_price_test: tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/vestige_price_test: tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
 build/jupiter_price_test: tests/jupiter_price_test.cpp build/jupiter_price.o build/jupiter_request.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/jupiter_price_test.cpp build/jupiter_price.o build/jupiter_request.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
@@ -812,14 +817,14 @@ build/outbound_https_test: tests/outbound_https_fixture.cpp build/outbound_https
 build/provider_lane_test: tests/provider_lane_test.cpp build/provider_lane.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/provider_lane_test.cpp build/provider_lane.o -o $@
 
-build/provider_execution_test: tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
+build/provider_execution_test: tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
-build/mexc_price_test: tests/mexc_price_test.cpp build/mexc_price.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/mexc_price_test.cpp build/mexc_price.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a $(HOST_PTHREAD_FLAGS) -o $@
+build/mexc_price_test: tests/mexc_price_test.cpp build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/mexc_price_test.cpp build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a $(HOST_PTHREAD_FLAGS) -o $@
 
-build/defillama_price_test: tests/defillama_price_test.cpp build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/defillama_price_test.cpp build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a $(HOST_PTHREAD_FLAGS) -o $@
+build/defillama_price_test: tests/defillama_price_test.cpp build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/defillama_price_test.cpp build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a $(HOST_PTHREAD_FLAGS) -o $@
 
 build/kraken_price_test: tests/kraken_price_test.cpp build/kraken_price.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/kraken_price_test.cpp build/kraken_price.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a $(HOST_PTHREAD_FLAGS) -o $@
@@ -827,8 +832,8 @@ build/kraken_price_test: tests/kraken_price_test.cpp build/kraken_price.o build/
 build/coingecko_price_test: tests/coingecko_price_test.cpp build/coingecko_price.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/coingecko_price_test.cpp build/coingecko_price.o build/bounded_json.o -o $@
 
-build/coingecko_contract_price_test: tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/coingecko_contract_price_test: tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
 build/device_auth_test: tests/device_auth_test.cpp build/device_auth.o $(KV_STORE_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/device_auth_test.cpp build/device_auth.o $(KV_STORE_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
@@ -920,14 +925,14 @@ build/price_provider_batch_test: tests/price_provider_batch_test.cpp build/price
 build/price_series_store_benchmark: tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_OBJECTS) -o $@
 
-build/price_id_parser_test: tests/price_id_parser_test.cpp build/price_id_parser.o build/js_case.o build/js_case_tables.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_id_parser_test.cpp build/price_id_parser.o build/js_case.o build/js_case_tables.o -o $@
+build/price_id_parser_test: tests/price_id_parser_test.cpp build/price_id_parser.o build/ascii_case.o
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_id_parser_test.cpp build/price_id_parser.o build/ascii_case.o -o $@
 
 build/spot_response_serializer_test: tests/spot_response_serializer_test.cpp build/spot_response_serializer.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_response_serializer_test.cpp build/spot_response_serializer.o -o $@
 
-build/spot_resolution_test: tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o build/native_config.o build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/js_case.o build/js_case_tables.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o build/native_config.o build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/spot_resolution_test: tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o build/native_config.o build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o build/native_config.o build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
 build/spot_provider_owner_test: tests/spot_provider_owner_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o build/native_config.o build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_provider_owner_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o build/native_config.o build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
@@ -1101,7 +1106,7 @@ build/%.pb.o: proto/generated/fortisnet/intelligence/v1/%.pb.c $(FLAGS_STAMP) | 
 
 test-prereqs: build/ingress_raii_failure_test build/file_descriptor_test build/http_transport_unit_test build/https_tls_unit_test build/https_listener_unit_test build/http_resource_test build/http_boundary_fuzz_test build/incoming_https_fixture
 
-test-prereqs: build/resource_snapshot_test build/error_board_test build/test_support_test build/history_ownership_test build/infrastructure_components_test build/content_components_test build/price_exchange_components_test build/chain_wallet_components_test build/token_group1_test build/token_identity_resolver_test build/token_facet_planner_test build/fixed_string_test build/adapter_factory_test build/price_factory_test build/history_factory_test build/discovery_factory_test build/news_factory_test build/token_factory_test build/address_factory_test build/ai_factory_test build/cross_chain_factory_test build/robinhood_factory_test build/dashpay_factory_test build/factory_contract_test build/chain_id_set_test build/repair_candidates_test build/boundary_value_test build/callable_binding_test build/exception_boundary_test build/cache_contract_test build/sync_scope_unit_test build/http_reply_unit_test build/unicode_contract_test build/app_post_decode_test build/proto_request_reader_test build/query_string_test build/device_transaction_contract_test build/price_snapshot_test build/fortis_node build/fortis_node_probe_test build/fortis_node_price_route_test build/fortis_node_network_route_test build/fortis_node_history_route_test build/fortis_node_combined_price_routes_test build/network_registry_catalog_test build/network_route_unit_test build/network_catalog_concurrency_test build/spot_read_concurrency_test build/outbound_https_test build/provider_lane_test build/provider_execution_test build/provider_execution_coordinator_test build/ohlc_provider_owner_test build/ohlc_cache_policy_test build/price_history_batch_codec_test build/coingecko_price_test build/coingecko_contract_price_test build/jupiter_price_test build/vestige_price_test build/tronscan_price_test build/robinhood_price_test build/kv_store_test build/kv_concurrency_test build/kv_failure_test build/kv_compaction_test build/kv_commit_slots_test build/kv_checksum_test build/kv_compaction_soak build/kv_backup_fixture build/kv_runtime_test build/kv_runtime_concurrency_test build/price_spot_cache_test build/price_series_store_test build/price_history_coverage_test build/price_history_backfill_test build/price_history_backfill_owner_test build/combined_provider_owners_test build/price_provider_batch_test build/price_id_parser_test build/price_spot_query_test build/price_history_query_test build/price_ohlc_query_test build/spot_response_serializer_test build/spot_resolution_test build/spot_provider_owner_test build/evm_proof_test build/device_auth_test build/device_challenge_test build/device_enrollment_test build/device_attestation_foundation_test build/device_rotation_test build/fortis_node_rotation_test build/apple_app_attest_test build/apple_app_attest_release_test build/apple_attest_fixture_tool build/fortis_node_apple_attest_test build/play_integrity_enrollment_test build/fortis_node_play_integrity_test build/http_server_test build/native_config_test build/guest_allocator_metrics_test build/metrics_auth_test build/fortis_node_operations_test build/diagnostic_redaction_test build/api_telemetry_test build/crash_report_codec_test build/operations_pages_test build/fortis_node_discovery_route_test build/base_sync_test build/base_ownership_test build/base_status_test build/base_log_test build/js_case_test build/json_document_writer_test build/proto_wire_golden_test build/market_view_test build/token_ref_test build/token_comparison_test build/token_comparison_edges_test build/token_atomicity_test build/token_bittensor_unit_test build/token_robinhood_unit_test build/whatwg_url_test build/fortis_node_news_route_test build/news_reads_test build/media_get_test build/fortis_node_token_route_test build/fortis_node_address_route_test build/chain_core_test build/sync_request_test build/sync_edges_test build/address_balances_test build/address_insight_test build/address_nfts_test build/tron_token_holdings_test build/address_transfers_test build/transaction_test build/transaction_view_test build/network_overview_test build/token360_test build/token_history_test build/token_page_test build/token_search_test build/bittensor_analytics_test build/price_markets_test build/fortis_node_ai_route_test build/ai_conversation_test build/ai_messages_test build/fortis_node_cross_chain_route_test build/cross_chain_corpus_test build/cross_chain_providers_test build/cross_chain_post_test build/fortis_node_robinhood_route_test build/robinhood_corpus_test build/robinhood_capabilities_test build/robinhood_stock_catalog_test build/robinhood_instrument_test build/robinhood_writes_test build/dashpay_proof_test build/dashpay_resolve_test build/fortis_node_dashpay_route_test build/price_jobs_fixture build/coin_popularity_fixture
+test-prereqs: build/resource_snapshot_test build/error_board_test build/test_support_test build/history_ownership_test build/infrastructure_components_test build/content_components_test build/price_exchange_components_test build/chain_wallet_components_test build/token_group1_test build/token_identity_resolver_test build/token_facet_planner_test build/fixed_string_test build/adapter_factory_test build/price_factory_test build/history_factory_test build/discovery_factory_test build/news_factory_test build/token_factory_test build/address_factory_test build/ai_factory_test build/cross_chain_factory_test build/robinhood_factory_test build/dashpay_factory_test build/factory_contract_test build/chain_id_set_test build/repair_candidates_test build/boundary_value_test build/callable_binding_test build/exception_boundary_test build/cache_contract_test build/sync_scope_unit_test build/http_reply_unit_test build/unicode_contract_test build/app_post_decode_test build/proto_request_reader_test build/query_string_test build/device_transaction_contract_test build/price_snapshot_test build/fortis_node build/fortis_node_probe_test build/fortis_node_price_route_test build/fortis_node_network_route_test build/fortis_node_history_route_test build/fortis_node_combined_price_routes_test build/network_registry_catalog_test build/network_route_unit_test build/network_catalog_concurrency_test build/spot_read_concurrency_test build/outbound_https_test build/provider_lane_test build/provider_execution_test build/provider_execution_coordinator_test build/ohlc_provider_owner_test build/ohlc_cache_policy_test build/price_history_batch_codec_test build/coingecko_price_test build/coingecko_contract_price_test build/jupiter_price_test build/vestige_price_test build/tronscan_price_test build/robinhood_price_test build/kv_store_test build/kv_concurrency_test build/kv_failure_test build/kv_compaction_test build/kv_commit_slots_test build/kv_checksum_test build/kv_compaction_soak build/kv_backup_fixture build/kv_runtime_test build/kv_runtime_concurrency_test build/price_spot_cache_test build/price_series_store_test build/price_history_coverage_test build/price_history_backfill_test build/price_history_backfill_owner_test build/combined_provider_owners_test build/price_provider_batch_test build/price_id_parser_test build/price_spot_query_test build/price_history_query_test build/price_ohlc_query_test build/spot_response_serializer_test build/spot_resolution_test build/spot_provider_owner_test build/evm_proof_test build/device_auth_test build/device_challenge_test build/device_enrollment_test build/device_attestation_foundation_test build/device_rotation_test build/fortis_node_rotation_test build/apple_app_attest_test build/apple_app_attest_release_test build/apple_attest_fixture_tool build/fortis_node_apple_attest_test build/play_integrity_enrollment_test build/fortis_node_play_integrity_test build/http_server_test build/native_config_test build/guest_allocator_metrics_test build/metrics_auth_test build/fortis_node_operations_test build/diagnostic_redaction_test build/api_telemetry_test build/crash_report_codec_test build/operations_pages_test build/fortis_node_discovery_route_test build/base_sync_test build/base_ownership_test build/base_status_test build/base_log_test build/ascii_case_test build/date_parse_test build/wallet_contract_test build/json_document_writer_test build/proto_wire_golden_test build/market_view_test build/token_ref_test build/token_comparison_test build/token_comparison_edges_test build/token_atomicity_test build/token_bittensor_unit_test build/token_robinhood_unit_test build/url_test build/fortis_node_news_route_test build/news_reads_test build/media_get_test build/fortis_node_token_route_test build/fortis_node_address_route_test build/chain_core_test build/sync_request_test build/sync_edges_test build/address_balances_test build/address_insight_test build/address_nfts_test build/tron_token_holdings_test build/address_transfers_test build/transaction_test build/transaction_view_test build/network_overview_test build/token360_test build/token_history_test build/token_page_test build/token_search_test build/bittensor_analytics_test build/price_markets_test build/fortis_node_ai_route_test build/ai_conversation_test build/ai_messages_test build/fortis_node_cross_chain_route_test build/cross_chain_corpus_test build/cross_chain_providers_test build/cross_chain_post_test build/fortis_node_robinhood_route_test build/robinhood_corpus_test build/robinhood_capabilities_test build/robinhood_stock_catalog_test build/robinhood_instrument_test build/robinhood_writes_test build/dashpay_proof_test build/dashpay_resolve_test build/fortis_node_dashpay_route_test build/price_jobs_fixture build/coin_popularity_fixture
 
 .PHONY: test-prereqs
 test: test-prereqs test-current-contracts
@@ -1127,6 +1132,9 @@ test: test-prereqs test-current-contracts
 	./build/token_identity_resolver_test
 	./build/token_facet_planner_test
 	./build/fixed_string_test
+	./build/ascii_case_test
+	./build/date_parse_test
+	./build/wallet_contract_test
 	./build/repair_candidates_test
 	./build/boundary_value_test
 	./build/callable_binding_test
@@ -1406,14 +1414,13 @@ sanitize-clean:
 # The complete pre-push gate; isolated real Clang/GCC builds, two analyzers,
 # full clang-tidy lint and native unit tests. See docs/verification.md.
 .PHONY: test-current-contracts
-# The replays the gate runs (scripts/verify.py). The first six check the
-# places where the node must behave exactly like JavaScript, against recorded
-# answers, and the generators' own rules.
+# The replays the gate runs (scripts/verify.py). The first five check the
+# node's own rules for JSON output, market views and URLs against the
+# answers pinned in tests/corpus, and the generators' own rules.
 test-current-contracts: test-prereqs
-	python3 tests/js_case_test.py build/js_case_test
 	python3 tests/json_document_writer_test.py build/json_document_writer_test
 	python3 tests/market_view_test.py build/market_view_test
-	python3 tests/whatwg_url_test.py build/whatwg_url_test
+	python3 tests/url_test.py build/url_test
 	python3 tests/incorrect_coin_ids_page_test.py
 	python3 tests/network_catalog_generator_test.py
 	python3 tests/price_fallback_warmer_test.py build/price_fallback_warmer_test

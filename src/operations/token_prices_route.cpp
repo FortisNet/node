@@ -16,7 +16,7 @@ namespace fortis::operations {
 namespace {
 using fortis::codec::history_batch::AppendInteger;
 using fortis::codec::history_batch::AppendJsonString;
-using fortis::codec::history_batch::AppendJsNumber;
+using fortis::codec::history_batch::AppendNumber;
 using fortis::codec::history_batch::OutBuffer;
 
 constexpr size_t kListLimit = fortis::prices::kPriceSeriesMaxRecentSpots;
@@ -91,7 +91,7 @@ void handle_list(int client, const http::HttpRequest&, bool head, void* context)
     out.Text("{\"id\":");
     AppendJsonString(out, spot.source_id, strlen(spot.source_id));
     out.Text(",\"asOf\":"); AppendInteger(out, spot.as_of_ms);
-    out.Text(",\"price\":"); AppendJsNumber(out, spot.price);
+    out.Text(",\"price\":"); AppendNumber(out, spot.price);
     out.Byte('}');
   }
   out.Text("]}");
@@ -148,12 +148,12 @@ void handle_chart(int client, const http::HttpRequest& request, bool head, void*
   for (size_t i = 0; i < count; ++i) {
     if (i) out.Byte(',');
     out.Byte('['); AppendInteger(out, points[i].ts);
-    out.Byte(','); AppendJsNumber(out, points[i].close); out.Byte(']');
+    out.Byte(','); AppendNumber(out, points[i].close); out.Byte(']');
   }
   out.Text("],\"spot\":");
   fortis::prices::PriceSeriesSpot spot{};
   if (series.GetSpot("usd", id, now, &spot) == fortis::prices::PriceSeriesReadStatus::kFound) {
-    out.Text("{\"price\":"); AppendJsNumber(out, spot.price);
+    out.Text("{\"price\":"); AppendNumber(out, spot.price);
     out.Text(",\"asOf\":"); AppendInteger(out, spot.as_of_ms); out.Byte('}');
   } else out.Text("null");
   out.Byte('}');

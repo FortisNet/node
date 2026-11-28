@@ -1,11 +1,11 @@
-#include "js_regex.h"
+#include "bounded_regex.h"
 
 #include "threading.h"
 
 #include <pthread.h>
 #include <string.h>
 
-namespace fortis::compat::js_regex {
+namespace fortis::codec::bounded_regex {
 namespace {
 
 enum Op : uint8_t {
@@ -20,7 +20,7 @@ constexpr uint8_t kMatcherAny = 1;
 constexpr uint8_t kMatcherClass = 2;
 constexpr uint16_t kInfinite = 0xFFFF;
 
-// ECMAScript WhiteSpace and LineTerminator (\s).
+// White space (\s): the set listed in bounded_regex.h.
 constexpr Range kSpace[] = {{0x09, 0x0D}, {0x20, 0x20}, {0xA0, 0xA0}, {0x1680, 0x1680},
                             {0x2000, 0x200A}, {0x2028, 0x2029}, {0x202F, 0x202F},
                             {0x205F, 0x205F}, {0x3000, 0x3000}, {0xFEFF, 0xFEFF}};
@@ -766,4 +766,4 @@ MatchOutcome Exec(const Program& program, const uint16_t* text, size_t length, s
   return MatchOutcome::kNoMatch;
 }
 
-}  // namespace fortis::compat::js_regex
+}  // namespace fortis::codec::bounded_regex

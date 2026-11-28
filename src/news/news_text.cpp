@@ -1,12 +1,12 @@
 #include "exception_boundary.h"
 #include "news_text.h"
 
-#include "js_case.h"
-#include "js_date_parse.h"
-#include "js_regex.h"
+#include "ascii_case.h"
+#include "date_parse.h"
+#include "bounded_regex.h"
 #include "network_registry.h"
 #include "threading.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -14,9 +14,9 @@
 
 namespace fortis::news {
 
-using compat::js_regex::Match;
-using compat::js_regex::Program;
-using compat::js_regex::MatchOutcome;
+using codec::bounded_regex::Match;
+using codec::bounded_regex::Program;
+using codec::bounded_regex::MatchOutcome;
 
 // ---- arena, strings ---------------------------------------------------------
 
@@ -153,27 +153,7 @@ size_t index_of(U16 haystack, U16 needle, size_t from, bool* found) {
   return 0;
 }
 
-// ---- case mapping (js_case tables over UTF-16) ------------------------------
-
-const compat::JsCaseMapping* find_mapping(const compat::JsCaseMapping* table, size_t count, uint32_t value) {
-  size_t low = 0, high = count;
-  while (low < high) {
-    const size_t middle = low + (high - low) / 2;
-    if (table[middle].code_point < value) low = middle + 1;
-    else high = middle;
-  }
-  return low < count && table[low].code_point == value ? &table[low] : nullptr;
-}
-
-bool in_code_ranges(const compat::JsCodePointRange* table, size_t count, uint32_t value) {
-  size_t low = 0, high = count;
-  while (low < high) {
-    const size_t middle = low + (high - low) / 2;
-    if (table[middle].last < value) low = middle + 1;
-    else high = middle;
-  }
-  return low < count && table[low].first <= value;
-}
+// ---- case mapping (ASCII only, over UTF-16) --------------------------------
 
 // The code point at `i` (a lone surrogate is its own code point).
 uint32_t code_point_at(U16 text, size_t i, size_t* width) {
@@ -187,77 +167,26 @@ uint32_t code_point_at(U16 text, size_t i, size_t* width) {
   return c;
 }
 
-uint32_t code_point_before(U16 text, size_t end, size_t* start) {
-  size_t i = end - 1;
-  if (i > 0 && text.data[i] >= 0xDC00 && text.data[i] <= 0xDFFF && text.data[i - 1] >= 0xD800 &&
-      text.data[i - 1] <= 0xDBFF)
-    --i;
-  size_t width = 0;
-  const uint32_t cp = code_point_at(text, i, &width);
-  *start = i;
-  return cp;
-}
-
 bool is_surrogate(uint32_t cp) { return cp >= 0xD800 && cp <= 0xDFFF; }
 
-bool ignorable(uint32_t cp) {
-  return !is_surrogate(cp) && in_code_ranges(compat::js_case_tables::kCaseIgnorable,
-                                             compat::js_case_tables::kCaseIgnorableCount, cp);
-}
-bool cased(uint32_t cp) {
-  return !is_surrogate(cp) && in_code_ranges(compat::js_case_tables::kCased, compat::js_case_tables::kCasedCount, cp);
-}
-
-bool final_sigma(U16 text, size_t start, size_t end) {
-  bool preceded = false;
-  for (size_t cursor = start; cursor > 0;) {
-    size_t previous = 0;
-    const uint32_t cp = code_point_before(text, cursor, &previous);
-    cursor = previous;
-    if (ignorable(cp)) continue;
-    preceded = cased(cp);
-    break;
-  }
-  if (!preceded) return false;
-  for (size_t cursor = end; cursor < text.length;) {
-    size_t width = 0;
-    const uint32_t cp = code_point_at(text, cursor, &width);
-    cursor += width;
-    if (ignorable(cp)) continue;
-    return !cased(cp);
-  }
-  return true;
-}
-
+// The node's case mapping (codec/ascii_case.h) over UTF-16 units: only A-Z
+// and a-z change, every other unit is kept, so the length never changes.
 U16 case_map(U16 text, Arena* arena, bool upper) {
+  const uint16_t first = upper ? 'a' : 'A', last = upper ? 'z' : 'Z';
   // Fast path: nothing to change returns the input view.
-  const compat::JsCaseMapping* table = upper ? compat::js_case_tables::kUpper : compat::js_case_tables::kLower;
-  const size_t count = upper ? compat::js_case_tables::kUpperCount : compat::js_case_tables::kLowerCount;
   size_t first_change = text.length;
-  for (size_t i = 0; i < text.length;) {
-    size_t width = 0;
-    const uint32_t cp = code_point_at(text, i, &width);
-    if ((!upper && cp == 0x03A3) || (!is_surrogate(cp) && find_mapping(table, count, cp))) {
+  for (size_t i = 0; i < text.length; ++i) {
+    if (text.data[i] >= first && text.data[i] <= last) {
       first_change = i;
       break;
     }
-    i += width;
   }
   if (first_change == text.length) return text;
   Builder out(arena);
   out.Append(text.data, first_change);
-  for (size_t i = first_change; i < text.length;) {
-    size_t width = 0;
-    const uint32_t cp = code_point_at(text, i, &width);
-    if (!upper && cp == 0x03A3 && final_sigma(text, i, i + width)) {
-      out.Push(0x03C2);
-      i += width;
-      continue;
-    }
-    const compat::JsCaseMapping* mapping = is_surrogate(cp) ? nullptr : find_mapping(table, count, cp);
-    if (!mapping) out.Append(text.data + i, width);
-    else for (uint8_t k = 0; k < mapping->count; ++k) out.CodePoint(mapping->output[k]);
-    i += width;
+  for (size_t i = first_change; i < text.length; ++i) {
+    const uint16_t c = text.data[i];
+    out.Push(c >= first && c <= last ? static_cast<uint16_t>(c ^ 0x20) : c);
   }
   return out.Done();
 }
@@ -266,8 +195,8 @@ U16 case_map(U16 text, Arena* arena, bool upper) {
 
 constexpr size_t kPoolInstructions = 12288;
 constexpr size_t kPoolClasses = 256;
-compat::js_regex::Instruction g_code_pool[kPoolInstructions];
-compat::js_regex::CharClass g_class_pool[kPoolClasses];
+codec::bounded_regex::Instruction g_code_pool[kPoolInstructions];
+codec::bounded_regex::CharClass g_class_pool[kPoolClasses];
 
 const char* const kRawNames[] = {"title", "guid", "id", "link", "description", "summary",
                                  "content:encoded", "content", "pubDate", "published",
@@ -347,11 +276,11 @@ bool g_programs_ok = false;
 pthread_once_t g_programs_once = PTHREAD_ONCE_INIT;
 
 void compile_programs() {
-  compat::js_regex::ProgramPool pool{g_code_pool, kPoolInstructions, 0, g_class_pool, kPoolClasses, 0};
+  codec::bounded_regex::ProgramPool pool{g_code_pool, kPoolInstructions, 0, g_class_pool, kPoolClasses, 0};
   Programs& p = g_programs;
   bool ok = true;
   auto c = [&](const char* source, const char* flags, Program* program) {
-    ok = compat::js_regex::Compile(source, flags, &pool, program) && ok;
+    ok = codec::bounded_regex::Compile(source, flags, &pool, program) && ok;
   };
   // Feed parsing.
   c("<!--[\\s\\S]*?-->", "g", &p.comments);
@@ -411,7 +340,7 @@ const Programs* programs() {
 }
 
 MatchOutcome exec(const Program& program, U16 text, size_t from, Match* match, Arena* arena) {
-  const MatchOutcome status = compat::js_regex::Exec(program, text.data, text.length, from, match);
+  const MatchOutcome status = codec::bounded_regex::Exec(program, text.data, text.length, from, match);
   if (status == MatchOutcome::kBudget && arena) arena->regex_budget = true;
   return status;
 }
@@ -683,9 +612,9 @@ bool ImpactFromName(U16 name, Impact* impact) {
   return false;
 }
 
-U16 JsToLowerCase(U16 text, Arena* arena) { return case_map(text, arena, false); }
+U16 AsciiToLowerCase(U16 text, Arena* arena) { return case_map(text, arena, false); }
 
-U16 JsTrim(U16 text) {
+U16 TrimWhitespace(U16 text) {
   size_t begin = 0, end = text.length;
   while (begin < end && is_space(text.data[begin])) ++begin;
   while (end > begin && is_space(text.data[end - 1])) --end;
@@ -800,11 +729,18 @@ U16 StripTags(U16 text, Arena* arena) {
 U16 Collapse(U16 text, Arena* arena) {
   const Programs* p = programs();
   if (!p) { arena->ok = false; return U16{}; }
-  return JsTrim(replace(p->collapse, text, replace_space, nullptr, arena));
+  return TrimWhitespace(replace(p->collapse, text, replace_space, nullptr, arena));
 }
 
-bool ParseJsDate(U16 text, double* epoch_ms) {
-  return compat::JsDateParse(text.data, text.length, epoch_ms);
+bool ParseFeedDate(U16 text, double* epoch_ms) {
+  // Every date the parser reads is ASCII and far shorter than this.
+  char bytes[64];
+  if (text.length > sizeof(bytes)) return false;
+  for (size_t i = 0; i < text.length; ++i) {
+    if (text.data[i] > 0x7f) return false;
+    bytes[i] = static_cast<char>(text.data[i]);
+  }
+  return codec::ParseDate(bytes, text.length, epoch_ms);
 }
 
 namespace {
@@ -838,7 +774,7 @@ OptU16 attribute(const Programs& p, U16 attrs, AttributeName name, Arena* arena)
   OptU16 result;
   Match match;
   if (exec(p.attribute[name], attrs, 0, &match, arena) != MatchOutcome::kMatch) return result;
-  const U16 value = JsTrim(DecodeEntities(group(attrs, match, 1), arena));
+  const U16 value = TrimWhitespace(DecodeEntities(group(attrs, match, 1), arena));
   if (value.length == 0) return result;
   result.has = true;
   result.value = value;
@@ -876,7 +812,7 @@ bool date_of(const Programs& p, U16 block, double* ms, Arena* arena) {
     const OptU16 raw = text_of(p, block, tag, arena);
     if (!raw.has || raw.value.length == 0) continue;
     double at = 0;
-    if (!ParseJsDate(raw.value, &at)) continue;
+    if (!ParseFeedDate(raw.value, &at)) continue;
     if (at < 946684800000.0) continue;  // Date.UTC(2000, 0, 1)
     *ms = at;
     return true;
@@ -995,7 +931,7 @@ bool ParseFeed(U16 xml, Arena* arena, FeedEntry* entries, size_t capacity, size_
   if (!p) { arena->ok = false; return false; }
   if (xml.length > kMaxFeedUnits) return true;
   const U16 document = strip_comments(*p, xml, arena);
-  const U16 lower = JsToLowerCase(document, arena);
+  const U16 lower = AsciiToLowerCase(document, arena);
   if (!arena->ok) return false;
   // [...elementBlocks(document, 'item'), ...elementBlocks(document, 'entry')]
   // truncated to MAX_ENTRIES before parsing.
@@ -1071,7 +1007,7 @@ bool ToArticle(const FeedRegistration& feed, const FeedEntry& entry, double now_
         static_cast<U16*>(arena->Alloc(entry.category_count * sizeof(U16), alignof(U16)));
     if (output->categories) {
       for (size_t i = 0; i < entry.category_count; ++i)
-        output->categories[i] = JsToLowerCase(entry.categories[i], arena);
+        output->categories[i] = AsciiToLowerCase(entry.categories[i], arena);
       output->category_count = entry.category_count;
     }
   }
@@ -1108,14 +1044,14 @@ bool is_alnum_lower(uint16_t c) { return (c >= 'a' && c <= 'z') || (c >= '0' && 
 
 // value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 U16 normalize_for_compare(U16 value, Arena* arena) {
-  const U16 lower = JsToLowerCase(value, arena);
+  const U16 lower = AsciiToLowerCase(value, arena);
   Builder out(arena);
   bool in_run = false;
   for (size_t i = 0; i < lower.length; ++i) {
     if (is_alnum_lower(lower.data[i])) { out.Push(lower.data[i]); in_run = false; }
     else if (!in_run) { out.Push(' '); in_run = true; }
   }
-  return JsTrim(out.Done());
+  return TrimWhitespace(out.Done());
 }
 
 // text.split-sentence parts, filtered of empties.
@@ -1123,12 +1059,12 @@ size_t split_sentences(const Programs& p, U16 text, U16* parts, size_t capacity,
   size_t count = 0, start = 0;
   match_all(p.sentence, text, arena, [&](const Match& m) {
     const size_t end = m.start + 1;
-    const U16 part = JsTrim(slice(text, start, end));
+    const U16 part = TrimWhitespace(slice(text, start, end));
     if (part.length && count < capacity) parts[count++] = part;
     start = end + (m.end - m.start) - 1;
     return true;
   });
-  const U16 tail = JsTrim(slice(text, start, text.length));
+  const U16 tail = TrimWhitespace(slice(text, start, text.length));
   if (tail.length && count < capacity) parts[count++] = tail;
   return count;
 }
@@ -1141,7 +1077,7 @@ U16 clamp_to_sentences(const Programs& p, U16 text, Arena* arena) {
     if (i) joined.Push(' ');
     joined.Append(parts[i]);
   }
-  U16 out = JsTrim(joined.Done());
+  U16 out = TrimWhitespace(joined.Done());
   if (out.length == 0) out = text;
   if (out.length <= kMaxChars) return out;
   const U16 cut = slice(out, 0, kMaxChars);
@@ -1199,7 +1135,7 @@ size_t ClassifyTopics(U16 title, U16 summary, const U16* categories, size_t cate
   const size_t mark = arena.used;
   if (p) {
     for (size_t i = 0; i < category_count; ++i) {
-      const U16 normalized = JsToLowerCase(categories[i], &arena);
+      const U16 normalized = AsciiToLowerCase(categories[i], &arena);
       Topic topic;
       if (TopicFromName(normalized, &topic)) { add(topic); continue; }
       for (size_t r = 0; r < kCategoryRuleCount; ++r)
@@ -1266,7 +1202,7 @@ bool BuildTickerDictionary(const networks::NativeNetworkRegistry& registry, Aren
     if (network.testnet || !network.native_symbol) continue;
     const char* coin = network.native_coingecko_id;
     const U16 raw_symbol = arena->FromUtf8(network.native_symbol, strlen(network.native_symbol));
-    const U16 symbol = case_map(JsTrim(raw_symbol), arena, true);
+    const U16 symbol = case_map(TrimWhitespace(raw_symbol), arena, true);
     if (symbol.length == 0) continue;
     TickerEntry entry{};
     entry.symbol = symbol;
@@ -1280,7 +1216,7 @@ bool BuildTickerDictionary(const networks::NativeNetworkRegistry& registry, Aren
     const char* aliases[2] = {coin ? coin : "", network.id};
     for (const char* alias : aliases) {
       if (!alias || !*alias) continue;
-      const U16 key = JsToLowerCase(JsTrim(arena->FromUtf8(alias, strlen(alias))), arena);
+      const U16 key = AsciiToLowerCase(TrimWhitespace(arena->FromUtf8(alias, strlen(alias))), arena);
       if (key.length == 0) continue;
       bool known = false;
       for (size_t i = 0; i < output->alias_count; ++i)
@@ -1323,7 +1259,7 @@ size_t ExtractTickers(U16 text, const TickerDictionary& dictionary, Ticker outpu
   }
   Arena& arena = *arena_pointer;
   const size_t mark = arena.used;
-  const U16 lower = JsToLowerCase(text, &arena);
+  const U16 lower = AsciiToLowerCase(text, &arena);
   for (size_t a = 0; a < dictionary.alias_count; ++a) {
     size_t at = 0;
     if (index_of_word(lower, dictionary.aliases[a].alias, &at))
@@ -1415,7 +1351,7 @@ bool set_has(const WordSet& set, U16 value) {
 // replaced text holds no whitespace but U+0020, so the words are its maximal
 // runs of other characters.
 size_t headline_words(U16 headline, Arena* arena, U16** words) {
-  const U16 lower = JsToLowerCase(headline, arena);
+  const U16 lower = AsciiToLowerCase(headline, arena);
   auto* buffer = static_cast<uint16_t*>(arena->Alloc(lower.length * 2 + 2, 2));
   U16* list = static_cast<U16*>(arena->Alloc((lower.length / 1 + 1) * sizeof(U16), alignof(U16)));
   if (!buffer || !list) { *words = nullptr; return 0; }
@@ -1531,9 +1467,9 @@ double member_order(const Article& a, const Article& b) {
   return a.published_ms - b.published_ms;
 }
 
-compat::url::UrlScratch g_canonical_scratch;
-char g_canonical_output[compat::url::kMaxHrefBytes];
-uint8_t g_canonical_input[3 * compat::url::kMaxInputBytes + 4];
+codec::url::UrlScratch g_canonical_scratch;
+char g_canonical_output[codec::url::kMaxHrefBytes];
+uint8_t g_canonical_input[3 * codec::url::kMaxInputBytes + 4];
 fortis::base::Mutex g_canonical_mutex;
 
 }  // namespace
@@ -1543,14 +1479,14 @@ U16 CanonicalUrl(U16 url, Arena* arena) {
   codec::history_batch::OutBuffer in{g_canonical_input, sizeof(g_canonical_input) - 1};
   AppendUtf8(in, url);  // lone surrogates -> U+FFFD (USVString)
   size_t length = 0;
-  const bool ok = in.ok && compat::url::CanonicalArticleUrl(
+  const bool ok = in.ok && codec::url::CanonicalArticleUrl(
       reinterpret_cast<const char*>(g_canonical_input), in.used, g_canonical_output,
       sizeof(g_canonical_output), &length, &g_canonical_scratch);
   U16 result;
   if (ok) result = arena->FromUtf8(g_canonical_output, length);
   g_canonical_lock.Unlock();
   if (ok) return result;
-  return JsToLowerCase(JsTrim(url), arena);
+  return AsciiToLowerCase(TrimWhitespace(url), arena);
 }
 
 bool ClusterArticles(const ClusterInput* inputs, size_t input_count, const Cluster* existing,
@@ -1741,7 +1677,7 @@ size_t SourceCount(const Cluster& cluster, Arena* arena) {
   U16* seen = static_cast<U16*>(arena->Alloc((cluster.article_count + 1) * sizeof(U16), alignof(U16)));
   if (!seen) return 1;
   for (size_t i = 0; i < cluster.article_count; ++i) {
-    const U16 lower = JsToLowerCase(cluster.articles[i].publisher, arena);
+    const U16 lower = AsciiToLowerCase(cluster.articles[i].publisher, arena);
     bool known = false;
     for (size_t k = 0; k < distinct; ++k) if (Equal(seen[k], lower)) { known = true; break; }
     if (!known) seen[distinct++] = lower;

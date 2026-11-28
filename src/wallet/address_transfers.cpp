@@ -65,8 +65,8 @@ double pow10(double decimals) {
 // Number(amountRaw) / 10 ** amountDecimals.
 double record_units(const Value* record) {
   const Value* raw = tj::Get(record, "amountRaw");
-  const double number = tj::IsString(raw) ? fortis::codec::provider_text::ToNumber(raw->text, raw->length) : chains::JsNumber(raw);
-  return number / pow10(chains::JsNumber(tj::Get(record, "amountDecimals")));
+  const double number = tj::IsString(raw) ? fortis::codec::provider_text::ToNumber(raw->text, raw->length) : chains::CoerceNumber(raw);
+  return number / pow10(chains::CoerceNumber(tj::Get(record, "amountDecimals")));
 }
 
 }  // namespace
@@ -443,7 +443,7 @@ size_t TransferRepairService::BackfillFiat(Arena& arena, const Network& network,
     if (tj::IsNumber(fiat) && interval && source && tj::IsNumber(source_ts)) {
       char* text = static_cast<char*>(arena.Alloc(160, 1));
       if (text) {
-        JsToFixed(fiat->number, 24, text, 160);
+        FixedDecimalText(fiat->number, 24, text, 160);
         t.has_valuation = true;
         t.fiat_at_time = text;
         t.interval = interval;

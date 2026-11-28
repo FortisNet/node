@@ -114,7 +114,7 @@ NameQuery ParseNameQuery(const char* raw_target, char label[kMaxLabelBytes + 1],
   bool valid = length != SIZE_MAX;
   if (valid) {
     size_t begin = 0, end = 0;
-    hb::JsTrim(scratch, length, &begin, &end);
+    hb::TrimWhitespace(scratch, length, &begin, &end);
     // Cppcheck 2.13 loses this smart owner's typed element; Clang/GCC reject actual void-pointer arithmetic.
     // cppcheck-suppress arithOperationsOnVoidPointer
     const size_t units = hb::Utf16Units(scratch + begin, end - begin);

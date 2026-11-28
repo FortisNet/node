@@ -6,7 +6,7 @@
 #include "cross_chain_deposit_internal.h"
 #include "threading.h"
 
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -150,7 +150,7 @@ bool parse_catalog(Arena& arena, const Value* payload, NearToken** tokens, size_
     const Value* asset_id = StringValue(Field(token, "assetId"));
     const Value* chain = StringValue(Field(token, "blockchain"));
     const Value* symbol = StringValue(Field(token, "symbol"));
-    const double decimals = JsNumber(Field(token, "decimals"));
+    const double decimals = CoerceNumber(Field(token, "decimals"));
     const Value* raw_contract = Field(token, "contractAddress");
     const Value* contract = Nullish(raw_contract) ? nullptr : StringValue(raw_contract);
     if (!asset_id || !chain || !symbol || !isfinite(decimals) || trunc(decimals) != decimals || decimals < 0 ||
@@ -240,8 +240,8 @@ Value* parse_near_route(Arena& arena, const Value* payload, const QuoteRequest& 
   const Value* deposit_address = StringValue(tj::Get(quote, "depositAddress"));
   const Value* raw_memo = tj::Get(quote, "depositMemo");
   const Value* deposit_memo = Nullish(raw_memo) ? nullptr : StringValue(raw_memo);
-  const Value* refund_to = JsString(arena, tj::Get(echoed, "refundTo"));
-  const Value* recipient = JsString(arena, tj::Get(echoed, "recipient"));
+  const Value* refund_to = CoerceString(arena, tj::Get(echoed, "refundTo"));
+  const Value* recipient = CoerceString(arena, tj::Get(echoed, "recipient"));
   if (!refund_to || !recipient) return nullptr;
   if (!amount_in || !Is(request.amount_in, amount_in) || !amount_out || !amount_out_min ||
       CompareDecimal(amount_out_min, amount_out) > 0 ||
@@ -256,7 +256,7 @@ Value* parse_near_route(Arena& arena, const Value* payload, const QuoteRequest& 
                 near_normalized(arena, request.from.chain_id, request.from.address)) ||
       !SameText(near_normalized(arena, request.to.chain_id, recipient),
                 near_normalized(arena, request.to.chain_id, request.to.address)) ||
-      JsNumber(tj::Get(echoed, "slippageTolerance")) != static_cast<double>(request.slippage_bps))
+      CoerceNumber(tj::Get(echoed, "slippageTolerance")) != static_cast<double>(request.slippage_bps))
     return nullptr;
   const char* reported_at = SafeTimestamp(arena, tj::Get(root, "timestamp"));
   double reported_ms = now;
@@ -365,18 +365,18 @@ struct NearTx {
 // safeHttps(): new URL(value), kept only for https: and serialized.
 const Value* safe_https(Arena& arena, const Value* value) {
   if (!value) return nullptr;
-  auto scratch_storage = base::AllocateStorage<compat::url::UrlScratch>(sizeof(compat::url::UrlScratch));
+  auto scratch_storage = base::AllocateStorage<codec::url::UrlScratch>(sizeof(codec::url::UrlScratch));
   auto* scratch = scratch_storage.get();
-  auto parsed_storage = base::AllocateStorage<compat::url::Url>(sizeof(compat::url::Url));
+  auto parsed_storage = base::AllocateStorage<codec::url::Url>(sizeof(codec::url::Url));
   auto* parsed = parsed_storage.get();
   const Value* result = nullptr;
   if (scratch && parsed) {
     size_t clean_length = 0;
     const char* clean = WellFormed(arena, value->text, value->length, &clean_length);
-    if (clean && compat::url::Parse(clean, clean_length, nullptr, parsed, scratch)) {
-      const compat::url::View protocol = compat::url::Protocol(*parsed);
+    if (clean && codec::url::Parse(clean, clean_length, nullptr, parsed, scratch)) {
+      const codec::url::View protocol = codec::url::Protocol(*parsed);
       if (protocol.length == 6 && memcmp(protocol.data, "https:", 6) == 0) {
-        const compat::url::View href = compat::url::Href(*parsed);
+        const codec::url::View href = codec::url::Href(*parsed);
         result = tj::Str(arena, href.data, href.length);
       }
     }

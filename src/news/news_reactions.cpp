@@ -247,7 +247,7 @@ void append_window(OutBuffer& out, const Measured& m, const State::Coin* coin, c
   out.Text(seconds);
   if (m.status == 2) {
     out.Text(",\"status\":\"measured\",\"returnPct\":");
-    hb::AppendJsNumber(out, m.return_pct);
+    hb::AppendNumber(out, m.return_pct);
     out.Text(",\"baseline\":");
     append_raw(out, *coin, order, m.baseline);
     out.Text(",\"endpoint\":");
@@ -467,14 +467,14 @@ void ReactionService::Finish(State::Job& job) {
           fabs(coin->samples[order[m.baseline]].at - btc->samples[btc_order[b.baseline]].at) <= 60000 &&
           fabs(coin->samples[order[m.endpoint]].at - btc->samples[btc_order[b.endpoint]].at) <= 60000;
       out.Text(",\"benchmarkReturnPct\":");
-      if (aligned) hb::AppendJsNumber(out, b.return_pct); else out.Text("null");
+      if (aligned) hb::AppendNumber(out, b.return_pct); else out.Text("null");
       out.Text(",\"benchmarkBaseline\":");
       if (aligned) append_raw(out, *btc, btc_order, b.baseline); else out.Text("null");
       out.Text(",\"benchmarkEndpoint\":");
       if (aligned) append_raw(out, *btc, btc_order, b.endpoint); else out.Text("null");
       out.Text(",\"differencePp\":");
       // aligned implies both measured, so both returns are numbers.
-      if (aligned) hb::AppendJsNumber(out, m.return_pct - b.return_pct); else out.Text("null");
+      if (aligned) hb::AppendNumber(out, m.return_pct - b.return_pct); else out.Text("null");
       out.Byte('}');
     }
     out.Text("]}");

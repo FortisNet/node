@@ -262,7 +262,7 @@ Value* TemplateString(Arena& a, const Value* v) {
     case tj::Type::kNumber: {
       uint8_t buffer[64];
       tj::OutBuffer out{buffer, sizeof(buffer), 0, true};
-      codec::history_batch::AppendJsNumber(out, v->number);
+      codec::history_batch::AppendNumber(out, v->number);
       return tj::Str(a, reinterpret_cast<const char*>(buffer), out.used);
     }
     case tj::Type::kObject: return tj::Str(a, "[object Object]");

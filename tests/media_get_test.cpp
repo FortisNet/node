@@ -28,7 +28,7 @@
 #include "market_view.h"
 #include "media_service.h"
 #include "token_json.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 using namespace fortis::http;
 using namespace fortis::news;
@@ -36,7 +36,7 @@ using namespace fortis::news;
 namespace {
 
 namespace tj = fortis::codec::tj;
-namespace url = fortis::compat::url;
+namespace url = fortis::codec::url;
 
 int g_failures = 0;
 int g_checks = 0;

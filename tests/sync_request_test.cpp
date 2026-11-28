@@ -4,8 +4,10 @@
 // the earlier TypeScript implementation's tests) against the
 // POST /v1/sync `after` grammars in sync_request.cpp: Fastify's ajv-formats
 // "date-time" (AjvDateTime), zod's iso.datetime({ offset: true })
-// (ZodDateTime) and, for every zod-valid string, new Date(s).getTime()
-// (provider_text::DateParse). The corpus hash is checked against its pin.
+// (ZodDateTime) and, for every zod-valid string, its epoch milliseconds by
+// the node's date rules (provider_text::DateParse, codec/date_parse.h), or
+// null where those rules refuse it (more than nine fraction digits). The
+// corpus hash is checked against its pin.
 #include "sync_request.h"
 #include "token_json.h"
 #include "provider_text.h"

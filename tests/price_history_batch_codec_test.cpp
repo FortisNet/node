@@ -12,7 +12,7 @@ namespace {
 char scratch[4096];
 
 double number(const char* text) {
-  return JsStringToNumber(text, strlen(text), scratch, sizeof(scratch));
+  return NumberFromText(text, strlen(text), scratch, sizeof(scratch));
 }
 
 bool json_string_is(const char* text, const char* expected) {
@@ -25,10 +25,10 @@ bool json_string_is(const char* text, const char* expected) {
 bool js_number_is(double value, const char* expected) {
   uint8_t storage[64]{};
   OutBuffer out{storage, sizeof(storage)};
-  AppendJsNumber(out, value);
+  AppendNumber(out, value);
   const bool same = out.ok && out.used == strlen(expected) &&
       memcmp(storage, expected, out.used) == 0;
-  if (!same) fprintf(stderr, "AppendJsNumber: got %.*s, want %s\n",
+  if (!same) fprintf(stderr, "AppendNumber: got %.*s, want %s\n",
                      static_cast<int>(out.used), storage, expected);
   return same;
 }
@@ -95,13 +95,13 @@ int main() {
   // String.prototype.trim and .length.
   size_t begin = 0, end = 0;
   const char* padded = " \t" "ab" "\xef\xbb\xbf";  // trailing U+FEFF
-  JsTrim(padded, strlen(padded), &begin, &end);
+  TrimWhitespace(padded, strlen(padded), &begin, &end);
   assert(begin == 2 && end == 4);
   const char* blank = "\xe2\x80\x80\xe3\x80\x80";  // U+2000 U+3000
-  JsTrim(blank, strlen(blank), &begin, &end);
+  TrimWhitespace(blank, strlen(blank), &begin, &end);
   assert(begin == end);
   const char* inner = "a b";
-  JsTrim(inner, strlen(inner), &begin, &end);
+  TrimWhitespace(inner, strlen(inner), &begin, &end);
   assert(begin == 0 && end == 3);
   assert(Utf16Units("\xc3\xa9", 2) == 1);              // é
   assert(Utf16Units("\xf0\x9f\x98\x80", 4) == 2);      // U+1F600
@@ -112,12 +112,12 @@ int main() {
 
   // Array-index keys enumerate first in Object.entries/JSON.stringify.
   uint32_t index = 0;
-  assert(JsArrayIndexKey("0", 1, &index) && index == 0);
-  assert(JsArrayIndexKey("42", 2, &index) && index == 42);
-  assert(JsArrayIndexKey("4294967294", 10, &index) && index == 4294967294u);
-  assert(!JsArrayIndexKey("4294967295", 10, nullptr));
-  assert(!JsArrayIndexKey("042", 3, nullptr) && !JsArrayIndexKey("-1", 2, nullptr));
-  assert(!JsArrayIndexKey("", 0, nullptr) && !JsArrayIndexKey("4a", 2, nullptr));
+  assert(ArrayIndexKey("0", 1, &index) && index == 0);
+  assert(ArrayIndexKey("42", 2, &index) && index == 42);
+  assert(ArrayIndexKey("4294967294", 10, &index) && index == 4294967294u);
+  assert(!ArrayIndexKey("4294967295", 10, nullptr));
+  assert(!ArrayIndexKey("042", 3, nullptr) && !ArrayIndexKey("-1", 2, nullptr));
+  assert(!ArrayIndexKey("", 0, nullptr) && !ArrayIndexKey("4a", 2, nullptr));
 
   // JSON.stringify escaping and Number::toString.
   assert(json_string_is("a\"b\\c\n\x01\x7f", "\"a\\\"b\\\\c\\n\\u0001\x7f\""));

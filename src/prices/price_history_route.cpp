@@ -40,7 +40,7 @@ constexpr size_t kProtoCapacity = 262144;
 constexpr size_t kMaxIdBytes = 200;
 constexpr size_t kOhlcProviderMaxPoints = 400;
 constexpr size_t kOhlcCacheMaxBytes = codec::kBoundedJsonMaxInputBytes + 64;
-constexpr int64_t kJsMaxSafeInteger = 9007199254740991LL;
+constexpr int64_t kMaxExactInteger = 9007199254740991LL;
 // Owner requests end early enough to encode inside the handoff deadline.
 constexpr uint64_t kOwnerDeadlineMs = 25000;
 // GET encodes one CandleHistory.history() result before handoff. Worst case
@@ -272,7 +272,7 @@ struct JsonWriter {
     if (!ok || used >= capacity) { ok = false; return; }
     fortis::codec::history_batch::OutBuffer out{reinterpret_cast<uint8_t*>(output + used),
                                          capacity - used - 1};
-    fortis::codec::history_batch::AppendJsNumber(out, value);
+    fortis::codec::history_batch::AppendNumber(out, value);
     if (!out.ok) { ok = false; return; }
     used += out.used;
     output[used] = '\0';
@@ -419,7 +419,7 @@ OhlcBody parse_provider_ohlc(const unsigned char* body, size_t length,
       if (field >= 5 || !document.Number(item, &values[field])) return OhlcBody::kRefused;
       ++field;
     }
-    if (field != 5 || values[0] < 0 || values[0] > kJsMaxSafeInteger ||
+    if (field != 5 || values[0] < 0 || values[0] > kMaxExactInteger ||
         floor(values[0]) != values[0]) return OhlcBody::kRefused;
     output[rows] = fortis::prices::PriceSeriesCandle{};
     output[rows].ts = static_cast<int64_t>(values[0]);

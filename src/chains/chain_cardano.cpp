@@ -19,7 +19,7 @@ namespace tj = fortis::codec::tj;
 namespace fortis::chains {
 namespace utxo_detail {
 // Defined in chain_utxo.cpp.
-const char* JsStr(Arena& arena, const Value* v, size_t* length);
+const char* CoerceText(Arena& arena, const Value* v, size_t* length);
 bool AllDigits(const char* text, size_t length);
 bool DigitsValue(const Value* v);
 bool BigIntOf(const Value* v, BigInt* out, Error* error);
@@ -33,7 +33,7 @@ using utxo_detail::Accessible;
 using utxo_detail::BigIntOf;
 using utxo_detail::DigitsValue;
 using utxo_detail::Iterable;
-using utxo_detail::JsStr;
+using utxo_detail::CoerceText;
 
 constexpr size_t kHydrateBatch = 50;
 constexpr double kMaxTxsPerSync = 200;
@@ -134,7 +134,7 @@ bool CardanoDriver::Balances(Context& ctx, const Network& network, const char* a
       const Value* name = tj::Get(asset, "asset_name");
       size_t name_length = 0;
       const char* name_text =
-          name && name->type != tj::Type::kNull ? JsStr(arena, name, &name_length) : "";
+          name && name->type != tj::Type::kNull ? CoerceText(arena, name, &name_length) : "";
       const char* policy_text = tj::CString(arena, policy);
       const char* token_id = name_text && policy_text ? Text(arena, "cnt:%s%s", policy_text, name_text) : nullptr;
       // printableAsciiFromHex of a non-string name is null.
@@ -239,7 +239,7 @@ bool TallySides(Arena& arena, const Value* sides, bool outputs, const char* hold
       const Value* quantity = tj::Get(asset, "quantity");
       if (!tj::IsString(policy) || !DigitsValue(quantity)) continue;
       const Value* name = tj::Get(asset, "asset_name");
-      const char* name_text = name && name->type != tj::Type::kNull ? JsStr(arena, name, nullptr) : "";
+      const char* name_text = name && name->type != tj::Type::kNull ? CoerceText(arena, name, nullptr) : "";
       const char* policy_text = tj::CString(arena, policy);
       const char* unit = name_text && policy_text ? Text(arena, "%s%s", policy_text, name_text) : nullptr;
       BigInt amount;
@@ -285,7 +285,7 @@ bool Legs(Context& ctx, const Network& network, const char* holder, const Value*
   const Value* timestamp = tj::Get(tx, "tx_timestamp");
   size_t hash_length = 0;
   if (!tj::IsNumber(timestamp)) return true;
-  const char* hash_text = JsStr(arena, hash, &hash_length);
+  const char* hash_text = CoerceText(arena, hash, &hash_length);
   // `!tx.tx_hash`: undefined, null, '', 0, NaN and false are falsy.
   if (!hash || hash->type == tj::Type::kNull || hash->type == tj::Type::kFalse ||
       (hash->type == tj::Type::kString && hash->length == 0) ||

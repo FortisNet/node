@@ -8221,24 +8221,12 @@
    {
     "base": "https://cdn.example/a/b/c.png?q=1",
     "locationHex": "68747470733a2f2f786e2d2d6361662d646d612e6578616d706c652f782e706e67",
-    "href": "https://xn--caf-dma.example/x.png",
-    "protocol": "https:",
-    "host": "xn--caf-dma.example",
-    "hostname": "xn--caf-dma.example",
-    "port": "",
-    "target": "/x.png",
-    "allowed": true
+    "error": true
    },
    {
     "base": "https://cdn.example/a/b/c.png?q=1",
     "locationHex": "68747470733a2f2f636166e92e6578616d706c652f782e706e67",
-    "href": "https://xn--caf-dma.example/x.png",
-    "protocol": "https:",
-    "host": "xn--caf-dma.example",
-    "hostname": "xn--caf-dma.example",
-    "port": "",
-    "target": "/x.png",
-    "allowed": true
+    "error": true
    },
    {
     "base": "https://cdn.example/a/b/c.png?q=1",
@@ -8700,24 +8688,12 @@
    {
     "base": "http://cdn.example:443/x",
     "locationHex": "68747470733a2f2f786e2d2d6361662d646d612e6578616d706c652f782e706e67",
-    "href": "https://xn--caf-dma.example/x.png",
-    "protocol": "https:",
-    "host": "xn--caf-dma.example",
-    "hostname": "xn--caf-dma.example",
-    "port": "",
-    "target": "/x.png",
-    "allowed": true
+    "error": true
    },
    {
     "base": "http://cdn.example:443/x",
     "locationHex": "68747470733a2f2f636166e92e6578616d706c652f782e706e67",
-    "href": "https://xn--caf-dma.example/x.png",
-    "protocol": "https:",
-    "host": "xn--caf-dma.example",
-    "hostname": "xn--caf-dma.example",
-    "port": "",
-    "target": "/x.png",
-    "allowed": true
+    "error": true
    },
    {
     "base": "http://cdn.example:443/x",
@@ -9179,24 +9155,12 @@
    {
     "base": "https://93.184.216.34/p",
     "locationHex": "68747470733a2f2f786e2d2d6361662d646d612e6578616d706c652f782e706e67",
-    "href": "https://xn--caf-dma.example/x.png",
-    "protocol": "https:",
-    "host": "xn--caf-dma.example",
-    "hostname": "xn--caf-dma.example",
-    "port": "",
-    "target": "/x.png",
-    "allowed": true
+    "error": true
    },
    {
     "base": "https://93.184.216.34/p",
     "locationHex": "68747470733a2f2f636166e92e6578616d706c652f782e706e67",
-    "href": "https://xn--caf-dma.example/x.png",
-    "protocol": "https:",
-    "host": "xn--caf-dma.example",
-    "hostname": "xn--caf-dma.example",
-    "port": "",
-    "target": "/x.png",
-    "allowed": true
+    "error": true
    },
    {
     "base": "https://93.184.216.34/p",

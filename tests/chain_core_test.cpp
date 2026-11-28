@@ -150,7 +150,7 @@ int main(int argc, char** argv) try {
   for (uint32_t i = 0; i < cases->count; ++i) {
     const Value* c = cases->items[i];
     char actual[200];
-    fortis::wallet::address::JsToFixed(tj::Get(c, "value")->number, 24, actual, sizeof(actual));
+    fortis::wallet::address::FixedDecimalText(tj::Get(c, "value")->number, 24, actual, sizeof(actual));
     snprintf(buffer, sizeof(buffer), "%.17g", tj::Get(c, "value")->number);
     expect_text("toFixed", buffer, tj::Get(c, "result"), actual);
   }
@@ -183,20 +183,20 @@ int main(int argc, char** argv) try {
     const char* label = json(arena, value);
     const auto integer = chains::IntOrNull(value);
     char actual[64] = "null";
-    if (integer) chains::JsNumberText(*integer, actual, sizeof(actual));
+    if (integer) chains::ShortestNumberText(*integer, actual, sizeof(actual));
     const Value* want = tj::Get(c, "intOrNull");
     char expected[64] = "null";
-    if (tj::IsNumber(want)) chains::JsNumberText(want->number, expected, sizeof(expected));
+    if (tj::IsNumber(want)) chains::ShortestNumberText(want->number, expected, sizeof(expected));
     ++checked;
     if (strcmp(actual, expected) != 0) fail("intOrNull", label, expected, actual);
     expect_text("hexToDecimalString", label, tj::Get(c, "hexToDecimalString"),
                 text_of(chains::HexToDecimalString(arena, value)));
     const auto hexadecimal = chains::HexToInt(value);
     snprintf(actual, sizeof(actual), "null");
-    if (hexadecimal) chains::JsNumberText(*hexadecimal, actual, sizeof(actual));
+    if (hexadecimal) chains::ShortestNumberText(*hexadecimal, actual, sizeof(actual));
     want = tj::Get(c, "hexToInt");
     snprintf(expected, sizeof(expected), "null");
-    if (tj::IsNumber(want)) chains::JsNumberText(want->number, expected, sizeof(expected));
+    if (tj::IsNumber(want)) chains::ShortestNumberText(want->number, expected, sizeof(expected));
     ++checked;
     if (strcmp(actual, expected) != 0) fail("hexToInt", label, expected, actual);
     expect_text("amountString", label, tj::Get(c, "amountString"), text_of(chains::AmountString(arena, value)));

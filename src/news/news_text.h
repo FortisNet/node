@@ -17,10 +17,10 @@ namespace fortis::networks { class NativeNetworkRegistry; }
 //   clustering      clusterArticles, canonicalUrl and similarity
 //   impact          scoreImpact
 //   article keys    articleKey
-// Strings are UTF-16 code-unit arrays exactly as V8 holds them (lone
-// surrogates included), so lengths, slices and regular expressions match
-// JavaScript. Regular expressions run on src/compat/js_regex.cpp with ECMAScript
-// non-unicode semantics. Dates follow V8's `new Date(string)` parser.
+// Strings are UTF-16 code-unit arrays (lone surrogates included); lengths,
+// slices and regular expressions count code units. Regular expressions run
+// on src/codec/bounded_regex.cpp. Case folding is ASCII only
+// (codec/ascii_case.h), and dates follow codec/date_parse.h.
 // No C++ standard library. Working memory comes from the caller's Arena;
 // the only process-global state is the regular-expression programs, compiled
 // once on first use, and one mutex-guarded URL scratch for CanonicalUrl.
@@ -98,8 +98,10 @@ U16 DecodeEntities(U16 text, Arena* arena);
 U16 StripTags(U16 text, Arena* arena);
 U16 Collapse(U16 text, Arena* arena);
 
-// V8 `new Date(text).getTime()`; false for NaN.
-bool ParseJsDate(U16 text, double* epoch_ms);
+// The time of a feed date (pubDate, published, dc:date) by the node's date
+// rules (codec/date_parse.h: RFC 822 and ISO 8601 forms only); false when
+// the text is not such a date. The text must already be trimmed.
+bool ParseFeedDate(U16 text, double* epoch_ms);
 
 // ---- articles, clusters --------------------------------------------------
 struct Article {
@@ -240,10 +242,11 @@ bool ClusterArticles(const ClusterInput* inputs, size_t input_count, const Clust
 // canonicalUrl(url), including its `url.trim().toLowerCase()` fallback.
 U16 CanonicalUrl(U16 url, Arena* arena);
 
-// String.prototype.toLowerCase (lone surrogates unchanged, Final_Sigma).
-U16 JsToLowerCase(U16 text, Arena* arena);
+// ASCII lower-casing: only A-Z change; every other unit, including every
+// non-ASCII character and lone surrogate, is kept (codec/ascii_case.h).
+U16 AsciiToLowerCase(U16 text, Arena* arena);
 // String.prototype.trim (ECMAScript WhiteSpace and LineTerminator).
-U16 JsTrim(U16 text);
+U16 TrimWhitespace(U16 text);
 // The TypeScript sourceCount:
 //   Math.max(new Set(articles.map(a => a.publisher.toLowerCase())).size, 1)
 size_t SourceCount(const Cluster& cluster, Arena* arena);

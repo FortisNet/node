@@ -106,24 +106,24 @@ double pow10(double decimals) {
 // `Number(amountRaw) / 10 ** decimals`.
 double units_of(const Value* raw, const Value* decimals) {
   const double number = tj::IsString(raw) ? fortis::codec::provider_text::ToNumber(raw->text, raw->length)
-                                          : chains::JsNumber(raw);
-  const double scale = pow10(chains::JsNumber(decimals));
+                                          : chains::CoerceNumber(raw);
+  const double scale = pow10(chains::CoerceNumber(decimals));
   return number / scale;
 }
 
 Value* fixed24(Arena& arena, double value) {
   char text[160];
-  JsToFixed(value, 24, text, sizeof(text));
+  FixedDecimalText(value, 24, text, sizeof(text));
   return tj::Str(arena, text);
 }
 
 
 }  // namespace
 
-void JsToFixed(double value, int digits, char* output, size_t capacity) {
+void FixedDecimalText(double value, int digits, char* output, size_t capacity) {
   if (!capacity) return;
   if (!isfinite(value) || fabs(value) >= 1e21) {
-    chains::JsNumberText(value, output, capacity);
+    chains::ShortestNumberText(value, output, capacity);
     return;
   }
   if (digits < 0) digits = 0;
@@ -274,7 +274,7 @@ Value* leg_json(Arena& arena, const Value* row, const LegInput& in) {
       const double price = total / fabs(units);
       if (isfinite(price) && price >= 0) {
         char text[160];
-        JsToFixed(price, 24, text, sizeof(text));
+        FixedDecimalText(price, 24, text, sizeof(text));
         unit = tj::Num(arena, fortis::codec::provider_text::ToNumber(text, strlen(text)));
       }
     }
@@ -282,7 +282,7 @@ Value* leg_json(Arena& arena, const Value* row, const LegInput& in) {
   Value* total_value = tj::Null(arena);
   if (has_total) {
     char text[160];
-    JsToFixed(total, 24, text, sizeof(text));
+    FixedDecimalText(total, 24, text, sizeof(text));
     total_value = tj::Num(arena, fortis::codec::provider_text::ToNumber(text, strlen(text)));
   }
   const Value* interval = get(row, "fiatSourceInterval");

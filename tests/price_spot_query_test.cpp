@@ -384,11 +384,11 @@ void check_helpers() {
   CHECK(fortis::prices::spot_query::DecodeComponent("%41%", 4, out, sizeof(out)) == SIZE_MAX, "trailing percent fails the whole value");
   CHECK(fortis::prices::spot_query::Utf16Units("a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", 10) == 5,
         "UTF-16 units");
-  CHECK(fortis::providers::JsWhitespaceAtEnd("x\xc2\xa0", 3) == 2, "NBSP at end");
-  CHECK(fortis::providers::JsWhitespaceAtEnd("x\xef\xbb\xbf", 4) == 3, "BOM at end");
-  CHECK(fortis::providers::JsWhitespaceAtEnd("\xe2\x80\x8b", 3) == 0, "ZWSP");
-  CHECK(fortis::providers::JsWhitespaceAtStart("\xe2\x80\x8a", 3) == 3 &&
-            fortis::providers::JsWhitespaceAtStart("\xe2\x80\x8b", 3) == 0, "U+200A vs U+200B");
+  CHECK(fortis::providers::WhitespaceAtEnd("x\xc2\xa0", 3) == 2, "NBSP at end");
+  CHECK(fortis::providers::WhitespaceAtEnd("x\xef\xbb\xbf", 4) == 3, "BOM at end");
+  CHECK(fortis::providers::WhitespaceAtEnd("\xe2\x80\x8b", 3) == 0, "ZWSP");
+  CHECK(fortis::providers::WhitespaceAtStart("\xe2\x80\x8a", 3) == 3 &&
+            fortis::providers::WhitespaceAtStart("\xe2\x80\x8b", 3) == 0, "U+200A vs U+200B");
 }
 
 }  // namespace

@@ -28,9 +28,9 @@ struct ParsedPriceId {
 };
 
 // Parses and canonicalizes one bounded route ID without heap allocation,
-// mirroring the TypeScript parsePriceId: JavaScript trim, the slug's
-// toLowerCase (U+212A KELVIN SIGN is the one non-ASCII code point that
-// lowers to ASCII) and the contract network's full JavaScript toLowerCase.
+// by the node's price id rules: white space trimmed from both ends, and the
+// slug and the contract network lower-cased in ASCII (a non-ASCII byte
+// fails the id pattern).
 // Native bounds: at most 512 bytes in and out, and no NUL anywhere (a NUL
 // inside a contract network name is valid TypeScript, refused here).
 bool ParsePriceId(const char* raw, size_t raw_length, ParsedPriceId* output);
@@ -43,6 +43,6 @@ const char* CoinGeckoPlatformForNetwork(const char* network);
 // starts (or, for the End variant, ends) valid UTF-8 `text`, or zero. This is
 // String.prototype.trim's set: TAB, LF, VT, FF, CR, SPACE, U+00A0, U+1680,
 // U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
-size_t JsWhitespaceAtStart(const char* text, size_t length);
-size_t JsWhitespaceAtEnd(const char* text, size_t length);
+size_t WhitespaceAtStart(const char* text, size_t length);
+size_t WhitespaceAtEnd(const char* text, size_t length);
 }  // namespace fortis::providers

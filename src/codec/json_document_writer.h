@@ -10,7 +10,7 @@
 // document. Duplicate keys retain their first source position and last value;
 // other keys retain source order. Strings use valid UTF-8 with lone JSON
 // surrogate escapes replaced by U+FFFD. Numbers are written with the shortest
-// digits that round-trip (history_batch::AppendJsNumber).
+// digits that round-trip (history_batch::AppendNumber).
 // The bounded parser rejects non-finite or >=64-byte numeric literals and
 // nesting deeper than 16. Callers document any provider refusal bounds.
 namespace fortis::codec::json_document_writer {

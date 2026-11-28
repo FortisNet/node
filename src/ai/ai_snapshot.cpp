@@ -626,7 +626,7 @@ bool Utf16Slice(const char* text, size_t length, size_t limit, tj::Arena& arena,
 }
 
 bool ZodTrimmedBody(const char* text, size_t length, size_t* begin, size_t* end) {
-  hb::JsTrim(text, length, begin, end);
+  hb::TrimWhitespace(text, length, begin, end);
   const size_t n = hb::Utf16Units(text + *begin, *end - *begin);
   return n >= 1 && n <= kBodyMaxUnits;
 }

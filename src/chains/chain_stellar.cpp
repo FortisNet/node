@@ -53,7 +53,7 @@ Value* js_string(Arena& arena, const Value* v) {
     case Type::kString: return tj::Str(arena, v->text, v->length);
     case Type::kNumber: {
       char text[40];
-      JsNumberText(v->number, text, sizeof(text));
+      ShortestNumberText(v->number, text, sizeof(text));
       return tj::Str(arena, text);
     }
     case Type::kTrue: return tj::Str(arena, "true");
@@ -289,7 +289,7 @@ bool StellarSource::Fetch(Context& ctx, const Network& network, const char* addr
   if (!cursor) cursor = "";
   const double limit = fmin(backfill_depth, 200);
   char limit_text[40];
-  JsNumberText(limit, limit_text, sizeof(limit_text));
+  ShortestNumberText(limit, limit_text, sizeof(limit_text));
   const char* encoded = EncodeUri(arena, address);
   Value* path = Format(arena, "/accounts/%s/payments?order=asc&limit=%s&join=transactions%s%s",
                        encoded ? encoded : "", limit_text, cursor[0] ? "&cursor=" : "", cursor);
@@ -350,7 +350,7 @@ bool StellarView::Fetch(Context& ctx, const Network& network, const char* hash, 
   if (!call.ok() || nullish(call.value)) return finish(arena, error);
   Value* body = call.value;
 
-  const double ledger = JsNumber(tj::Get(body, "ledger"));
+  const double ledger = CoerceNumber(tj::Get(body, "ledger"));
   if (!isfinite(ledger) || ledger <= 0) return finish(arena, error);
 
   Value* out = tj::Obj(arena);

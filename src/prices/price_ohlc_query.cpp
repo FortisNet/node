@@ -42,7 +42,7 @@ struct TrimmedId {
     uint32_t c = have == 1 ? pending[0]
         : have == 2 ? pending[0] & 0x1fu : have == 3 ? pending[0] & 0x0fu : pending[0] & 0x07u;
     for (unsigned i = 1; i < have; ++i) c = (c << 6) | (pending[i] & 0x3fu);
-    const bool space = history_query::IsJsWhitespace(c);
+    const bool space = history_query::IsWhitespace(c);
     if (!started && space) return;
     started = true;
     if (used + have <= kIdBufferBytes) memcpy(out + used, pending, have);

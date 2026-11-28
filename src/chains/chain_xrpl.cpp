@@ -54,7 +54,7 @@ Value* js_string(Arena& arena, const Value* v) {
     case Type::kString: return tj::Str(arena, v->text, v->length);
     case Type::kNumber: {
       char text[40];
-      JsNumberText(v->number, text, sizeof(text));
+      ShortestNumberText(v->number, text, sizeof(text));
       return tj::Str(arena, text);
     }
     case Type::kTrue: return tj::Str(arena, "true");
@@ -375,7 +375,7 @@ bool XrplSource::Fetch(Context& ctx, const Network& network, const char* address
     } else if (tj::IsString(code)) {
       error->Upstream("account_tx: %.*s", static_cast<int>(code->length < 400 ? code->length : 400), code->text);
     } else if (tj::IsNumber(code)) {
-      JsNumberText(code->number, text, sizeof(text));
+      ShortestNumberText(code->number, text, sizeof(text));
       error->Upstream("account_tx: %s", text);
     } else if (code->type == Type::kTrue || code->type == Type::kFalse) {
       error->Upstream("account_tx: %s", code->type == Type::kTrue ? "true" : "false");

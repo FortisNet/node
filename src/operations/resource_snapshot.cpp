@@ -148,7 +148,7 @@ void AppendResourceSnapshot(OutBuffer& out, const ResourceSnapshot& sample) {
   field(",\"cgroupMemoryBytes\":", sample.cgroup_memory_bytes);
   field(",\"cgroupMemoryLimitBytes\":", sample.cgroup_memory_limit_bytes);
   out.Text(",\"cpuQuotaCores\":");
-  if (sample.cpu_quota_cores) codec::history_batch::AppendJsNumber(out, *sample.cpu_quota_cores);
+  if (sample.cpu_quota_cores) codec::history_batch::AppendNumber(out, *sample.cpu_quota_cores);
   else out.Text("null");
   field(",\"diskSampledAtMs\":", sample.disk_sampled_at_ms);
   field(",\"diskAvailableBytes\":", sample.disk_available_bytes);

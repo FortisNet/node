@@ -13,6 +13,49 @@ built from.
   build and its documentation. It was developed privately and is published
   here without its earlier history.
 
+### Added
+
+- **A wallet contract test** (`tests/wallet_contract_test.cpp`) pinning what
+  the wallet application needs from the node's formatting: millisecond
+  fields are written as integer literals, and dates go out as ISO 8601 to
+  the millisecond and are read back from the form the wallet sends.
+
+### Changed
+
+The node no longer reproduces any behaviour of the JavaScript server it was
+ported from. Three rules that a client or a provider integration can observe
+are now the node's own, and smaller:
+
+- **Dates the node accepts.** A date string is read only as ISO 8601 /
+  RFC 3339 (`2026-01-02`, `2026-01-02T03:04:05.123Z`, a `T`, `t` or one
+  space as separator, 1 to 9 fraction digits, zone `Z` or `±HH:MM` or
+  `±HHMM`, no zone means UTC) or as RFC 822 / 1123 / 2822
+  (`Fri, 02 Jan 2026 03:04:05 GMT`, numeric offsets and the North American
+  zone names). Free forms that used to parse ("Jan 2, 2026", `GMT+1`,
+  six-digit years, hour 24, a 30th of February rolling into March) are now
+  "no date": in a request they are refused, in a provider reply or a feed
+  the date is treated as missing. The wallet's
+  `toUtc().toIso8601String()` dates are unaffected.
+- **Internationalised domain names are refused.** A URL whose host contains
+  a non-ASCII character, a percent-encoded non-ASCII byte or an `xn--`
+  label is not a URL to the node: such feeds and images are not fetched and
+  such provider links are not passed on. ASCII hosts behave as before.
+- **Case folding is ASCII only.** Token search matches case-insensitively
+  for `A-Z` only (`éth` does not find `ÉTH`), and display symbols are
+  upper-cased in ASCII only (`ß` stays `ß`, it is no longer `SS`).
+  Identifiers were already ASCII and are unchanged.
+
+Unchanged: dates the node sends are ISO 8601
+(`YYYY-MM-DDTHH:mm:ss.sssZ`), millisecond fields in JSON are integer
+literals, and no protobuf field changed.
+
+### Removed
+
+- `src/compat/`: the emulations of the V8 date parser, of Unicode case
+  mapping and of IDNA, with their generated tables and the vendored Ada IDNA
+  source. The URL parser and the bounded pattern matcher moved to
+  `src/codec/` (`url`, `bounded_regex`).
+
 ### Removed before publication
 
 - Test fixtures that held recorded content from news publishers, and the

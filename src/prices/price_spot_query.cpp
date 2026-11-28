@@ -85,8 +85,8 @@ void ParseQuery(const char* query, size_t length, Query* out) {
     if (i < out->ids_length && out->ids[i] != ',') continue;
     size_t begin = piece, end = i;
     piece = i + 1;
-    while (size_t width = fortis::providers::JsWhitespaceAtStart(out->ids + begin, end - begin)) begin += width;
-    while (size_t width = fortis::providers::JsWhitespaceAtEnd(out->ids + begin, end - begin)) end -= width;
+    while (size_t width = fortis::providers::WhitespaceAtStart(out->ids + begin, end - begin)) begin += width;
+    while (size_t width = fortis::providers::WhitespaceAtEnd(out->ids + begin, end - begin)) end -= width;
     if (begin == end) continue;
     if (out->id_count == kMaxIds) {
       set_error(out, SpotQueryOutcome::kIdCount, "{\"error\":\"BAD_REQUEST\",\"detail\":\"1\xe2\x80\x93" "100 ids\"}");

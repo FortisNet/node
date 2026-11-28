@@ -534,11 +534,11 @@ Value* balance_entry(Arena& arena, const char* key, const Value* t, const Value*
   const Value* display = tj::Get(t, "displayUnits");
   double units = 0;
   if (display) {
-    units = chains::JsNumber(display);
+    units = chains::CoerceNumber(display);
   } else {
     const Value* raw = tj::Get(t, "balanceRaw");
-    const double number = tj::IsString(raw) ? fortis::codec::provider_text::ToNumber(raw->text, raw->length) : chains::JsNumber(raw);
-    const double decimals = chains::JsNumber(tj::Get(t, "decimals"));
+    const double number = tj::IsString(raw) ? fortis::codec::provider_text::ToNumber(raw->text, raw->length) : chains::CoerceNumber(raw);
+    const double decimals = chains::CoerceNumber(tj::Get(t, "decimals"));
     units = number / (decimals >= 0 && decimals <= 22 && trunc(decimals) == decimals ? pow(10, decimals)
                                                                                      : pow(10, decimals));
   }

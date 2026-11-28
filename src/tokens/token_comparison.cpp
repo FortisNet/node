@@ -10,7 +10,7 @@
 namespace fortis::tokens::comparison {
 namespace {
 
-using fortis::codec::history_batch::AppendJsNumber;
+using fortis::codec::history_batch::AppendNumber;
 using fortis::codec::history_batch::AppendJsonString;
 using fortis::codec::history_batch::OutBuffer;
 
@@ -127,7 +127,7 @@ void json_string(OutBuffer& out, const OptString* value) {
 
 void json_number(OutBuffer& out, const OptNumber& value) {
   if (!value.present) { out.Text("null"); return; }
-  AppendJsNumber(out, value.value);  // non-finite: null, like JSON.stringify
+  AppendNumber(out, value.value);  // non-finite: null, like JSON.stringify
 }
 
 void json_date(OutBuffer& out, const OptDate& value) {

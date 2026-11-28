@@ -6,7 +6,7 @@
 #include "bounded_json.h"
 #include "device_auth.h"
 #include "discovery_cache.h"
-#include "js_case.h"
+#include "ascii_case.h"
 #include "json_document_writer.h"
 #include "kv_store.h"
 #include "market_view.h"
@@ -15,7 +15,7 @@
 #include "price_series_store.h"
 #include "price_spot_cache.h"
 #include "price_core_ids.h"
-#include "js_date_parse.h"
+#include "date_parse.h"
 #include "token_provider.h"
 
 #include <math.h>
@@ -128,9 +128,9 @@ bool scan_row(void* opaque, const unsigned char* element, size_t length) {
   size_t decoded = 0;
   if (!document.DecodeString(id, w.row_id, sizeof(w.row_id), &decoded)) return true;
   size_t begin = 0, end = 0;
-  codec::history_batch::JsTrim(w.row_id, decoded, &begin, &end);
+  codec::history_batch::TrimWhitespace(w.row_id, decoded, &begin, &end);
   size_t lowered = 0;
-  if (!compat::AsciiToLowerCase(w.row_id + begin, end - begin, w.lowered, sizeof(w.lowered), &lowered)) return true;
+  if (!codec::AsciiToLowerCase(w.row_id + begin, end - begin, w.lowered, sizeof(w.lowered), &lowered)) return true;
   for (size_t i = 0; i < scan->batch_count; ++i) {
     const discovery::RankedCoin& coin = *w.batch[i];
     if (coin.id_length == lowered && memcmp(coin.id, w.lowered, lowered) == 0)
@@ -270,10 +270,8 @@ bool store_batch(const Deps& deps, Work& w, discovery::DiscoveryCache& cache, Pr
         char stamp[64]; size_t stamp_length = 0;
         if (updated != codec::kBoundedJsonNoToken && document.token(updated)->type == codec::BoundedJsonType::kString &&
             document.DecodeString(updated, stamp, sizeof(stamp), &stamp_length)) {
-          uint16_t text[64];
-          for (size_t n = 0; n < stamp_length; ++n) text[n] = static_cast<unsigned char>(stamp[n]);
           double parsed_ms = 0;
-          if (compat::JsDateParse(text, stamp_length, &parsed_ms) && parsed_ms > 0 && parsed_ms <= now)
+          if (codec::ParseDate(stamp, stamp_length, &parsed_ms) && parsed_ms > 0 && parsed_ms <= now)
             quote.provider_observed_at_ms = static_cast<int64_t>(parsed_ms);
         }
         const int64_t jittered = discovery::OhlcJitteredFreshMs(fresh_ms, jitter_sample(deps));

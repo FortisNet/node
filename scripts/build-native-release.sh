@@ -69,8 +69,8 @@ docker run --rm --platform "$platform" -v "$volume:/work" \
     cp third_party/nanopb/LICENSE.txt /output/licenses/nanopb.LICENSE
     cp third_party/blst/v0.3.12/LICENSE /output/licenses/blst.LICENSE
     cp third_party/blake3/1.8.7/LICENSE* /output/licenses/
-    cp third_party/ada-idna/v2.9.2/LICENSE-APACHE /output/licenses/idna-apache.LICENSE
-    cp third_party/ada-idna/v2.9.2/LICENSE-MIT /output/licenses/idna-mit.LICENSE
+    cp third_party/ada/v2.9.2/LICENSE-APACHE /output/licenses/ada-apache.LICENSE
+    cp third_party/ada/v2.9.2/LICENSE-MIT /output/licenses/ada-mit.LICENSE
   '
 python3 scripts/native_release.py "$release" "$version" "$architecture"
 printf 'Unsigned release: %s/%s\n' "$project" "$release"

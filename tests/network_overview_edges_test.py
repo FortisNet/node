@@ -280,7 +280,7 @@ def shed_revalidation(case, actual, observed, fixture):
         check(len(moved) == 1 and got == want, f"{case['name']}: requests {got} != {want}")
 
 
-LONG_URL = 8192  # whatwg_url kMaxInputBytes
+LONG_URL = 8192  # codec::url::kMaxInputBytes
 
 
 def strip_long_logo(document):

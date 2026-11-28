@@ -50,7 +50,7 @@ void ParseQuery(const char* query, size_t length, Query* out);
 // to the nearest double, and anything else is NaN. At most 800 significant
 // decimal digits are kept, plus a sticky digit for the rest, which is
 // enough for correct rounding.
-class JsNumberParser {
+class NumberTextParser {
  public:
   void Feed(const char* text, size_t length);
   void FeedByte(unsigned char byte);
@@ -90,11 +90,11 @@ class JsNumberParser {
   bool radix_sticky_ = false;
 };
 
-double JsStringToNumber(const char* text, size_t length);
+double NumberFromText(const char* text, size_t length);
 
 // ECMA-262 WhiteSpace or LineTerminator: the code points Number() and
 // String.prototype.trim() strip.
-bool IsJsWhitespace(uint32_t code_point);
+bool IsWhitespace(uint32_t code_point);
 
 }  // namespace history_query
 }  // namespace fortis::prices

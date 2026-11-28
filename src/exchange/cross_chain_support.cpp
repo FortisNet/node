@@ -243,7 +243,7 @@ const Value* StringValue(const Value* v, size_t max_units) {
   return v;
 }
 
-Value* JsString(Arena& arena, const Value* v) {
+Value* CoerceString(Arena& arena, const Value* v) {
   if (v == &kUndefinedMarker) v = nullptr;
   if (v && v->type == tj::Type::kString) return const_cast<Value*>(v);
   const size_t capacity = js_string_bytes(v) + 16;
@@ -255,7 +255,7 @@ Value* JsString(Arena& arena, const Value* v) {
   return tj::Str(arena, reinterpret_cast<const char*>(buffer), out.used);
 }
 
-double JsNumber(const Value* v) {
+double CoerceNumber(const Value* v) {
   if (!v || v == &kUndefinedMarker) return NAN;
   switch (v->type) {
     case tj::Type::kNull: return 0;
@@ -278,7 +278,7 @@ double JsNumber(const Value* v) {
 }
 
 bool FiniteNumber(const Value* v, double* out) {
-  const double number = JsNumber(v);
+  const double number = CoerceNumber(v);
   if (!isfinite(number)) return false;
   *out = number;
   return true;
@@ -294,7 +294,7 @@ bool IntegerNumber(const Value* v, double* out) {
 const Value* ChainValue(Arena& arena, const Value* v) {
   if (!v || v == &kUndefinedMarker) return nullptr;
   if (v->type == tj::Type::kString) return Blank(v->text, v->length) ? nullptr : v;
-  if (v->type == tj::Type::kNumber) return JsString(arena, v);
+  if (v->type == tj::Type::kNumber) return CoerceString(arena, v);
   return nullptr;
 }
 
@@ -316,7 +316,7 @@ namespace {
 const char* integer_text(Arena& arena, const Value* v, bool positive) {
   if (!v || v == &kUndefinedMarker) return nullptr;
   if (v->type != tj::Type::kString && v->type != tj::Type::kNumber) return nullptr;
-  const Value* text = JsString(arena, v);
+  const Value* text = CoerceString(arena, v);
   if (!text) return nullptr;
   const bool ok = positive ? PositiveIntegerText(text->text, text->length)
                            : NonNegativeIntegerText(text->text, text->length);
@@ -1026,7 +1026,7 @@ bool EncodeComponent(const Value* v, OutBuffer& out) {
   return chains::EncodeUriComponent(v->text, v->length, out);
 }
 
-void NumberText(double value, char output[40]) { chains::JsNumberText(value, output, 40); }
+void NumberText(double value, char output[40]) { chains::ShortestNumberText(value, output, 40); }
 
 // ---- exact decimal integers ------------------------------------------------------------
 

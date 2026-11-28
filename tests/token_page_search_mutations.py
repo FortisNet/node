@@ -126,11 +126,11 @@ MUTATIONS = [
     ("R25 q bound 99 units", SEARCH,
      "valid = units >= 1 && units <= kMaxQueryUnits &&", "valid = units >= 1 && units < kMaxQueryUnits &&", "unit25"),
     ("R25 q not trimmed", SEARCH,
-     "    hb::JsTrim(memory, raw_length, &begin, &end);\n",
+     "    hb::TrimWhitespace(memory, raw_length, &begin, &end);\n",
      "    begin = 0;\n    end = raw_length;\n", "unit25"),
     # Pass 1 left `capacity` unused (-Werror: BUILD FAILED).
     ("R25 term not lower-cased", SEARCH,
-     "fortis::compat::JsToLowerCase(memory + begin, end - begin, term, capacity, term_length);",
+     "fortis::codec::AsciiToLowerCase(memory + begin, end - begin, term, capacity, term_length);",
      "(capacity > end - begin && (memcpy(term, memory + begin, end - begin), *term_length = end - begin, true));",
      "unit25"),
     ("R25 repeated q accepted", SEARCH,

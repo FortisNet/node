@@ -13,7 +13,7 @@
 # different build systems. Compiler flags stay with each build system.
 
 # Every directory under src/. Both builds put each on the include path.
-FORTIS_SOURCE_DIRS := ai app auth base chains codec compat config crypto discovery exchange http networks news operations prices providers security storage tokens wallet
+FORTIS_SOURCE_DIRS := ai app auth base chains codec config crypto discovery exchange http networks news operations prices providers security storage tokens wallet
 
 # Compiled for the guest only: C shims over Unikraft APIs with no host
 # counterpart. The host Makefile leaves them out; they stay in FORTIS_SOURCES.
@@ -161,10 +161,9 @@ FORTIS_SOURCES += src/security/redaction_tables.cpp
 FORTIS_SOURCES += src/storage/kv_expiry_sweeper.cpp
 # Discovery: POST /v1/bittensor/analytics, POST /v1/prices/markets
 # and POST /v1/tokens/compare (registered behind the price canary), their
-# shared provider owner, SWR cache, JSON/protobuf helpers and the generated
-# Unicode case mapping data.
-FORTIS_SOURCES += src/compat/js_case.cpp
-FORTIS_SOURCES += src/compat/js_case_tables.cpp
+# shared provider owner, SWR cache, JSON/protobuf helpers and the ASCII
+# case mapping.
+FORTIS_SOURCES += src/codec/ascii_case.cpp
 FORTIS_SOURCES += src/codec/json_document_writer.cpp
 FORTIS_SOURCES += src/discovery/discovery_cache.cpp
 FORTIS_SOURCES += src/discovery/discovery_provider_owner.cpp
@@ -172,9 +171,7 @@ FORTIS_SOURCES += src/discovery/discovery_route_support.cpp
 FORTIS_SOURCES += src/discovery/discovery_service.cpp
 FORTIS_SOURCES += src/discovery/bittensor_route.cpp
 FORTIS_SOURCES += src/discovery/market_view.cpp
-FORTIS_SOURCES += src/compat/whatwg_url.cpp
-FORTIS_SOURCES += src/compat/idna.cpp
-FORTIS_SOURCES += src/compat/idna_tables.cpp
+FORTIS_SOURCES += src/codec/url.cpp
 FORTIS_SOURCES += src/discovery/media_registry.cpp
 FORTIS_SOURCES += src/discovery/price_markets_route.cpp
 FORTIS_SOURCES += src/discovery/token_search_route.cpp
@@ -186,8 +183,8 @@ FORTIS_SOURCES += src/tokens/token_comparison_route.cpp
 # News and media: GET /v1/news, /v1/news/:id, /v1/news/:id/reactions
 # and /v1/media/:key with the news ingest and media prune jobs, composed by
 # NewsService behind FORTIS_NATIVE_NEWS_CANARY=1.
-FORTIS_SOURCES += src/compat/js_date_parse.cpp
-FORTIS_SOURCES += src/compat/js_regex.cpp
+FORTIS_SOURCES += src/codec/date_parse.cpp
+FORTIS_SOURCES += src/codec/bounded_regex.cpp
 FORTIS_SOURCES += src/news/news_text.cpp
 FORTIS_SOURCES += src/news/news_json.cpp
 FORTIS_SOURCES += src/news/news_store.cpp
@@ -338,7 +335,7 @@ FORTIS_SOURCES += third_party/blake3/1.8.7/blake3_portable.c
 
 # Component source partitions in link order (consumers before dependencies).
 # Both host archives and guest libraries consume these exact assignments.
-FORTIS_COMPONENTS := app operations wallet ai tokens exchange news prices discovery chains networks providers auth http storage config codec compat security crypto base
+FORTIS_COMPONENTS := app operations wallet ai tokens exchange news prices discovery chains networks providers auth http storage config codec security crypto base
 FORTIS_COMPONENT_SOURCES_app := $(filter src/app/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_operations := $(filter src/operations/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_wallet := $(filter src/wallet/%,$(FORTIS_SOURCES))
@@ -354,7 +351,6 @@ FORTIS_COMPONENT_SOURCES_providers := $(filter src/providers/%,$(FORTIS_SOURCES)
 FORTIS_COMPONENT_SOURCES_auth := $(filter src/auth/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_http := $(filter src/http/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_storage := $(filter src/storage/%,$(FORTIS_SOURCES))
-FORTIS_COMPONENT_SOURCES_compat := $(filter src/compat/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_security := $(filter src/security/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_config := $(filter src/config/%,$(FORTIS_SOURCES))
 FORTIS_COMPONENT_SOURCES_codec := $(filter src/codec/% third_party/nanopb/% proto/generated/%,$(FORTIS_SOURCES))

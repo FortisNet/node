@@ -1,8 +1,8 @@
 #include "provider_text.h"
 #include "utf8.h"
 
-#include "js_case.h"
-#include "js_date_parse.h"
+#include "ascii_case.h"
+#include "date_parse.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -38,8 +38,8 @@ tj::Value* sanitize(tj::Arena& arena, const char* text, size_t length, Mode mode
   }
   // trim
   size_t first = 0, last = count;
-  while (first < last && IsJsWhitespace(cps[first])) ++first;
-  while (last > first && IsJsWhitespace(cps[last - 1])) --last;
+  while (first < last && IsWhitespace(cps[first])) ++first;
+  while (last > first && IsWhitespace(cps[last - 1])) --last;
   // transform into a second sequence
   uint32_t* out = static_cast<uint32_t*>(arena.Alloc(sizeof(uint32_t) * (count + 1)));
   if (!out) return nullptr;
@@ -56,8 +56,8 @@ tj::Value* sanitize(tj::Arena& arena, const char* text, size_t length, Mode mode
       }
       out[n++] = cps[i++];
     } else {
-      if (IsJsWhitespace(cps[i])) {
-        while (i < last && IsJsWhitespace(cps[i])) ++i;
+      if (IsWhitespace(cps[i])) {
+        while (i < last && IsWhitespace(cps[i])) ++i;
         out[n++] = ' ';
         continue;
       }
@@ -96,12 +96,12 @@ tj::Value* map_case(tj::Arena& arena, const char* text, size_t length, bool uppe
     text = normalized->text;
     length = normalized->length;
   }
-  const size_t capacity = length * 3 + 4;
+  const size_t capacity = length + 1;
   char* out = static_cast<char*>(arena.Alloc(capacity, 1));
   if (!out) return nullptr;
   size_t used = 0;
-  const bool ok = upper ? compat::JsToUpperCase(text, length, out, capacity, &used)
-                        : compat::JsToLowerCase(text, length, out, capacity, &used);
+  const bool ok = upper ? codec::AsciiToUpperCase(text, length, out, capacity, &used)
+                        : codec::AsciiToLowerCase(text, length, out, capacity, &used);
   if (!ok) return nullptr;
   return tj::Str(arena, out, used);
 }
@@ -161,7 +161,7 @@ tj::Value* Slice(tj::Arena& arena, const char* text, size_t length, size_t begin
   return v;
 }
 
-bool IsJsWhitespace(uint32_t cp) {
+bool IsWhitespace(uint32_t cp) {
   switch (cp) {
     case 0x09: case 0x0a: case 0x0b: case 0x0c: case 0x0d: case 0x20:
     case 0xa0: case 0x1680: case 0x2028: case 0x2029: case 0x202f:
@@ -179,7 +179,7 @@ void Trim(const char* text, size_t length, size_t* begin, size_t* end) {
   for (size_t position = 0; position < length;) {
     const size_t start = position;
     const uint32_t cp = DecodeAt(text, length, &position);
-    if (IsJsWhitespace(cp)) continue;
+    if (IsWhitespace(cp)) continue;
     if (!any) first = start;
     any = true;
     last_end = position;
@@ -210,7 +210,7 @@ void ToFixed(double value, int digits, char* output, size_t capacity) {
   if (fabs(value) >= 1e21) {
     uint8_t buffer[64];
     OutBuffer out{buffer, sizeof(buffer) - 1, 0, true};
-    codec::history_batch::AppendJsNumber(out, value);
+    codec::history_batch::AppendNumber(out, value);
     buffer[out.used] = 0;
     snprintf(output, capacity, "%s", reinterpret_cast<char*>(buffer));
     return;
@@ -283,9 +283,9 @@ double ToNumber(const char* text, size_t length) {
     size_t begin = 0, end = 0;
     Trim(text, length, &begin, &end);
     if (end - begin + 3 > sizeof(scratch)) return NAN;
-    return codec::history_batch::JsStringToNumber(text + begin, end - begin, scratch, sizeof(scratch));
+    return codec::history_batch::NumberFromText(text + begin, end - begin, scratch, sizeof(scratch));
   }
-  return codec::history_batch::JsStringToNumber(text, length, scratch, sizeof(scratch));
+  return codec::history_batch::NumberFromText(text, length, scratch, sizeof(scratch));
 }
 
 bool IsoString(int64_t ms, char output[32]) {
@@ -315,21 +315,6 @@ bool IsoString(int64_t ms, char output[32]) {
   return true;
 }
 
-bool DateParse(const char* text, size_t length, double* epoch_ms) {
-  uint16_t units[1024];
-  size_t count = 0;
-  for (size_t position = 0; position < length;) {
-    const uint32_t cp = DecodeAt(text, length, &position);
-    if (cp > 0xffff) {
-      if (count + 2 > sizeof(units) / sizeof(units[0])) return false;
-      units[count++] = static_cast<uint16_t>(0xd800 + ((cp - 0x10000) >> 10));
-      units[count++] = static_cast<uint16_t>(0xdc00 + ((cp - 0x10000) & 0x3ff));
-    } else {
-      if (count + 1 > sizeof(units) / sizeof(units[0])) return false;
-      units[count++] = static_cast<uint16_t>(cp);
-    }
-  }
-  return compat::JsDateParse(units, count, epoch_ms);
-}
+bool DateParse(const char* text, size_t length, double* epoch_ms) { return codec::ParseDate(text, length, epoch_ms); }
 
 }  // namespace fortis::codec::provider_text

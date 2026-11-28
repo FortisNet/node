@@ -2,7 +2,7 @@
 #include "ai_proof.h"
 
 #include "evm_proof.h"
-#include "js_case.h"
+#include "ascii_case.h"
 
 #include <mbedtls/sha256.h>
 
@@ -42,15 +42,15 @@ bool copy_utf8(const char* text, size_t length, char* output, size_t capacity,
   return *output_length <= capacity;
 }
 
-// ASCII lower-casing of a WTF-8 address, lone surrogates as U+FFFD. For
-// every address that can own a conversation (0x + 40 hex) this equals the
-// Unicode mapping the owner ids were first derived with: no non-ASCII
-// character lower-cases to a hex digit or `x`.
+// ASCII lower-casing of a WTF-8 address, lone surrogates as U+FFFD. Every
+// address that can own a conversation is 0x + 40 hex digits, so the owner
+// id derived from the lower-cased address never depends on a non-ASCII
+// character.
 bool lower_wtf8(const char* text, size_t length, char* output, size_t capacity, size_t* output_length) {
   char valid[4096];
   size_t valid_length = 0;
   return copy_utf8(text, length, valid, sizeof(valid), &valid_length) &&
-         compat::AsciiToLowerCase(valid, valid_length, output, capacity, output_length);
+         codec::AsciiToLowerCase(valid, valid_length, output, capacity, output_length);
 }
 
 }  // namespace

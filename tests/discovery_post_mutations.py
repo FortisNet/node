@@ -141,7 +141,7 @@ MUTATIONS = [
      "constexpr size_t kMaxIdUnits = 100;      // zod string max(100)",
      "constexpr size_t kMaxIdUnits = 99;       // zod string max(100)", "unit47"),
     ("R47 ids not trimmed", MARKETS,
-     "    hb::JsTrim(raw[i].text, raw[i].length, &begin, &end);",
+     "    hb::TrimWhitespace(raw[i].text, raw[i].length, &begin, &end);",
      "    end = raw[i].length;", "unit47"),
     ("R47 ids not de-duplicated", MARKETS,
      "    if (duplicate) continue;\n    out[length] = '\\0';",

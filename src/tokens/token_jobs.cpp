@@ -496,7 +496,7 @@ size_t RefreshDemand(Work& work, int64_t now) {
                                   sizeof(source));
       uint8_t buffer[64];
       tj::OutBuffer page_score{buffer, sizeof(buffer), 0, true};
-      codec::history_batch::AppendJsNumber(page_score, e.page_score);
+      codec::history_batch::AppendNumber(page_score, e.page_score);
       Value* o = tj::Obj(a);
       ok = o && tj::Set(a, o, "network", tj::Str(a, e.network)) && tj::Set(a, o, "tokenId", tj::Str(a, e.token_id)) &&
            tj::Set(a, o, "sourceId", has_source ? tj::Str(a, source) : tj::Null(a)) &&

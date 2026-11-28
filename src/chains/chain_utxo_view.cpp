@@ -16,8 +16,8 @@ namespace tj = fortis::codec::tj;
 namespace fortis::chains {
 namespace utxo_detail {
 // Defined in chain_utxo.cpp.
-void JsString(const Value* v, OutBuffer& out);
-const char* JsStr(Arena& arena, const Value* v, size_t* length);
+void CoerceString(const Value* v, OutBuffer& out);
+const char* CoerceText(Arena& arena, const Value* v, size_t* length);
 bool AllDigits(const char* text, size_t length);
 int ZcashHasShieldedComponents(Arena& arena, const Value* raw);
 }  // namespace utxo_detail
@@ -25,7 +25,7 @@ int ZcashHasShieldedComponents(Arena& arena, const Value* raw);
 namespace {
 
 using utxo_detail::AllDigits;
-using utxo_detail::JsStr;
+using utxo_detail::CoerceText;
 
 // The TypeScript intOr(value, fallback).
 double IntOr(const Value* v, double fallback) {
@@ -90,7 +90,7 @@ const char* EncodedPath(Arena& arena, const char* prefix, const char* value) {
 // `/^\d+$/.test(String(value)) ? String(value) : '0'`.
 const char* FeeSats(Arena& arena, const Value* value) {
   size_t length = 0;
-  const char* text = JsStr(arena, value, &length);
+  const char* text = CoerceText(arena, value, &length);
   return text && AllDigits(text, length) ? text : "0";
 }
 
@@ -255,7 +255,7 @@ Value* BlockInfo(Context& ctx, const Network& network, Backend backend, const ch
   const bool esplora = backend == Backend::kEsplora;
   const Value* id = tj::Get(body, esplora ? "id" : "hash");
   const Value* difficulty = tj::Get(body, "difficulty");
-  double difficulty_value = difficulty && difficulty->type != tj::Type::kNull ? JsNumber(difficulty) : 0;
+  double difficulty_value = difficulty && difficulty->type != tj::Type::kNull ? CoerceNumber(difficulty) : 0;
   if (isnan(difficulty_value) || difficulty_value == 0) difficulty_value = 0;
   Value* info = tj::Obj(arena);
   if (!info ||
@@ -367,7 +367,7 @@ bool IsFinal(const Value* detail, const Network& network) {
   const Value* confirmed = tj::Get(transaction, "confirmed");
   if (!confirmed || confirmed->type != tj::Type::kTrue) return false;
   const Value* confirmations = tj::Get(detail, "confirmations");
-  const double depth = confirmations && confirmations->type != tj::Type::kNull ? JsNumber(confirmations) : 0;
+  const double depth = confirmations && confirmations->type != tj::Type::kNull ? CoerceNumber(confirmations) : 0;
   const double required = network.has_required_confirmations ? network.required_confirmations : 1;
   return depth >= required;
 }
@@ -387,7 +387,7 @@ void ProjectInclusionOf(double fee_rate, const Value* body, bool* has_blocks, do
     bool found = false;
     double min = 0;
     for (uint32_t j = 0; j < range->count && !found; ++j) {
-      const double value = JsNumber(range->items[j]);
+      const double value = CoerceNumber(range->items[j]);
       if (isfinite(value)) { found = true; min = value; }
     }
     if (!found) continue;

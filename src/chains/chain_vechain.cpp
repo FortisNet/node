@@ -206,7 +206,7 @@ void append_template(OutBuffer& out, const Value* v) {
     case tj::Type::kFalse: out.Text("false"); return;
     case tj::Type::kNumber: {
       char text[40];
-      JsNumberText(v->number, text, sizeof(text));
+      ShortestNumberText(v->number, text, sizeof(text));
       out.Text(text);
       return;
     }
@@ -257,7 +257,7 @@ void walked(State& s, const Value* logs, bool exhausted) {
   double last = -INFINITY;
   for (uint32_t i = 0; i < logs->count; ++i) {
     const Value* block = tj::Get(tj::Get(logs->items[i], "meta"), "blockNumber");
-    const double value = !block || block->type == tj::Type::kNull ? 0 : JsNumber(block);
+    const double value = !block || block->type == tj::Type::kNull ? 0 : CoerceNumber(block);
     last = isnan(value) || isnan(last) ? NAN : fmax(last, value);
   }
   if (!s.have_resume || last < s.resume_at) { s.have_resume = true; s.resume_at = last; }
@@ -424,7 +424,7 @@ bool leg_record(Arena& a, const Network& network, const char* holder, const Leg&
   auto text_or_null = [&](const char* text) { return text ? tj::Str(a, text) : tj::Null(a); };
   const Value* block = tj::Get(leg.meta, "blockNumber");
   const Value* seconds = tj::Get(leg.meta, "blockTimestamp");
-  const double ts = (!seconds || seconds->type == tj::Type::kNull ? 0 : JsNumber(seconds)) * 1000;
+  const double ts = (!seconds || seconds->type == tj::Type::kNull ? 0 : CoerceNumber(seconds)) * 1000;
   const bool native = leg.contract == nullptr;
   Value* r = tj::Obj(a);
   // A reverted tx emits no logs, so anything here executed. VeChain bills gas
@@ -567,7 +567,7 @@ bool VechainSource::Fetch(Context& ctx, const Network& network, const char* addr
     const Leg& leg = s.legs[i];
     const Value* block = tj::Get(leg.meta, "blockNumber");
     const bool has_block = block && block->type != tj::Type::kNull;
-    const double block_number = has_block ? JsNumber(block) : 0;
+    const double block_number = has_block ? CoerceNumber(block) : 0;
     if (s.have_resume && (!has_block || block_number >= s.resume_at)) continue;
     Value* record = nullptr;
     if (!leg_record(a, network, holder, leg, &record)) { error->Upstream("thor: arena exhausted"); return false; }

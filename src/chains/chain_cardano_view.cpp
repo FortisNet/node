@@ -12,7 +12,7 @@ namespace tj = fortis::codec::tj;
 namespace fortis::chains {
 namespace utxo_detail {
 // Defined in chain_utxo.cpp.
-const char* JsStr(Arena& arena, const Value* v, size_t* length);
+const char* CoerceText(Arena& arena, const Value* v, size_t* length);
 bool AllDigits(const char* text, size_t length);
 }  // namespace utxo_detail
 
@@ -40,11 +40,11 @@ bool CardanoView::Fetch(Context& ctx, const Network& network, const char* hash, 
   const Value* row = tj::IsArray(rows) && rows->count ? rows->items[0] : nullptr;
   if (!row || row->type == tj::Type::kNull) return true;  // not indexed yet
 
-  const double seconds = JsNumber(tj::Get(row, "tx_timestamp"));
-  const double height = JsNumber(tj::Get(row, "block_height"));
+  const double seconds = CoerceNumber(tj::Get(row, "tx_timestamp"));
+  const double height = CoerceNumber(tj::Get(row, "block_height"));
   const Value* fee = tj::Get(row, "fee");
   size_t fee_length = 0;
-  const char* fee_text = fee && fee->type != tj::Type::kNull ? utxo_detail::JsStr(arena, fee, &fee_length) : "";
+  const char* fee_text = fee && fee->type != tj::Type::kNull ? utxo_detail::CoerceText(arena, fee, &fee_length) : "";
   if (!fee_text) { error->Upstream("arena exhausted"); return false; }
   const bool fee_ok = utxo_detail::AllDigits(fee_text, fee_length);
   // new Date(seconds * 1000).toISOString(): TimeClip, then the RangeError of

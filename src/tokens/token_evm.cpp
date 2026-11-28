@@ -346,7 +346,7 @@ Value* TokenInsight(Arena& a, const Value* facts) {
   if (tj::IsNumber(decimals)) {
     uint8_t buffer[64];
     tj::OutBuffer o{buffer, sizeof(buffer), 0, true};
-    codec::history_batch::AppendJsNumber(o, decimals->number);
+    codec::history_batch::AppendNumber(o, decimals->number);
     ok = ok && row("Decimals", tj::Str(a, reinterpret_cast<const char*>(buffer), o.used));
   }
   if (tj::IsString(symbol) && symbol->length) ok = ok && row("Contract symbol", tj::Clone(a, symbol));

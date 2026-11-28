@@ -73,7 +73,7 @@ void usd(double v, char* out, size_t capacity) {
 void js_number(double v, char* out, size_t capacity) {
   uint8_t buffer[64];
   tj::OutBuffer o{buffer, sizeof(buffer) - 1, 0, true};
-  codec::history_batch::AppendJsNumber(o, v);
+  codec::history_batch::AppendNumber(o, v);
   buffer[o.used] = 0;
   snprintf(out, capacity, "%s", reinterpret_cast<char*>(buffer));
 }
@@ -505,7 +505,7 @@ Value* template_text(Arena& a, const Value* v) {
   if (tj::IsNumber(v)) {
     char text[64];
     codec::history_batch::OutBuffer out{reinterpret_cast<uint8_t*>(text), sizeof(text) - 1};
-    codec::history_batch::AppendJsNumber(out, v->number);
+    codec::history_batch::AppendNumber(out, v->number);
     if (!out.ok) return nullptr;
     return tj::Str(a, text, out.used);
   }

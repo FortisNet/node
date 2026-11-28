@@ -247,7 +247,7 @@ const char* StringOrNull(Arena& arena, const Value* v, bool reject_empty) {
   return arena.CopyText(v->text, v->length);
 }
 
-double JsNumber(const Value* v) {
+double CoerceNumber(const Value* v) {
   if (!v) return NAN;
   switch (v->type) {
     case tj::Type::kNull: return 0;
@@ -263,7 +263,7 @@ double JsNumber(const Value* v) {
         if (!item || item->type == tj::Type::kNull) return 0;
         if (item->type == tj::Type::kString) return codec::provider_text::ToNumber(item->text, item->length);
         if (item->type == tj::Type::kNumber) return item->number;
-        if (item->type == tj::Type::kArray) return JsNumber(item);
+        if (item->type == tj::Type::kArray) return CoerceNumber(item);
         return NAN;  // String(true) / String({}) are not numeric
       }
       return NAN;
@@ -274,7 +274,7 @@ double JsNumber(const Value* v) {
 
 std::optional<double> NumOrNull(const Value* v) {
   if (!v || v->type == tj::Type::kTrue || v->type == tj::Type::kFalse) return std::nullopt;
-  const double parsed = JsNumber(v);
+  const double parsed = CoerceNumber(v);
   return isfinite(parsed) ? std::optional<double>(parsed) : std::nullopt;
 }
 
@@ -313,7 +313,7 @@ Value* AmountString(Arena& arena, const Value* v) {
   }
   if (tj::IsNumber(v) && isfinite(v->number) && trunc(v->number) == v->number && v->number >= 0) {
     char text[64];
-    JsNumberText(v->number, text, sizeof(text));
+    ShortestNumberText(v->number, text, sizeof(text));
     return tj::Str(arena, text);
   }
   return tj::Null(arena);
@@ -334,7 +334,7 @@ Value* IntegerString(Arena& arena, const Value* v) {
   // "18446744073709552000", not its exact binary value).
   if (v->number == 0) return tj::Str(arena, signbit(v->number) ? "-0" : "0");
   char text[64]{};
-  JsNumberText(v->number, text, sizeof(text));
+  ShortestNumberText(v->number, text, sizeof(text));
   const char* e = strchr(text, 'e');
   if (!e) return tj::Str(arena, text);
   const long exponent = strtol(e + 1, nullptr, 10);
@@ -405,7 +405,7 @@ bool QuoteLongIntegers(const uint8_t* text, size_t length, OutBuffer& out) {
   return out.ok;
 }
 
-void JsNumberText(double value, char* output, size_t capacity) {
+void ShortestNumberText(double value, char* output, size_t capacity) {
   if (!capacity) return;
   uint8_t buffer[64];
   OutBuffer out{buffer, sizeof(buffer), 0, true};
@@ -417,7 +417,7 @@ void JsNumberText(double value, char* output, size_t capacity) {
     snprintf(output, capacity, value > 0 ? "Infinity" : "-Infinity");
     return;
   }
-  codec::history_batch::AppendJsNumber(out, value);
+  codec::history_batch::AppendNumber(out, value);
   const size_t used = out.ok ? out.used : 0;
   const size_t copy = used < capacity - 1 ? used : capacity - 1;
   memcpy(output, buffer, copy);
@@ -435,7 +435,7 @@ bool join_text(const Value* v, OutBuffer& out, int depth) {
     case tj::Type::kFalse: out.Text("false"); return out.ok;
     case tj::Type::kNumber: {
       char text[64];
-      JsNumberText(v->number, text, sizeof(text));
+      ShortestNumberText(v->number, text, sizeof(text));
       out.Text(text);
       return out.ok;
     }
@@ -455,7 +455,7 @@ bool join_text(const Value* v, OutBuffer& out, int depth) {
 // 640-bit limit: the nearest double, Infinity past 2^1024, never -0.
 bool string_bigint_number(Arena& a, const char* text, size_t length, double* out) {
   size_t begin = 0, end = 0;
-  codec::history_batch::JsTrim(text, length, &begin, &end);
+  codec::history_batch::TrimWhitespace(text, length, &begin, &end);
   const char* s = text + begin;
   const size_t n = end - begin;
   if (!n) { *out = 0; return true; }
@@ -476,7 +476,7 @@ bool string_bigint_number(Arena& a, const char* text, size_t length, double* out
   if (!valid) return false;
   char* scratch = static_cast<char*>(a.Alloc(n + 64, 1));
   if (!scratch) return false;
-  const double value = codec::history_batch::JsStringToNumber(s, n, scratch, n + 64);
+  const double value = codec::history_batch::NumberFromText(s, n, scratch, n + 64);
   if (isnan(value)) return false;
   *out = value == 0 ? 0 : value;
   return true;
@@ -488,7 +488,7 @@ bool BigIntNumber(Arena& a, const Value* v, double* out, Error* error) {
   if (v && v->type == tj::Type::kNumber) {
     if (!isfinite(v->number) || trunc(v->number) != v->number) {
       char text[64];
-      JsNumberText(v->number, text, sizeof(text));
+      ShortestNumberText(v->number, text, sizeof(text));
       error->Range("The number %s cannot be converted to a BigInt because it is not an integer", text);
       return false;
     }

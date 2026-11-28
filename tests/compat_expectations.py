@@ -1,11 +1,12 @@
 """Expected-response rewrites for the behaviours removed on purpose.
 
-The fixtures record the earlier TypeScript implementation's answers. Its
-TypeScript-only behaviour is gone (docs/compat-decisions.md, "Replaced
-behaviours" and "Expectation mapping in the replay tests"); a replay maps
-the recorded answer to this server's answer with the helpers below instead
-of re-recording the fixture. Each helper names the compat-decisions.md
-entry it implements and changes nothing else.
+The replay fixtures were captured from the implementation this node was
+ported from, and some of its behaviour is deliberately gone
+(docs/compat-decisions.md, "Replaced behaviours" and "Expectation mapping in
+the replay tests"). Rather than re-record a fixture, a replay maps its
+captured answer to this node's answer with the helpers below, so each
+removed behaviour is named in one place. Each helper names the
+compat-decisions.md entry it implements and changes nothing else.
 """
 
 import json

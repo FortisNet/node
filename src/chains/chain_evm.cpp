@@ -713,7 +713,7 @@ EtherscanCursor etherscan_cursor(const Value* raw, double fallback) {
 Value* etherscan_advance(Arena& a, const EtherscanCursor& current, const Value* rows, double limit) {
   double max_block = current.has_last ? current.last_block : current.startblock - 1;
   for (uint32_t i = 0; i < rows->count; ++i) {
-    const double block = JsNumber(tj::Get(rows->items[i], "blockNumber"));
+    const double block = CoerceNumber(tj::Get(rows->items[i], "blockNumber"));
     if (isfinite(block) && block > max_block) max_block = block;
   }
   Value* cursor = tj::Obj(a);
@@ -777,7 +777,7 @@ void etherscan_page(Arena& a, const Network& network, const char* action, const 
       contains_ci(detail, detail_length, "missing or unsupported chainid parameter")) {
     etherscan_mark_unsupported(network.id);
     char chain[48];
-    JsNumberText(network.evm_chain_id, chain, sizeof(chain));
+    ShortestNumberText(network.evm_chain_id, chain, sizeof(chain));
     snprintf(page->reason, sizeof(page->reason), "Etherscan does not cover %s (chain %s)", network.id, chain);
     page->outcome = PageOutcome::kUnavailable;
     return;
@@ -811,12 +811,12 @@ bool etherscan_fee(Arena& a, const Network& network, bool paid_by_holder, const 
 
 // Number(tx.blockNumber) || null
 Value* block_or_null(Arena& a, const Value* v) {
-  const double block = JsNumber(v);
+  const double block = CoerceNumber(v);
   return block != 0 && !isnan(block) ? tj::Num(a, block) : tj::Null(a);
 }
 
 // new Date(Number(tx.timeStamp) * 1000)
-Value* seconds_ts(Arena& a, const Value* v) { return tj::Num(a, JsNumber(v) * 1000); }
+Value* seconds_ts(Arena& a, const Value* v) { return tj::Num(a, CoerceNumber(v) * 1000); }
 
 // kEmptyId: transferRecordId's "chainId and hash must be non-empty" (a hash
 // that trims to nothing).
@@ -910,7 +910,7 @@ RecordOutcome etherscan_token(Arena& a, const Network& network, const char* hold
   const char* direction = DirectionFromFlow(same(to, holder), same(from, holder));
   Value* contract = codec::provider_text::ToLowerCase(a, contract_value->text, contract_value->length);
   if (!contract) return RecordOutcome::kFailed;
-  const double decimals = JsNumber(tj::Get(tx, "tokenDecimal"));
+  const double decimals = CoerceNumber(tj::Get(tx, "tokenDecimal"));
   if (!isfinite(decimals) || floor(decimals) != decimals || decimals < 0) return RecordOutcome::kSkip;
   const Value* log_index = tj::Get(tx, "logIndex");
   const char* contract_text = tj::CString(a, contract);
@@ -922,7 +922,7 @@ RecordOutcome etherscan_token(Arena& a, const Network& network, const char* hold
       joined = Format(a, "%s:%.*s", contract_text, static_cast<int>(log_index->length), log_index->text);
     } else if (log_index->type == Type::kNumber) {
       char number[48];
-      JsNumberText(log_index->number, number, sizeof(number));
+      ShortestNumberText(log_index->number, number, sizeof(number));
       joined = Format(a, "%s:%s", contract_text, number);
     } else {
       const char* text = log_index->type == Type::kTrue    ? "true"
@@ -991,12 +991,12 @@ bool etherscan_fetch(Context& ctx, const Network& network, const char* address, 
   const char* urls[1] = {kEtherscanBase};
   Call calls[2];
   char chain[48], limit_text[48];
-  JsNumberText(network.evm_chain_id, chain, sizeof(chain));
-  JsNumberText(limit, limit_text, sizeof(limit_text));
+  ShortestNumberText(network.evm_chain_id, chain, sizeof(chain));
+  ShortestNumberText(limit, limit_text, sizeof(limit_text));
   for (int i = 0; i < 2; ++i) {
     char start[48], page[48];
-    JsNumberText(cursors[i]->startblock, start, sizeof(start));
-    JsNumberText(cursors[i]->page, page, sizeof(page));
+    ShortestNumberText(cursors[i]->startblock, start, sizeof(start));
+    ShortestNumberText(cursors[i]->page, page, sizeof(page));
     Value* path = Format(a,
                          "?chainid=%s&module=account&action=%s&address=%s&startblock=%s&endblock=latest"
                          "&page=%s&offset=%s&sort=asc&apikey=%s",

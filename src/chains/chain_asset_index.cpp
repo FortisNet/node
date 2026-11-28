@@ -63,7 +63,7 @@ void append_template(tj::OutBuffer& out, const Value* v, bool in_array) {
     case Type::kFalse: out.Text("false"); return;
     case Type::kNumber: {
       char text[40];
-      chains::JsNumberText(v->number, text, sizeof(text));
+      chains::ShortestNumberText(v->number, text, sizeof(text));
       out.Text(text);
       return;
     }
@@ -106,7 +106,7 @@ Value* template_text(Arena& a, const Value* v, const char* suffix) {
 
 Value* count_text(Arena& a, double count, const char* suffix = "") {
   char text[40];
-  chains::JsNumberText(count, text, sizeof(text));
+  chains::ShortestNumberText(count, text, sizeof(text));
   char joined[96];
   snprintf(joined, sizeof(joined), "%s%s", text, suffix);
   return tj::Str(a, joined);
@@ -289,7 +289,7 @@ double js_to_number(Arena& a, const Value* v) {
   if (!text) return NAN;
   char* scratch = static_cast<char*>(a.Alloc(text->length + 8, 1));
   if (!scratch) return NAN;
-  return codec::history_batch::JsStringToNumber(text->text, text->length, scratch, text->length + 8);
+  return codec::history_batch::NumberFromText(text->text, text->length, scratch, text->length + 8);
 }
 
 // ToInt32 / ToUint32 bits: NaN and infinities are 0; otherwise the truncated
@@ -485,7 +485,7 @@ bool issued_obligation(Arena& a, const Value* obligations, const char* currency,
   // canonical index equal to the currency can match (an index key has no
   // other upper-case or display spelling).
   uint32_t index = 0;
-  if (!codec::history_batch::JsArrayIndexKey(target, length, &index)) return true;
+  if (!codec::history_batch::ArrayIndexKey(target, length, &index)) return true;
   if (obligations->type == Type::kArray) return index < obligations->count ? answer(obligations->items[index]) : true;
   const Value* unit = code_unit_at(a, obligations, index);
   if (!unit) return a.ok;
@@ -568,7 +568,7 @@ int radix_digit(char c, int radix) {
 Big string_to_bigint(Arena& a, const char* text, size_t length, bool* negative, const char** digits,
                      size_t* digit_count) {
   size_t begin = 0, end = 0;
-  codec::history_batch::JsTrim(text, length, &begin, &end);
+  codec::history_batch::TrimWhitespace(text, length, &begin, &end);
   const char* s = text + begin;
   size_t n = end - begin;
   *negative = false;
@@ -706,7 +706,7 @@ void iso_time(int64_t t, char out[40]) {
 double js_string_number(Arena& a, const Value* text) {
   char* scratch = static_cast<char*>(a.Alloc(text->length + 8, 1));
   if (!scratch) return NAN;
-  return codec::history_batch::JsStringToNumber(text->text, text->length, scratch, text->length + 8);
+  return codec::history_batch::NumberFromText(text->text, text->length, scratch, text->length + 8);
 }
 
 // timestampDisplay(value): seconds.nanos or integer nanoseconds to an ISO
@@ -990,7 +990,7 @@ Value* AlgorandInsight(Arena& a, const Value* asset) {
     for (uint32_t i = 0; i < total->length && digits; ++i) digits = total->text[i] >= '0' && total->text[i] <= '9';
     if (digits) { raw = total->text; raw_length = total->length; }
   } else if (double ignored = 0; non_negative_safe(total, &ignored)) {
-    chains::JsNumberText(total->number, number, sizeof(number));
+    chains::ShortestNumberText(total->number, number, sizeof(number));
     raw = number;
     raw_length = strlen(number);
   }
@@ -1197,7 +1197,7 @@ Value* HederaMetadata(Arena& a, const Value* info) {
   Value* name = tj::Null(a);
   if (tj::IsString(name_value)) {
     size_t begin = 0, end = 0;
-    codec::history_batch::JsTrim(name_value->text, name_value->length, &begin, &end);
+    codec::history_batch::TrimWhitespace(name_value->text, name_value->length, &begin, &end);
     if (end > begin) name = tj::Str(a, name_value->text + begin, end - begin);
   }
   Value* total = mirror_supply(a, info, "total_supply", has_decimals, decimals);
@@ -1376,7 +1376,7 @@ Value* SuiMetadata(Arena& a, const Value* body) {
   auto text = [&a](const Value* v, bool symbol) -> Value* {
     if (!tj::IsString(v)) return tj::Null(a);
     size_t begin = 0, end = 0;
-    codec::history_batch::JsTrim(v->text, v->length, &begin, &end);
+    codec::history_batch::TrimWhitespace(v->text, v->length, &begin, &end);
     if (end == begin) return tj::Null(a);
     return symbol ? chains::SanitizeSymbol(a, v->text, v->length) : chains::SanitizeName(a, v->text, v->length);
   };

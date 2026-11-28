@@ -12,7 +12,7 @@
 #include "price_series_store.h"
 #include "provider_execution_coordinator.h"
 #include "threading.h"
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -57,8 +57,8 @@ void sleep_for(uint32_t ms) {
 }
 
 // href[pathname_start, hash): the request target fetch() sends.
-bool request_target(const fortis::compat::url::Url& url, char* output, size_t capacity) {
-  const size_t end = url.hash_start == fortis::compat::url::kOmitted ? url.href_length : url.hash_start;
+bool request_target(const fortis::codec::url::Url& url, char* output, size_t capacity) {
+  const size_t end = url.hash_start == fortis::codec::url::kOmitted ? url.href_length : url.hash_start;
   if (url.pathname_start >= end || end - url.pathname_start + 1 > capacity) return false;
   memcpy(output, url.href + url.pathname_start, end - url.pathname_start);
   output[end - url.pathname_start] = '\0';
@@ -118,8 +118,8 @@ struct NewsService::Impl {
   fortis::base::Buffer feed_body;
   fortis::base::Buffer dictionary_memory;
   fortis::news::TickerDictionary dictionary{};
-  std::unique_ptr<fortis::compat::url::UrlScratch, fortis::base::StorageDeleter> url_scratch;  // feed transport (job thread)
-  std::unique_ptr<fortis::compat::url::Url, fortis::base::StorageDeleter> urls;                // current and next hop
+  std::unique_ptr<fortis::codec::url::UrlScratch, fortis::base::StorageDeleter> url_scratch;  // feed transport (job thread)
+  std::unique_ptr<fortis::codec::url::Url, fortis::base::StorageDeleter> urls;                // current and next hop
 
   fortis::base::Mutex job_mutex;  // one job at a time
   fortis::base::Mutex mutex;
@@ -170,7 +170,7 @@ struct NewsService::Impl {
   // One fetch() attempt: follows redirects, 2xx answers the body.
   Outcome Attempt(const FeedRegistration& feed, uint8_t* body, size_t capacity, size_t* length,
                   uint32_t* retry_after_ms) {
-    using namespace fortis::compat::url;
+    using namespace fortis::codec::url;
     *retry_after_ms = 0;
     Url* current = &urls.get()[0];
     Url* next = &urls.get()[1];
@@ -422,8 +422,8 @@ base::Result<NewsService> NewsService::Create(
   impl->feed_scratch = fortis::base::Buffer::Allocate(fortis::news::kFeedScratchBytes);
   impl->feed_body = fortis::base::Buffer::Allocate(fortis::news::kMaxFeedBodyBytes);
   impl->dictionary_memory = fortis::base::Buffer::Allocate(kDictionaryArenaBytes);
-  impl->url_scratch = base::AllocateStorage<fortis::compat::url::UrlScratch>(sizeof(fortis::compat::url::UrlScratch));
-  impl->urls = base::AllocateStorage<fortis::compat::url::Url>(2 * sizeof(fortis::compat::url::Url));
+  impl->url_scratch = base::AllocateStorage<fortis::codec::url::UrlScratch>(sizeof(fortis::codec::url::UrlScratch));
+  impl->urls = base::AllocateStorage<fortis::codec::url::Url>(2 * sizeof(fortis::codec::url::Url));
   bool ok = impl->route.reactions && impl->run_memory && impl->feed_scratch &&
             impl->feed_body && impl->dictionary_memory && impl->url_scratch && impl->urls;
   if (ok) {

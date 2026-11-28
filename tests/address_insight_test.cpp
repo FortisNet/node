@@ -74,7 +74,7 @@ void nonces(const tj::Value* rows) {
     const char* expected_error = text(row, "error");
     if (!expected_error) {
       char got[64] = "";
-      if (ok) chains::JsNumberText(number, got, sizeof(got));
+      if (ok) chains::ShortestNumberText(number, got, sizeof(got));
       const bool negative_zero = ok && number == 0 && __builtin_signbit(number);
       if (!ok || strcmp(got, text(row, "number")) != 0 || negative_zero) {
         snprintf(detail, sizeof(detail), "%.80s: %s (%s) != %s", json, ok ? got : "error",

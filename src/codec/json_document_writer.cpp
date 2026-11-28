@@ -217,7 +217,7 @@ bool stringify(const codec::BoundedJsonDocument& document, uint32_t index, OutBu
     case codec::BoundedJsonType::kNumber: {
       double value = 0;
       if (!document.Number(index, &value)) return false;
-      codec::history_batch::AppendJsNumber(out, value);
+      codec::history_batch::AppendNumber(out, value);
       return true;
     }
     case codec::BoundedJsonType::kString: append_json_string(out, document, index); return true;

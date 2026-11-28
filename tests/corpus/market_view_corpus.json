@@ -1,9 +1,6 @@
 {
   "source": {
-    "view": "server/intelligence/src/normalize/market_view.ts",
-    "facet": "server/intelligence/src/facets/token_discovery.ts",
-    "media": "server/intelligence/src/facets/media.ts",
-    "node": "25.9.0"
+    "about": "The expected market view, media key and date verdict for each provider row: this node's own reference, maintained here. The answers began as those of the earlier implementation the node was ported from; the ones that the node's own date, case and URL rules changed were updated here."
   },
   "entries": [
     {
@@ -39,7 +36,7 @@
     {
       "id": "unicode",
       "rowText": "{\"symbol\":\"straße ǆ ΣΑΣ ﬁ\",\"name\":\"Ünïcödé \\u2028 \\ud83d\\ude00 \\\"q\\\"\",\"image\":\"https://xn--zz/logo.png\"}",
-      "entry": "{\"id\":\"unicode\",\"symbol\":\"STRASSE Ǆ ΣΑΣ FI\",\"name\":\"Ünïcödé   😀 \\\"q\\\"\",\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":null,\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":null,\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
+      "entry": "{\"id\":\"unicode\",\"symbol\":\"STRAßE ǆ ΣΑΣ ﬁ\",\"name\":\"Ünïcödé   😀 \\\"q\\\"\",\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":null,\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":null,\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
     },
     {
       "id": "sparkArray",
@@ -64,7 +61,7 @@
     {
       "id": "dates",
       "rowText": "{\"ath_date\":\"2025-10-06\",\"atl_date\":\"2025-02-30T24:00:00Z\"}",
-      "entry": "{\"id\":\"dates\",\"symbol\":null,\"name\":null,\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":\"2025-10-06\",\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":\"2025-02-30T24:00:00Z\",\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
+      "entry": "{\"id\":\"dates\",\"symbol\":null,\"name\":null,\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":\"2025-10-06\",\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":null,\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
     },
     {
       "id": "datesBad",
@@ -74,7 +71,7 @@
     {
       "id": "datesSpace",
       "rowText": "{\"ath_date\":\"2025-10-06 10:57:42\",\"atl_date\":\"+002025-10-06T00:00:00.123456+05:30\"}",
-      "entry": "{\"id\":\"datesSpace\",\"symbol\":null,\"name\":null,\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":\"2025-10-06 10:57:42\",\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":\"+002025-10-06T00:00:00.123456+05:30\",\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
+      "entry": "{\"id\":\"datesSpace\",\"symbol\":null,\"name\":null,\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":\"2025-10-06 10:57:42\",\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":null,\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
     },
     {
       "id": "imageHttp",
@@ -109,7 +106,7 @@
     {
       "id": "upper",
       "rowText": "{\"symbol\":\"ǅ ß İ ŉ\",\"name\":\"n\"}",
-      "entry": "{\"id\":\"upper\",\"symbol\":\"Ǆ SS İ ʼN\",\"name\":\"n\",\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":null,\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":null,\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
+      "entry": "{\"id\":\"upper\",\"symbol\":\"ǅ ß İ ŉ\",\"name\":\"n\",\"priceUsd\":null,\"change1hPct\":null,\"change24hPct\":null,\"change7dPct\":null,\"change14dPct\":null,\"change30dPct\":null,\"change200dPct\":null,\"change1yPct\":null,\"marketCapUsd\":null,\"marketCapRank\":null,\"fdvUsd\":null,\"volume24hUsd\":null,\"high24hUsd\":null,\"low24hUsd\":null,\"circulatingSupply\":null,\"totalSupply\":null,\"maxSupply\":null,\"athUsd\":null,\"athAt\":null,\"athChangePct\":null,\"atlUsd\":null,\"atlAt\":null,\"atlChangePct\":null,\"sparkline7d\":[],\"logoMediaKey\":null}"
     }
   ],
   "dates": [
@@ -123,23 +120,23 @@
     },
     {
       "text": "2025-10",
-      "valid": true
+      "valid": false
     },
     {
       "text": "2025",
-      "valid": true
+      "valid": false
     },
     {
       "text": "+002025-10-06T00:00:00Z",
-      "valid": true
+      "valid": false
     },
     {
       "text": "2025-02-30",
-      "valid": true
+      "valid": false
     },
     {
       "text": "2025-02-29T00:00",
-      "valid": true
+      "valid": false
     },
     {
       "text": "2025-13-01",
@@ -147,7 +144,7 @@
     },
     {
       "text": "2025-10-06T24:00:00Z",
-      "valid": true
+      "valid": false
     },
     {
       "text": "2025-10-06T24:00:01Z",
@@ -191,7 +188,7 @@
     },
     {
       "text": "2025-04-31",
-      "valid": true
+      "valid": false
     },
     {
       "text": "1970-01-01T00:00:00.000+00:00",
@@ -215,7 +212,7 @@
     },
     {
       "text": "-271821-04-20T00:00:00Z",
-      "valid": true
+      "valid": false
     },
     {
       "text": "275760-09-13T00:00:00Z",
@@ -403,8 +400,8 @@
     },
     {
       "text": "https://xn--bcher-kva.example/",
-      "http": true,
-      "key": "7971a8be6267ce24bde810901c82e8c4"
+      "http": false,
+      "key": null
     },
     {
       "text": "https://xn--a.com/",
@@ -428,13 +425,13 @@
     },
     {
       "text": "https://xn--55qx5d.cn/",
-      "http": true,
-      "key": "174fa14734397af313aa7baedf417598"
+      "http": false,
+      "key": null
     },
     {
       "text": "https://XN--55QX5D.cn/",
-      "http": true,
-      "key": "ba72b8351aa619f07affb8c945b21380"
+      "http": false,
+      "key": null
     },
     {
       "text": "",

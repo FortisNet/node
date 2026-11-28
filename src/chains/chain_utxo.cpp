@@ -26,7 +26,7 @@ namespace utxo_detail {
 // String(value) for a JSON value (nullptr = undefined), appended to `out`:
 // numbers as Number.prototype.toString, objects "[object Object]", arrays
 // joined with "," (null/undefined elements empty).
-void JsString(const Value* v, OutBuffer& out) {
+void CoerceString(const Value* v, OutBuffer& out) {
   if (!v) { out.Text("undefined"); return; }
   switch (v->type) {
     case tj::Type::kNull: out.Text("null"); return;
@@ -34,7 +34,7 @@ void JsString(const Value* v, OutBuffer& out) {
     case tj::Type::kFalse: out.Text("false"); return;
     case tj::Type::kNumber: {
       char text[40];
-      JsNumberText(v->number, text, sizeof(text));
+      ShortestNumberText(v->number, text, sizeof(text));
       out.Text(text);
       return;
     }
@@ -44,14 +44,14 @@ void JsString(const Value* v, OutBuffer& out) {
       for (uint32_t i = 0; i < v->count; ++i) {
         if (i) out.Byte(',');
         const Value* item = v->items[i];
-        if (item && item->type != tj::Type::kNull) JsString(item, out);
+        if (item && item->type != tj::Type::kNull) CoerceString(item, out);
       }
       return;
   }
 }
 
 // String(value) as an arena string (null on arena exhaustion).
-const char* JsStr(Arena& arena, const Value* v, size_t* length) {
+const char* CoerceText(Arena& arena, const Value* v, size_t* length) {
   if (v && v->type == tj::Type::kString) {
     const char* copy = arena.CopyText(v->text, v->length);
     if (length) *length = v->length;
@@ -59,7 +59,7 @@ const char* JsStr(Arena& arena, const Value* v, size_t* length) {
   }
   uint8_t buffer[4096];
   OutBuffer out{buffer, sizeof(buffer), 0, true};
-  JsString(v, out);
+  CoerceString(v, out);
   if (!out.ok) return nullptr;
   if (length) *length = out.used;
   return arena.CopyText(reinterpret_cast<const char*>(buffer), out.used);
@@ -78,7 +78,7 @@ bool DigitsValue(const Value* v) {
   if (v->type == tj::Type::kString) return AllDigits(v->text, v->length);
   uint8_t buffer[512];
   OutBuffer out{buffer, sizeof(buffer), 0, true};
-  JsString(v, out);
+  CoerceString(v, out);
   return out.ok && AllDigits(reinterpret_cast<const char*>(buffer), out.used);
 }
 
@@ -108,7 +108,7 @@ bool BigIntOf(const Value* v, BigInt* out, Error* error) {
   if (v->type == tj::Type::kNumber) {
     if (BigInt::FromDouble(v->number, out)) return true;
     char text[40];
-    JsNumberText(v->number, text, sizeof(text));
+    ShortestNumberText(v->number, text, sizeof(text));
     error->Range("The number %s cannot be converted to a BigInt because it is not an integer", text);
     return false;
   }
@@ -259,7 +259,7 @@ using utxo_detail::Accessible;
 using utxo_detail::BigIntOf;
 using utxo_detail::DigitsValue;
 using utxo_detail::Iterable;
-using utxo_detail::JsStr;
+using utxo_detail::CoerceText;
 using utxo_detail::Truthy;
 
 constexpr const char* kBase58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -624,7 +624,7 @@ bool FillRecord(Arena& arena, Value* record, const Network& network, const Value
                 const char* holder, const Value* counterparty, const BigInt& amount, bool fee_shown,
                 const BigInt& fee, Value* metadata) {
   size_t txid_length = 0;
-  const char* txid_text = JsStr(arena, txid, &txid_length);
+  const char* txid_text = CoerceText(arena, txid, &txid_length);
   Value* native = NativeAssetJson(arena, network);
   const char* record_id = txid_text ? Text(arena, "%s:%s", network.id, txid_text) : nullptr;
   if (!record_id || !native) return false;
@@ -659,7 +659,7 @@ bool FillRecord(Arena& arena, Value* record, const Network& network, const Value
 // `tx.status?.block_time ? new Date(block_time * 1000) : new Date()`.
 double TimeOr(Context& ctx, const Value* seconds) {
   if (!Truthy(seconds)) return static_cast<double>(ctx.Now());
-  return JsNumber(seconds) * 1000;
+  return CoerceNumber(seconds) * 1000;
 }
 
 bool SupportsRpc(const config::ProviderRuntimeConfig&, const Network& network) { return network.rpc_url_count > 0; }
@@ -779,7 +779,7 @@ bool EsploraSource::Fetch(Context& ctx, const Network& network, const char* addr
     // before = txs.at(-1)?.txid ?? null
     const Value* tail = tj::Get(txs->items[txs->count - 1], "txid");
     if (!tail || tail->type == tj::Type::kNull) break;
-    before = JsStr(arena, tail, nullptr);
+    before = CoerceText(arena, tail, nullptr);
     if (!before) return ArenaFail(error);
   }
   Value* records = tj::Arr(arena);
@@ -912,7 +912,7 @@ bool BlockbookRecord(Context& ctx, const Network& network, const char* holder, c
   }
   const Value* counterparty = flow.holder_funded ? recipient : sender;
   const Value* confirmations = tj::Get(tx, "confirmations");
-  const double depth = confirmations && confirmations->type != tj::Type::kNull ? JsNumber(confirmations) : 0;
+  const double depth = confirmations && confirmations->type != tj::Type::kNull ? CoerceNumber(confirmations) : 0;
   Value* metadata = tj::Obj(arena);
   if (!metadata) return ArenaFail(error);
   if (!fee_reliable && (!tj::Set(arena, metadata, "transparentPoolMovement", tj::Bool(arena, true)) ||
@@ -945,9 +945,9 @@ bool BlockbookSource::Fetch(Context& ctx, const Network& network, const char* ad
                           ? page_value->number
                           : 1;
   char limit_text[40], from_text[40], page_text[40];
-  JsNumberText(limit, limit_text, sizeof(limit_text));
-  JsNumberText(from_height, from_text, sizeof(from_text));
-  JsNumberText(page, page_text, sizeof(page_text));
+  ShortestNumberText(limit, limit_text, sizeof(limit_text));
+  ShortestNumberText(from_height, from_text, sizeof(from_text));
+  ShortestNumberText(page, page_text, sizeof(page_text));
   const char* encoded = EncodeUri(arena, address);
   if (!encoded) return ArenaFail(error);
   const char* path = incremental

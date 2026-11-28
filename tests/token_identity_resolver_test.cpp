@@ -143,9 +143,10 @@ void cached_and_stale() {
 void search_ambiguity() {
   Fixture f; f.ref.kind = fortis::networks::TokenRefKind::kSymbol;
   snprintf(f.ref.symbol, sizeof(f.ref.symbol), "SS");
-  f.provider.body = R"([{"id":"prefix","symbol":"SSX"},{"id":"first","symbol":"ß"},{"id":"second","symbol":"ss"}])";
+  // Symbols are folded in ASCII only: "ß" is not "SS", "Ss" and "ss" are.
+  f.provider.body = R"([{"id":"prefix","symbol":"SSX"},{"id":"sharp","symbol":"ß"},{"id":"first","symbol":"Ss"},{"id":"second","symbol":"ss"}])";
   auto out = f.Resolve();
-  Require(out.has_coin && !strcmp(out.coin_id, "first") && out.source == facts::ResolutionSource::kSearch && out.ambiguous, "Unicode case folding/exact matches retain first result and ambiguity");
+  Require(out.has_coin && !strcmp(out.coin_id, "first") && out.source == facts::ResolutionSource::kSearch && out.ambiguous, "ASCII case folding/exact matches retain first result and ambiguity");
   Require(f.provider.requested == "SS" && f.registry.patches == 0, "search does not patch registry");
   Require(f.log == Log{"now", "read", "held", "now", "registry", "reserve", "search", "now", "store"}, "search flow and clock sequence");
   Fixture absent; absent.ref.kind = fortis::networks::TokenRefKind::kSymbol;
@@ -217,9 +218,14 @@ void production_cache_and_registry() {
   fortis::testing::TemporaryKv fixture;
   fortis::tokens::TokenComparisonStore registry(&fixture.kv);
   store::IdentityPatch patch;
+  // The scan folds stored symbols in ASCII only: "ß" (seeded first) is not
+  // "SS", "sS" is.
   patch.symbol = {store::FieldState::kValue, "ß", strlen("ß")};
+  patch.coingecko_id = {store::FieldState::kValue, "sharp", 5};
+  Require(registry.PatchIdentity("eth-mainnet", "aaa", patch, 1), "seed registry symbol that only Unicode folding would match");
+  patch.symbol = {store::FieldState::kValue, "sS", 2};
   patch.coingecko_id = {store::FieldState::kValue, "registered", 10};
-  Require(registry.PatchIdentity("eth-mainnet", "aaa", patch, 1), "seed registry symbol");
+  Require(registry.PatchIdentity("eth-mainnet", "aab", patch, 1), "seed registry symbol");
   patch.coingecko_id = {store::FieldState::kValue, "second", 6};
   Require(registry.PatchIdentity("eth-mainnet", "bbb", patch, 1), "seed later matching symbol");
   swr::Cache cache(&fixture.kv, nullptr);
@@ -233,7 +239,7 @@ void production_cache_and_registry() {
   snprintf(ref.token_id, sizeof(ref.token_id), "symbol:SS"); snprintf(ref.symbol, sizeof(ref.symbol), "SS");
   facts::Resolution resolution;
   facts::internal::ResolveTokenIdentity(work, network, ref, nullptr, &resolution);
-  Require(resolution.has_coin && !strcmp(resolution.coin_id, "registered"), "production registry scan applies Unicode upper-case match");
+  Require(resolution.has_coin && !strcmp(resolution.coin_id, "registered"), "production registry scan applies ASCII upper-case match");
   const char* key = "tref:eth-mainnet:symbol:SS";
   auto* value = parse(work.arena, R"({"coinId":"stale","source":"search","ambiguous":false})");
   const int64_t now = cache.Now();

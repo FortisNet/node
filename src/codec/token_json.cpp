@@ -13,7 +13,7 @@
 namespace fortis::codec::tj {
 namespace {
 
-using history_batch::AppendJsNumber;
+using history_batch::AppendNumber;
 namespace pw = fortis::codec::proto_wire;
 namespace lex = fortis::codec::json_lex;
 
@@ -254,7 +254,7 @@ bool stringify(const Value* v, OutBuffer& out, size_t depth) {
     case Type::kNull: out.Text("null"); return true;
     case Type::kTrue: out.Text("true"); return true;
     case Type::kFalse: out.Text("false"); return true;
-    case Type::kNumber: AppendJsNumber(out, v->number); return true;
+    case Type::kNumber: AppendNumber(out, v->number); return true;
     case Type::kString: append_wtf8_json(out, v->text, v->length); return true;
     case Type::kArray:
       out.Byte('[');

@@ -23,18 +23,18 @@ int radix_digit(uint32_t c, unsigned bits) {
 }  // namespace
 
 // ECMA-262 StrWhiteSpaceChar: WhiteSpace and LineTerminator.
-bool IsJsWhitespace(uint32_t c) {
+bool IsWhitespace(uint32_t c) {
   return c == 0x09 || c == 0x0a || c == 0x0b || c == 0x0c || c == 0x0d || c == 0x20 ||
          c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 ||
          c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff;
 }
 
-void JsNumberParser::Feed(const char* text, size_t length) {
+void NumberTextParser::Feed(const char* text, size_t length) {
   for (size_t i = 0; i < length; ++i) FeedByte(static_cast<unsigned char>(text[i]));
 }
 
 // The input is valid UTF-8 (DecodeComponent's output always is).
-void JsNumberParser::FeedByte(unsigned char byte) {
+void NumberTextParser::FeedByte(unsigned char byte) {
   if (need_) {
     pending_ = (pending_ << 6) | (byte & 0x3f);
     if (--need_ == 0) CodePoint(pending_);
@@ -46,7 +46,7 @@ void JsNumberParser::FeedByte(unsigned char byte) {
   else { pending_ = byte & 0x1f; need_ = 1; }
 }
 
-bool JsNumberParser::LiteralComplete() const {
+bool NumberTextParser::LiteralComplete() const {
   switch (state_) {
     case State::kZero: case State::kInt: case State::kFrac:
     case State::kExpDigits: case State::kRadixDigits:
@@ -58,7 +58,7 @@ bool JsNumberParser::LiteralComplete() const {
   }
 }
 
-void JsNumberParser::Digit(unsigned digit, bool fraction) {
+void NumberTextParser::Digit(unsigned digit, bool fraction) {
   any_digit_ = true;
   if (digit_count_ == 0 && digit == 0) {
     if (fraction) --decimal_exponent_;
@@ -73,7 +73,7 @@ void JsNumberParser::Digit(unsigned digit, bool fraction) {
   if (!fraction) ++decimal_exponent_;
 }
 
-void JsNumberParser::RadixDigit(unsigned digit) {
+void NumberTextParser::RadixDigit(unsigned digit) {
   for (int bit = static_cast<int>(radix_bits_) - 1; bit >= 0; --bit) {
     const unsigned value = (digit >> bit) & 1u;
     if (!radix_bit_count_ && !value) continue;
@@ -83,9 +83,9 @@ void JsNumberParser::RadixDigit(unsigned digit) {
   }
 }
 
-void JsNumberParser::CodePoint(uint32_t c) {
+void NumberTextParser::CodePoint(uint32_t c) {
   if (state_ == State::kBad) return;
-  if (IsJsWhitespace(c)) {
+  if (IsWhitespace(c)) {
     if (state_ == State::kLead || state_ == State::kTrail) return;
     state_ = LiteralComplete() ? State::kTrail : State::kBad;
     return;
@@ -155,7 +155,7 @@ void JsNumberParser::CodePoint(uint32_t c) {
   state_ = State::kBad;
 }
 
-double JsNumberParser::Value() const {
+double NumberTextParser::Value() const {
   if (infinity_matched_ == 8) return negative_ ? -INFINITY : INFINITY;
   if (radix_bits_) {
     // Round the exact integer to 53 bits, ties to even (V8's
@@ -185,7 +185,7 @@ double JsNumberParser::Value() const {
   return negative_ ? -value : value;
 }
 
-double JsNumberParser::Finish() {
+double NumberTextParser::Finish() {
   if (need_) state_ = State::kBad;
   switch (state_) {
     case State::kLead: return 0.0;  // Number("") and all-whitespace strings
@@ -195,8 +195,8 @@ double JsNumberParser::Finish() {
   }
 }
 
-double JsStringToNumber(const char* text, size_t length) {
-  JsNumberParser parser;
+double NumberFromText(const char* text, size_t length) {
+  NumberTextParser parser;
   parser.Feed(text, length);
   return parser.Finish();
 }

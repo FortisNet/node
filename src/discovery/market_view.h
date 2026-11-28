@@ -38,17 +38,16 @@ bool AppendMarketEntry(const codec::BoundedJsonDocument& document, uint32_t row,
 bool RowImage(const codec::BoundedJsonDocument& document, uint32_t row, char* output,
               size_t capacity, size_t* length);
 
-// parity-only, see compat-decisions.md#date-parse
-// Date.parse(text) is not NaN, for the ECMAScript date-time string format
-// (and V8's "YYYY-MM-DD HH:mm[:ss]" spelling). V8's other legacy formats
-// ("Jan 1 2021", "2021/01/01") are reported invalid: a native difference.
+// True when the text is a date by the node's date rules (codec::ParseDate,
+// date_parse.h); a provider date that is not is shown as null. See
+// compat-decisions.md#date-parse
 bool DateParseValid(const char* text, size_t length);
 
-// The TypeScript isHttpUrl: `new URL(value)` succeeds with an http: or
-// https: protocol, decided by src/compat/whatwg_url.cpp (the production Node.js 22
-// parser, Ada 2.9.2, including its IDNA/punycode checks). Inputs over
-// compat::url::kMaxInputBytes are refused. Thread-safe: callers serialize on one
-// lazily allocated parser workspace; false if it cannot be allocated.
+// True when the node's URL parser (codec/url.h) accepts the value and its
+// scheme is http or https. A URL with an internationalised host is refused
+// like any other the parser refuses. Inputs over codec::url::kMaxInputBytes
+// are refused. Thread-safe: callers serialize on one lazily allocated parser
+// workspace; false if it cannot be allocated.
 bool IsHttpUrl(const char* raw, size_t raw_length);
 
 // mediaKeyFor(url): the first 32 hex characters of sha256(url).

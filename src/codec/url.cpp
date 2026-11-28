@@ -1,15 +1,15 @@
-#include "whatwg_url.h"
+#include "url.h"
 
 #include <string.h>
 
-// A port of Ada v2.9.2's parse_url_impl<url_aggregator> (src/parser.cpp) and
-// the url_aggregator buffer operations it calls (src/url_aggregator.cpp,
-// include/ada/url_aggregator-inl.h, helpers.cpp, checkers.cpp, unicode.cpp,
-// serializers.cpp). The aggregator edits one href buffer in place and keeps
-// component offsets beside it; porting that model, rather than the spec's
-// record, keeps Ada's observable quirks. The accessors mirror Node.js 22
-// lib/internal/url.js getters over the same offsets.
-namespace fortis::compat::url {
+// The WHATWG URL Standard's parsing state machine over one href buffer that
+// is edited in place, with the component offsets kept beside it. The code
+// was derived from the Ada URL parser 2.9.2 (parse_url_impl<url_aggregator>
+// and the url_aggregator buffer operations; Apache-2.0 or MIT), whose
+// function names some comments below still use. The host step differs from
+// the Standard on purpose: there is no IDNA, a host is ASCII or it is
+// refused (url.h, docs/compat-decisions.md#idna).
+namespace fortis::codec::url {
 namespace {
 
 constexpr uint32_t kOmit = kOmitted;
@@ -56,9 +56,37 @@ bool is_forbidden_host(unsigned char c) {
       return false;
   }
 }
-// unicode.cpp is_forbidden_domain_code_point_table (note: 0xFF is not set).
-bool is_forbidden_domain(unsigned char c) {
-  return is_forbidden_host(c) || c == '%' || c <= 32 || (c >= 127 && c < 255);
+// The Standard's forbidden domain code points, and every non-ASCII byte.
+bool is_forbidden_domain(unsigned char c) { return is_forbidden_host(c) || c == '%' || c <= 32 || c >= 127; }
+
+// True when a label of the (lower-case) host starts with "xn--": the prefix
+// of a punycode-encoded internationalised label, which the node refuses.
+bool has_punycode_label(const char* host, size_t n) {
+  for (size_t start = 0; start < n;) {
+    if (n - start >= 4 && memcmp(host + start, "xn--", 4) == 0) return true;
+    while (start < n && host[start] != '.') ++start;
+    if (start < n) ++start;
+  }
+  return false;
+}
+
+// An opaque host (the host of a non-special URL) keeps its bytes, so the
+// rule is checked on them directly: no non-ASCII byte, no percent-encoded
+// non-ASCII byte, and no label that starts with "xn--" in any letter case.
+bool opaque_host_is_international(const char* host, size_t n) {
+  bool label_start = true;
+  for (size_t i = 0; i < n; ++i) {
+    const unsigned char c = static_cast<unsigned char>(host[i]);
+    if (c >= 0x80) return true;
+    if (c == '%' && n - i > 2 && is_ascii_hex_digit(host[i + 1]) && is_ascii_hex_digit(host[i + 2]) &&
+        hex_value(host[i + 1]) >= 8)
+      return true;
+    if (label_start && n - i >= 4 && (host[i] | 0x20) == 'x' && (host[i + 1] | 0x20) == 'n' && host[i + 2] == '-' &&
+        host[i + 3] == '-')
+      return true;
+    label_start = c == '.';
+  }
+  return false;
 }
 
 enum EncodeSet : uint8_t { kC0, kFragment, kQuery, kSpecialQuery, kPath, kUserinfo };
@@ -763,6 +791,7 @@ struct Agg {
   bool parse_opaque_host(const char* in, size_t n) {
     for (size_t i = 0; i < n; ++i)
       if (is_forbidden_host(static_cast<unsigned char>(in[i]))) return is_valid = false;
+    if (opaque_host_is_international(in, n)) return is_valid = false;
     if (!needs_encoding(in, n, kC0)) {
       update_base_hostname(in, n);
     } else {
@@ -782,6 +811,9 @@ struct Agg {
       return parse_ipv6(in + 1, n - 2);
     }
     if (!is_special()) return parse_opaque_host(in, n);
+    // The common case needs no rewriting: lower-case ASCII with nothing
+    // forbidden (which includes '%' and every non-ASCII byte) and no "xn-".
+    // Everything else goes through DomainToAscii, which decides.
     bool forbidden_or_upper = false;
     for (size_t i = 0; i < n && !forbidden_or_upper; ++i) {
       const unsigned char c = static_cast<unsigned char>(in[i]);
@@ -1168,7 +1200,7 @@ enum class State : uint8_t {
   SPECIAL_RELATIVE_OR_AUTHORITY, QUERY, PATH, PATH_START, OPAQUE_PATH, PORT
 };
 
-// WHATWG UTF-8 decode with replacement (USVString conversion of the input).
+// WHATWG UTF-8 decode with replacement: the input as Unicode scalar values.
 bool usv_utf8(const char* in, size_t n, char* out, size_t cap, size_t* out_n) {
   size_t o = 0;
   const unsigned char* p = reinterpret_cast<const unsigned char*>(in);
@@ -1223,7 +1255,7 @@ bool usv_utf8(const char* in, size_t n, char* out, size_t cap, size_t* out_n) {
 bool parse_into(const char* user_input, size_t user_n, const Agg* base, Agg& url) {
   UrlScratch* s = url.s;
   // remove ASCII tab or newline (into s->input, which already holds the
-  // USVString form when the caller converted it).
+  // U+FFFD-replaced form when the caller converted it).
   size_t n = 0;
   char* data = s->input;
   for (size_t i = 0; i < user_n; ++i)
@@ -1658,9 +1690,9 @@ void import_url(const Url& u, Agg* a, UrlScratch* s) {
 
 }  // namespace
 
-bool DomainToAscii(const char* utf8, size_t length, char* output, size_t capacity,
-                   size_t* output_length, UrlScratch* scratch) {
-  // unicode::to_ascii: percent-decode when a '%' is present, then idna.
+bool DomainToAscii(const char* utf8, size_t length, char* output, size_t capacity, size_t* output_length,
+                   UrlScratch* scratch) {
+  // Percent-decode when a '%' is present.
   const char* input = utf8;
   size_t n = length;
   const size_t first_percent = find_char(utf8, length, 0, '%');
@@ -1684,19 +1716,26 @@ bool DomainToAscii(const char* utf8, size_t length, char* output, size_t capacit
     input = scratch->host;
     n = o;
   }
-  size_t out_n = 0;
-  if (!idna::ToAscii(input, n, output, capacity, &out_n, &scratch->idna) || out_n == 0)
-    return false;
-  for (size_t i = 0; i < out_n; ++i)
+  // No internationalised domain names: after decoding, the host must be
+  // ASCII (this refuses raw and percent-encoded non-ASCII alike). It is
+  // lower-cased, and then no label may start with "xn--".
+  if (n == 0 || n > capacity) return false;
+  for (size_t i = 0; i < n; ++i) {
+    const unsigned char c = static_cast<unsigned char>(input[i]);
+    if (c >= 0x80) return false;
+    output[i] = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 0x20) : static_cast<char>(c);
+  }
+  if (has_punycode_label(output, n)) return false;
+  for (size_t i = 0; i < n; ++i)
     if (is_forbidden_domain(static_cast<unsigned char>(output[i]))) return false;
-  *output_length = out_n;
+  *output_length = n;
   return true;
 }
 
 bool Parse(const char* input, size_t length, const Url* base, Url* out, UrlScratch* scratch) {
   if (!input || !out || !scratch || length > kMaxInputBytes) return false;
   if (base == out) return false;
-  // USVString conversion into s->path, then to the tail of s->input; the
+  // U+FFFD replacement into s->path, then to the tail of s->input; the
   // parser compacts it (dropping tabs/newlines) into the head of s->input,
   // never writing past the byte it is reading.
   size_t usv_n = 0;
@@ -1765,10 +1804,11 @@ View Hash(const Url& u) {
 
 namespace {
 
-// URLSearchParams over url.search, as Node.js 22 implements it: parseParams
-// ('+' to space; querystring.unescape — percent-decoded bytes read as UTF-8
-// with U+FFFD replacement — once any valid %XX was seen), name filtering, then
-// serializeParams (application/x-www-form-urlencoded, uppercase hex).
+// The query parameters of CanonicalArticleUrl. Their text is part of a
+// stored news key and must not change: parsing ('+' to space; percent-decoded
+// bytes read as UTF-8 with U+FFFD replacement once any valid %XX was seen),
+// name filtering, then serializing (application/x-www-form-urlencoded,
+// uppercase hex).
 bool param_name_deleted(const char* name, size_t n) {
   auto prefix = [&](const char* p) {
     const size_t k = strlen(p);
@@ -1936,4 +1976,4 @@ bool CanonicalArticleUrl(const char* utf8, size_t length, char* output, size_t c
   return true;
 }
 
-}  // namespace fortis::compat::url
+}  // namespace fortis::codec::url

@@ -18,7 +18,7 @@ namespace fortis::operations {
 namespace {
 using fortis::codec::history_batch::AppendInteger;
 using fortis::codec::history_batch::AppendJsonString;
-using fortis::codec::history_batch::AppendJsNumber;
+using fortis::codec::history_batch::AppendNumber;
 using fortis::codec::history_batch::OutBuffer;
 
 constexpr size_t kCacheScratchBytes = 1024 * 1024;  // KV value limit
@@ -114,7 +114,7 @@ void handle_cache(int client, const http::HttpRequest& request, bool head, void*
   if (selected->native_coingecko_id &&
       series.GetSpot("usd", selected->native_coingecko_id, now, &price) ==
           fortis::prices::PriceSeriesReadStatus::kFound) {
-    out.Text("{\"price\":"); AppendJsNumber(out, price.price);
+    out.Text("{\"price\":"); AppendNumber(out, price.price);
     out.Text(",\"asOf\":"); AppendInteger(out, price.as_of_ms);
     out.Byte('}');
   } else out.Text("null");

@@ -67,7 +67,7 @@ MUTATIONS = [
        '"{\\"error\\":\\"BAD_REQUEST\\",\\"detail\\":\\"malformed id\\"}"')], "replay:grammar"),
     # Dropped (opaque-params, no flag left): "R29 opaque params off".
     ("R29 id not trimmed", "R29", ROUTES,
-     [("  hb::JsTrim(param, length, &begin, &end);", "  begin = 0;\n  end = length;")], "unit"),
+     [("  hb::TrimWhitespace(param, length, &begin, &end);", "  begin = 0;\n  end = length;")], "unit"),
     ("R29 abstract kept when empty", "R29", ROUTES,
      [('    if (a.summary.length) AppendJsonString(out, a.summary); else out.Text("null");',
        "    AppendJsonString(out, a.summary);")], "replay:item"),

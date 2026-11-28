@@ -489,7 +489,7 @@ PageQueryStatus ParsePageQuery(const PageQueryValue& include, const PageQueryVal
   if (include.count) {
     if (!codec::history_batch::ValidUtf8(reinterpret_cast<const uint8_t*>(include.text), include.length))
       return PageQueryStatus::kInvalid;
-    codec::history_batch::JsTrim(include.text, include.length, &include_begin, &include_end);
+    codec::history_batch::TrimWhitespace(include.text, include.length, &include_begin, &include_end);
     if (codec::history_batch::Utf16Units(include.text + include_begin, include_end - include_begin) > 200)
       return PageQueryStatus::kInvalid;
   }
@@ -511,7 +511,7 @@ PageQueryStatus ParsePageQuery(const PageQueryValue& include, const PageQueryVal
     if (!codec::history_batch::ValidUtf8(reinterpret_cast<const uint8_t*>(coingecko_id.text), coingecko_id.length))
       return PageQueryStatus::kInvalid;
     size_t begin = 0, end = 0;
-    codec::history_batch::JsTrim(coingecko_id.text, coingecko_id.length, &begin, &end);
+    codec::history_batch::TrimWhitespace(coingecko_id.text, coingecko_id.length, &begin, &end);
     // Only ASCII can match, and toLowerCase never shortens below a third:
     // a trimmed value over 300 bytes cannot lower-case to 100 characters.
     if (end - begin > 300) return PageQueryStatus::kInvalid;

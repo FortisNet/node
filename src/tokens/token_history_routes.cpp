@@ -191,7 +191,7 @@ void TokenRoutes::HandleHolders(int client, const http::HttpRequest& request, bo
     valid = query.count(1) == 1 &&
             hb::ValidUtf8(reinterpret_cast<const uint8_t*>(query.value(1)), query.length(1));
     if (valid) {
-      hb::JsTrim(query.value(1), query.length(1), &source_begin, &source_end);
+      hb::TrimWhitespace(query.value(1), query.length(1), &source_begin, &source_end);
       const size_t units = hb::Utf16Units(query.value(1) + source_begin, source_end - source_begin);
       valid = units >= 1 && units <= 80;
     }

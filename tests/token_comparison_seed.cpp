@@ -74,7 +74,7 @@ NumberPatch as_number(const Value& v) {
   if (v.kind == Value::kNumber) value = v.number;
   else if (v.kind == Value::kString) {
     static char scratch[2048];
-    value = fortis::codec::history_batch::JsStringToNumber(v.text, v.length, scratch, sizeof(scratch));
+    value = fortis::codec::history_batch::NumberFromText(v.text, v.length, scratch, sizeof(scratch));
   } else {
     return patch;
   }

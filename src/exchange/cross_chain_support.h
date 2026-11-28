@@ -40,9 +40,9 @@ bool SameText(const Value* a, const Value* b);  // two string values, ===
 const Value* StringValue(const Value* v, size_t max_units = 512);
 // String(value) for any JSON value (Number.prototype.toString, Array join,
 // "[object Object]"); `undefined` reads "undefined".
-Value* JsString(Arena& arena, const Value* v);
+Value* CoerceString(Arena& arena, const Value* v);
 // Number(value) (ECMAScript ToNumber); `undefined` is NaN.
-double JsNumber(const Value* v);
+double CoerceNumber(const Value* v);
 // finiteNumber(): `typeof value === 'number' ? value : Number(value)`.
 bool FiniteNumber(const Value* v, double* out);
 // integerNumber(): a finite integral number.

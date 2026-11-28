@@ -133,7 +133,7 @@ bool ValidUtf8(const uint8_t* bytes, size_t length) {
   return utf8::Valid(bytes, length);
 }
 
-void JsTrim(const char* text, size_t length, size_t* begin, size_t* end) {
+void TrimWhitespace(const char* text, size_t length, size_t* begin, size_t* end) {
   const auto* bytes = reinterpret_cast<const unsigned char*>(text);
   size_t start = 0;
   while (start < length) {
@@ -160,10 +160,10 @@ size_t Utf16Units(const char* text, size_t length) {
   return units;
 }
 
-double JsStringToNumber(const char* text, size_t length, char* scratch,
+double NumberFromText(const char* text, size_t length, char* scratch,
                         size_t scratch_capacity) {
   size_t begin = 0, end = 0;
-  JsTrim(text, length, &begin, &end);
+  TrimWhitespace(text, length, &begin, &end);
   const char* value = text + begin;
   const size_t size = end - begin;
   if (!size) return 0;
@@ -192,7 +192,7 @@ double JsStringToNumber(const char* text, size_t length, char* scratch,
   return strtod(scratch, nullptr);
 }
 
-bool JsArrayIndexKey(const char* text, size_t length, uint32_t* index) {
+bool ArrayIndexKey(const char* text, size_t length, uint32_t* index) {
   if (!length || length > 10 || (length > 1 && text[0] == '0')) return false;
   uint64_t value = 0;
   for (size_t i = 0; i < length; ++i) {
@@ -262,7 +262,7 @@ static bool shortest_scientific(double value, char* out, size_t capacity) {
   return count > 0 && static_cast<size_t>(count) < capacity;
 }
 
-void AppendJsNumber(OutBuffer& out, double value) {
+void AppendNumber(OutBuffer& out, double value) {
   if (!isfinite(value)) { out.Text("null"); return; }
   if (value == 0) { out.Byte('0'); return; }
   char scientific[64];

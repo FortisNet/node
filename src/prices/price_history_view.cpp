@@ -82,7 +82,7 @@ void AppendHistoryJson(codec::history_batch::OutBuffer& out, const HistoryView& 
   for (size_t i = 0; i < view.count; ++i) {
     if (i) out.Byte(',');
     out.Byte('['); AppendInteger(out, candles[i].ts / 1000); out.Byte(',');
-    AppendJsNumber(out, candles[i].close); out.Byte(']');
+    AppendNumber(out, candles[i].close); out.Byte(']');
   }
   out.Text("],\"volumes\":[");
   bool first = true;
@@ -91,7 +91,7 @@ void AppendHistoryJson(codec::history_batch::OutBuffer& out, const HistoryView& 
     if (!first) out.Byte(',');
     first = false;
     out.Byte('['); AppendInteger(out, candles[i].ts / 1000); out.Byte(',');
-    AppendJsNumber(out, candles[i].volume); out.Byte(']');
+    AppendNumber(out, candles[i].volume); out.Byte(']');
   }
   out.Text("],\"cache\":{\"hit\":"); out.Text(view.hit ? "true" : "false");
   out.Text(",\"timestamp\":");
@@ -104,7 +104,7 @@ void AppendHistoryJson(codec::history_batch::OutBuffer& out, const HistoryView& 
   if (view.count) {
     const int64_t from = candles[0].ts / 1000, to = candles[view.count - 1].ts / 1000;
     AppendInteger(out, from); out.Text(",\"to\":"); AppendInteger(out, to);
-    out.Text(",\"days\":"); AppendJsNumber(out, HistoryAvailableDays(from, to));
+    out.Text(",\"days\":"); AppendNumber(out, HistoryAvailableDays(from, to));
   } else {
     out.Text("null,\"to\":null,\"days\":0");
   }
@@ -112,7 +112,7 @@ void AppendHistoryJson(codec::history_batch::OutBuffer& out, const HistoryView& 
   const HistoryAvailability& a = view.availability;
   if (a.any()) {
     AppendInteger(out, a.from()); out.Text(",\"to\":"); AppendInteger(out, a.to());
-    out.Text(",\"days\":"); AppendJsNumber(out, HistoryAvailableDays(a.from(), a.to()));
+    out.Text(",\"days\":"); AppendNumber(out, HistoryAvailableDays(a.from(), a.to()));
   } else {
     out.Text("null,\"to\":null,\"days\":0");
   }
@@ -129,7 +129,7 @@ void AppendHistoryJson(codec::history_batch::OutBuffer& out, const HistoryView& 
     const int64_t from = rows[i]->oldest / 1000, to = rows[i]->newest / 1000;
     out.Text("{\"interval\":\""); out.Text(names[i]); out.Text("\",\"from\":");
     AppendInteger(out, from); out.Text(",\"to\":"); AppendInteger(out, to);
-    out.Text(",\"days\":"); AppendJsNumber(out, HistoryAvailableDays(from, to)); out.Byte('}');
+    out.Text(",\"days\":"); AppendNumber(out, HistoryAvailableDays(from, to)); out.Byte('}');
   }
   out.Text("]}}");
 }

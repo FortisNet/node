@@ -142,7 +142,7 @@ const char* StringOrNull(Arena& arena, const Value* v, bool reject_empty = false
 // Number(value) for a JSON value (undefined -> NaN, null -> 0, booleans 0/1,
 // strings ECMAScript StringToNumber, arrays/objects as JavaScript does for
 // the shapes providers send: [] -> 0, [x] -> Number(x), others NaN).
-double JsNumber(const Value* v);
+double CoerceNumber(const Value* v);
 // The TypeScript intOrNull / numOrNull (booleans are null).
 std::optional<double> IntOrNull(const Value* v);
 std::optional<double> NumOrNull(const Value* v);
@@ -158,7 +158,7 @@ Value* IntegerString(Arena& arena, const Value* v);
 // value position so JSON.parse keeps their digits. Output into `out`.
 bool QuoteLongIntegers(const uint8_t* text, size_t length, OutBuffer& out);
 // `${value}` / String(value) for a finite double (Number.prototype.toString).
-void JsNumberText(double value, char* output, size_t capacity);
+void ShortestNumberText(double value, char* output, size_t capacity);
 // Number(BigInt(v)) for a JSON value: a string by StringToBigInt (trimmed;
 // "" is 0n; a 0x/0o/0b literal or a signed decimal integer) without a bit
 // limit (the nearest double, Infinity past 2^1024), an integral number as

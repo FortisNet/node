@@ -17,7 +17,7 @@
 #include "ai_reply.h"
 #include "ai_snapshot.h"
 #include "diagnostic_redaction.h"
-#include "js_date_parse.h"
+#include "date_parse.h"
 #include "token_json.h"
 
 namespace {
@@ -72,12 +72,10 @@ void datetimes(const Value* list) {
     if (fortis::ai::IsZodDatetime(text->text, text->length) != valid) fail("datetime", i, text->text);
     const Value* ms = tj::Get(row, "ms");
     if (valid && tj::IsNumber(ms)) {
-      uint16_t wide[128];
-      size_t n = 0;
-      for (size_t k = 0; k < text->length && n < 128; ++k) wide[n++] = static_cast<uint8_t>(text->text[k]);
       double parsed = 0;
       ++g_checks;
-      if (!fortis::compat::JsDateParse(wide, n, &parsed) || parsed != ms->number) fail("datetime-ms", i, text->text);
+      if (!fortis::codec::ParseDate(text->text, text->length, &parsed) || parsed != ms->number)
+        fail("datetime-ms", i, text->text);
     }
   }
 }

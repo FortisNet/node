@@ -65,7 +65,7 @@ MUTATIONS = [
     ("route: tokenId bound 199 units", ROUTE,
      "constexpr size_t kMaxTokenIdUnits = 200;", "constexpr size_t kMaxTokenIdUnits = 199;"),
     ("route: strings not trimmed", ROUTE,
-     "  fortis::codec::history_batch::JsTrim(text, length, &begin, &end);\n",
+     "  fortis::codec::history_batch::TrimWhitespace(text, length, &begin, &end);\n",
      "  end = length;\n"),
     ("route: unknown keys accepted", ROUTE,
      "    if (!json.StringEquals(key, a) && !json.StringEquals(key, b)) return false;",

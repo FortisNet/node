@@ -1,34 +1,24 @@
 #!/usr/bin/env python3
 """Replay tests/corpus/market_view_corpus.json through src/discovery/market_view.cpp.
 
-What is promised: the market view the native server builds from a provider
-row is, byte for byte, the one the earlier TypeScript implementation built:
-the entry JSON (number formatting, case mapping, sparkline, dates), whether a
-date string is one JavaScript's Date.parse accepts, whether an image link is
-an http(s) URL, and the media key derived from it.
+What is promised: the market view the node builds from a provider row is,
+byte for byte, the one pinned in the corpus: the entry JSON (number
+formatting, ASCII upper-casing of the symbol, sparkline, dates), whether a
+date string is a date by the node's rules (src/codec/date_parse.h), whether
+an image link is an http(s) URL the node accepts (src/codec/url.h), and the
+media key derived from it.
 
-Where the expected answers come from: the corpus was frozen from the
-TypeScript implementation by its own tests (see "source" in the corpus). All
-the expected values are in that file: the entry text, the Date.parse verdict
-of each date and the URL verdict and media key of each link. Nothing is
-computed here by Python's own date or URL handling, and no JavaScript engine
-is consulted (the earlier JavaScript version of this test did not consult one
-either; it only parsed the rows as JSON to tell objects from other values,
-which Python's json module does identically for this purpose).
-
-One known difference is kept from the earlier test: the URL verdicts were
-frozen under the Node.js named in "source.node". Production ran Node.js 22
-(Ada 2.9.2), which src/compat/whatwg_url.cpp reproduces exactly
-(tests/whatwg_url_test.py). Ada 3.x rejects an xn-- label whose punycode
-decodes to ASCII only, which Ada 2.9.2 accepts; when the corpus was frozen
-under a Node.js newer than 22, such a URL must be accepted by the native code
-although the corpus says it is not.
+Where the expected answers come from: the corpus is the node's own reference
+("source" in it names the earlier implementation whose answers it began as;
+the answers that the node's own date, case and URL rules changed were updated
+here). Nothing is computed here by Python's own date or URL handling: the
+rows are only parsed as JSON to tell objects from other values.
 
 How the driver is used: build/market_view_test reads one request per line
   "E <id hex> <row hex>" -> the entry JSON in hex, "-" for a row that is not a
                             JSON object (the route never builds an entry for
                             one), "!" on a refusal
-  "D <hex>"              -> "1" when Date.parse would succeed, else "0"
+  "D <hex>"              -> "1" when the text is a date, else "0"
   "U <hex>"              -> "<0|1> <media key or ->"
 where hex is the hex of the UTF-8 bytes.
 
@@ -46,9 +36,6 @@ from pathlib import Path
 
 DEFAULT_DATA = Path(__file__).resolve().parent / "corpus" / "market_view_corpus.json"
 
-# Accepted by the production parser (Ada 2.9.2), rejected by Ada 3.x.
-ADA_2_9_2_ACCEPTS = {"https://xn--abc-/"}
-
 
 def load(path):
     """Read the corpus after checking it against its pinned hash."""
@@ -60,12 +47,8 @@ def load(path):
 
 
 def utf8_hex(text):
-    """Hex of the UTF-8 bytes, as Buffer.from(text, 'utf8').toString('hex').
-
-    The corpus strings were JavaScript (UTF-16) strings. One that holds a lone
-    surrogate is written by that call with U+FFFD (ef bf bd) in its place, so
-    the same is done here.
-    """
+    """Hex of the UTF-8 bytes of a corpus string. One that holds a lone
+    surrogate is written with U+FFFD (ef bf bd) in its place."""
     try:
         return text.encode("utf-8").hex()
     except UnicodeEncodeError:
@@ -74,8 +57,8 @@ def utf8_hex(text):
 
 
 def unhex_text(field):
-    """Buffer.from(field, 'hex').toString('utf8'): stops at the first pair
-    that is not hex, and decodes invalid UTF-8 with U+FFFD."""
+    """The text of a hex field: stops at the first pair that is not hex, and
+    decodes invalid UTF-8 with U+FFFD."""
     digits = "0123456789abcdefABCDEF"
     end = 0
     while end + 1 < len(field) and field[end] in digits and field[end + 1] in digits:
@@ -88,8 +71,8 @@ def refuse_constant(name):
 
 
 def is_json_object(text):
-    """True when the row is a JSON object. Strict JSON, as JSON.parse: Python
-    would otherwise accept NaN and Infinity."""
+    """True when the row is a JSON object. Strict JSON: Python would
+    otherwise accept NaN and Infinity."""
     return isinstance(json.loads(text, parse_constant=refuse_constant), dict)
 
 
@@ -99,7 +82,6 @@ def main():
         return 2
     binary = sys.argv[1]
     fixture = load(Path(sys.argv[2]) if len(sys.argv) == 3 else DEFAULT_DATA)
-    node = fixture["source"]["node"]
 
     lines = [f"E {utf8_hex(item['id'])} {utf8_hex(item['rowText'])}" for item in fixture["entries"]]
     lines += [f"D {utf8_hex(item['text'])}" for item in fixture["dates"]]
@@ -112,9 +94,7 @@ def main():
     output = run.stdout.decode("utf-8", "replace").rstrip().split("\n")
     output += [None] * (len(lines) - len(output))  # a missing line fails its case
 
-    known_differences = ADA_2_9_2_ACCEPTS if int(node.split(".")[0]) > 22 else set()
     failures = 0
-    known = 0
 
     def fail(message):
         nonlocal failures
@@ -140,17 +120,12 @@ def main():
         actual = output[index] == "1"
         index += 1
         if actual != item["valid"]:
-            fail(f"Date.parse({json.dumps(item['text'])}): expected {json.dumps(item['valid'])}")
+            fail(f"date {json.dumps(item['text'])}: expected {json.dumps(item['valid'])}")
     for item in fixture["urls"]:
         fields = (output[index] or "").split(" ")
         index += 1
         http = fields[0]
         key = fields[1] if len(fields) > 1 else None
-        if item["text"] in known_differences:
-            if http != "1" or item["http"]:
-                fail(f"url {item['text']}: expected Ada 2.9.2 to accept it over Node {node}")
-            known += 1
-            continue
         expected_key = "-" if item.get("key") is None else item["key"]
         if (http == "1") != item["http"] or expected_key != key:
             fail(f"url {json.dumps(item['text'])}: expected {json.dumps(item['http'])} "
@@ -159,8 +134,7 @@ def main():
         print(f"{failures} mismatches", file=sys.stderr)
         return 1
     print(f"market view: {len(fixture['entries'])} entries, {len(fixture['dates'])} dates, "
-          f"{len(fixture['urls']) - known} URLs match TypeScript ({known} judged by the "
-          f"production Ada 2.9.2 instead of Node {node})")
+          f"{len(fixture['urls'])} URLs match the corpus")
     return 0
 
 

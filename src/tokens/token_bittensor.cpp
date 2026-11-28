@@ -54,7 +54,7 @@ Value* finite(Arena& a, const Value* v, double scale = 1) {
 Value* clean(Arena& a, const Value* v, bool symbol) {
   if (!tj::IsString(v)) return tj::Null(a);
   size_t begin = 0, end = 0;
-  codec::history_batch::JsTrim(v->text, v->length, &begin, &end);
+  codec::history_batch::TrimWhitespace(v->text, v->length, &begin, &end);
   if (end == begin) return tj::Null(a);
   return symbol ? chains::SanitizeSymbol(a, v->text, v->length) : chains::SanitizeName(a, v->text, v->length);
 }
@@ -68,12 +68,12 @@ Value* supply(Arena& a, const Value* v) {
   size_t length = 0;
   if (tj::IsNumber(v) && isfinite(v->number) && fabs(v->number) <= kMaxSafeInteger &&
       floor(v->number) == v->number) {
-    chains::JsNumberText(v->number, number, sizeof(number));
+    chains::ShortestNumberText(v->number, number, sizeof(number));
     text = number;
     length = strlen(number);
   } else if (tj::IsString(v)) {
     size_t begin = 0, end = 0;
-    codec::history_batch::JsTrim(v->text, v->length, &begin, &end);
+    codec::history_batch::TrimWhitespace(v->text, v->length, &begin, &end);
     text = v->text + begin;
     length = end - begin;
   }
@@ -217,7 +217,7 @@ Value* PoolPage(Arena& a, const Value* body, uint32_t netuid) {
   if (!pool) return tj::Null(a);
   if (pool->type == Type::kNull) return nullptr;  // `null.netuid`
   // `Number(pool.netuid) === netuid`.
-  if (!(chains::JsNumber(member(pool, "netuid")) == static_cast<double>(netuid))) return tj::Null(a);
+  if (!(chains::CoerceNumber(member(pool, "netuid")) == static_cast<double>(netuid))) return tj::Null(a);
   Value* page = tj::Obj(a);
   if (!page) return nullptr;
   Value* values[] = {
@@ -319,7 +319,7 @@ bool FormatEnUs(double value, char* out, size_t capacity) {
   // The shortest round-trip digits (Number.prototype.toString): value =
   // 0.d0d1…dn-1 × 10^point.
   char text[64];
-  chains::JsNumberText(fabs(value), text, sizeof(text));
+  chains::ShortestNumberText(fabs(value), text, sizeof(text));
   char digits[40];
   size_t n = 0;
   int before_point = -1;

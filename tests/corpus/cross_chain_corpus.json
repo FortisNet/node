@@ -291,12 +291,12 @@
   },
   {
    "value": "KKelvin",
-   "riskKey": "kkelvin",
+   "riskKey": "k-elvin",
    "bridgeUrl": null
   },
   {
    "value": "İstanbul",
-   "riskKey": "i-stanbul",
+   "riskKey": "stanbul",
    "bridgeUrl": null
   },
   {
@@ -454,7 +454,7 @@
   {
    "value": "-000001-01-01T00:00:00Z",
    "quotedAt": "2026-10-23T09:00:00.000Z",
-   "expiresAt": "-000001-01-01T00:00:00.000Z"
+   "expiresAt": "2026-10-23T09:00:30.000Z"
   },
   {
    "value": 1700000000,
