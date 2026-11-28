@@ -119,6 +119,15 @@ def main(binary):
                 if name=='coingecko503ThreeAttempts':u.cg503=3
                 if name=='coingeckoRetrySucceedsAfter503':u.cg503=1
                 if name=='coingeckoQueuePressure':
+                    # The device quota is counted in fixed one-minute buckets
+                    # (q:dev:<id>:<epoch minute> in device_enrollment.cpp). This
+                    # case charges its three concurrent requests one at a time,
+                    # with bounded waits of up to ten seconds between them, and
+                    # asserts the exact remaining count of each. All three must
+                    # therefore be charged to one bucket: start on a fresh
+                    # minute unless this one has room for the whole case.
+                    left=60-time.time()%60
+                    if left<25:time.sleep(left+.05)
                     ids=r['concurrentIds']; baseline=len(u.observed); u.mode='queueHold'; u.queue_pair.clear(); u.release_queue.clear(); u.queue_active=0; u.queue_max_active=0
                     with ThreadPoolExecutor(max_workers=len(ids)) as pool:
                         futures=[]
@@ -151,7 +160,8 @@ def main(binary):
                     u.mode='normal'
                     assert [reply[0] for reply in replies]==c['status'],(name,[reply[0] for reply in replies],c['status'])
                     assert [json.loads(reply[2]) for reply in replies]==c['body'],name
-                    assert [{'x-rate-limit-cost':reply[1].get('x-rate-limit-cost'),'x-rate-limit-remaining':reply[1].get('x-rate-limit-remaining')} for reply in replies]==c['headers'],name
+                    quota=[{'x-rate-limit-cost':reply[1].get('x-rate-limit-cost'),'x-rate-limit-remaining':reply[1].get('x-rate-limit-remaining')} for reply in replies]
+                    assert quota==c['headers'],(name,quota,c['headers'])
                     assert u.queue_max_active==c['pressure']['maxConcurrent'] and held_calls==c['pressure']['callsBeforeRelease'],name
                     with u.lock: observed=list(u.observed)
                     total=c['providerCalls']; expected=[(urlsplit(x['url']).path+('?' +urlsplit(x['url']).query if urlsplit(x['url']).query else ''),x['status']) for x in fixture['providerRequests'][fixture_i:total]]
