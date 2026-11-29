@@ -2,6 +2,7 @@
 """Build-time static ELF validation and deterministic release manifest generation."""
 import hashlib
 import json
+import os
 import subprocess
 import pathlib
 import re
@@ -52,7 +53,7 @@ def validate_elf(binary, architecture='x86_64'):
         raise ValueError('native thread stack budget is missing')
 
 
-def manifest(directory, version, source=None, inputs=None, architecture='x86_64'):
+def manifest(directory, version, source=None, inputs=None, architecture='x86_64', host_interface='1'):
     if not re.fullmatch(r'[A-Za-z0-9._-]{1,64}', version) or version in ('.', '..'):
         raise ValueError('invalid release version')
     binary = (directory / 'fortis-node').read_bytes()
@@ -66,6 +67,10 @@ def manifest(directory, version, source=None, inputs=None, architecture='x86_64'
         if not inputs or not re.fullmatch(r'[0-9a-f]{64}', inputs):
             raise ValueError('verified build input digest required')
         text += f'source_commit={source}\nbuild_inputs_sha256={inputs}\n'
+    if host_interface not in ('1', '2'):
+        raise ValueError('release host interface must be 1 or 2')
+    if host_interface == '2':
+        text += 'host_interface=2\n'
     (directory / 'manifest').write_text(text)
     return text
 
@@ -114,4 +119,5 @@ if __name__ == '__main__':
         print('Verified immutable release inputs: ' + input_digest)
     else:
         manifest(pathlib.Path(sys.argv[1]), sys.argv[2], source_commit, input_digest,
-                 sys.argv[3] if len(sys.argv) > 3 else 'x86_64')
+                 sys.argv[3] if len(sys.argv) > 3 else 'x86_64',
+                 os.environ.get('FORTIS_RELEASE_HOST_INTERFACE', '2'))

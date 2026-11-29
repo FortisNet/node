@@ -119,6 +119,14 @@ int main() {
     if (!reclaim.AllowRevalidate(keys[i], 29999)) ++live;
   assert(live == kOhlcCachePolicyEntries - 2);  // exactly one expired entry was reclaimed
 
+  static OhlcCachePolicy sweep;
+  sweep.RecordMissFailure(key, 0, false, 502);
+  sweep.RecordRevalidateFailure(key, 0, false);
+  sweep.SweepExpired(kOhlcMissFailureHoldMs);
+  assert(sweep.entry_count() == 1 && !sweep.MissReplay(key, kOhlcMissFailureHoldMs, &status));
+  sweep.SweepExpired(kOhlcRevalidateFailureBackoffMs);
+  assert(sweep.entry_count() == 0);
+
   puts("ohlc cache policy: jitter vectors, backoff, replay, isolation, and bounds passed");
   return 0;
 }

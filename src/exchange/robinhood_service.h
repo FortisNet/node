@@ -103,6 +103,7 @@ class RobinhoodService {
   static base::Result<RobinhoodService> Create(const RobinhoodConfig& config, RobinhoodServiceDeps deps,
                                       const RobinhoodServiceSeams* seams = nullptr);
   bool Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff);
+  void SweepExpiredCaches();
   // Waits until no job is queued or running (tests).
   bool WaitIdle(uint32_t timeout_ms);
 

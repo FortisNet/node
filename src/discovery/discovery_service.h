@@ -57,6 +57,7 @@ class DiscoveryService {
                                       const DiscoveryServiceOptions& options = {});
   bool Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff);
   void Stop();
+  void SweepExpiredCaches();
 
  private:
   struct Impl;

@@ -26,7 +26,7 @@ class HttpsListener {
   /// Start is single-use, including failure; destroy a refused candidate.
   bool Start(int listener, HttpWorkerPool& pool, http::HttpRouter& health);
   /// Serve until shutdown; false before successful Start or on fatal error.
-  bool Run();
+  bool Run(AdmissionGate* gate = nullptr);
 
  private:
   std::unique_ptr<https_detail::Ingress> impl_;

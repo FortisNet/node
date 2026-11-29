@@ -65,12 +65,12 @@ def main():
         (challenges / 'safe_token-1').write_text('challenge-value')
         (challenges / 'symlink').symlink_to(certificate)
         (root / 'kv').mkdir()
-        # Bind before launching, as Node OS does for native HTTPS, redirect and health.
-        listeners = [resources.enter_context(socket.socket()) for _ in range(3)]
+        # Bind before launching, as Node OS does for HTTPS, redirect, health and readiness.
+        listeners = [resources.enter_context(socket.socket()) for _ in range(4)]
         for listener in listeners:
             listener.bind(('127.0.0.1', 0))
             listener.listen()
-        port, redirect, health = (listener.getsockname()[1] for listener in listeners)
+        port, redirect, health, preview = (listener.getsockname()[1] for listener in listeners)
         listener_fds = tuple(listener.fileno() for listener in listeners)
         env = dict(os.environ, FORTIS_HTTPS_CERT_DIR=str(certificates), FORTIS_HTTPS_DOMAIN='localhost',
                    FORTIS_HTTPS_IP='127.0.0.1', FORTIS_CA_BUNDLE_PATH=str(ca),
@@ -81,13 +81,16 @@ def main():
         context.set_alpn_protocols(['h2', 'http/1.1'])
         log = resources.enter_context((root / 'server.log').open('w+'))
         audit, sender = socket.socketpair(type=socket.SOCK_DGRAM)
+        activate, gate = socket.socketpair()
+        resources.enter_context(activate)
         resources.enter_context(audit)
         audit_env = dict(env, FORTIS_FIREWALL_AUDIT_FD=str(sender.fileno()), FORTIS_FIREWALL_AUDIT_STATS='1')
+        audit_env['FORTIS_ACTIVATION_FD'] = str(gate.fileno())
         audit_env['FORTIS_LISTEN_FDS'] = ','.join(f'{number}={descriptor}' for number, descriptor in
-                                                 zip((port, redirect, health), listener_fds))
-        with sender:
+                                                 zip((port, redirect, health, 8083), listener_fds))
+        with sender, gate:
             server = subprocess.Popen([binary, str(port)], env=audit_env, stdout=log, stderr=log,
-                                      pass_fds=(*listener_fds, sender.fileno()))
+                                      pass_fds=(*listener_fds, sender.fileno(), gate.fileno()))
         for listener in listeners:
             listener.close()
         slow = []
@@ -116,10 +119,12 @@ def main():
                 if server.poll() is not None:
                     raise AssertionError('ingress startup failed')
                 try:
-                    status, body = get()
-                    if status == 200:
-                        break
-                    raise AssertionError((status, body))
+                    with closing(http.client.HTTPSConnection('localhost', preview, context=context, timeout=.2)) as client:
+                        client.request('GET', '/healthz')
+                        response = client.getresponse()
+                        if response.status == 200:
+                            break
+                        raise AssertionError(response.status)
                 except (OSError, http.client.HTTPException) as error:
                     if _ == 199:
                         raise AssertionError(repr(error)) from error
@@ -127,6 +132,16 @@ def main():
             else:
                 raise AssertionError('ingress did not start')
             checks = []
+            with socket.create_connection(('127.0.0.1', port), timeout=.2) as public:
+                try:
+                    with context.wrap_socket(public, server_hostname='localhost'):
+                        raise AssertionError('public listener accepted TLS before activation')
+                except TimeoutError:
+                    pass
+            activate.sendall(b'1')
+            activate.close()
+            assert get()[0] == 200
+            checks.append('private TLS readiness before public activation')
             with closing(http.client.HTTPConnection('127.0.0.1', health, timeout=4)) as client:
                 client.request('GET', '/healthz')
                 assert client.getresponse().status == 200
@@ -321,6 +336,17 @@ def main():
                     abandoned.sendall(b'GET /timeout HTTP/1.1\r\nHost: localhost\r\n\r\n')
                     abandoned.close()
                     checks.append('TLS deferred/reserved replies, timeout, reuse and disconnect')
+                    with closing(connection()) as admitted:
+                        admitted.request('GET', '/drain')
+                        deadline = time.monotonic() + 3
+                        while 'drain request admitted' not in (root / 'server.log').read_text():
+                            if time.monotonic() >= deadline:
+                                raise AssertionError('drain fixture did not admit the request')
+                            time.sleep(.005)
+                        fixture.terminate()
+                        reply = admitted.getresponse()
+                        assert (reply.status, reply.read()) == (200, b'deferred')
+                    checks.append('admitted TLS response completed during shutdown drain')
                 finally:
                     fixture.terminate()
                     fixture.wait(timeout=15)

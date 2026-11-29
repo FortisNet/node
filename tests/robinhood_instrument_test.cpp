@@ -419,11 +419,15 @@ void caches() {
   check(fake.Calls() == before + 1, "the quote is fetched");
   g_now += 14'999;
   check(held.Quote(&quote).ok() && quote && fake.Calls() == before + 1, "the quote is fresh to 14,999 ms");
+  const uint64_t pending = client.QuoteGeneration();
   g_now += 1;
   check(held.Quote(&quote).ok() && quote && fake.Calls() == before + 2, "the quote is refetched at 15,000 ms");
 
   // A failure is not cached; nor is a null quote.
   g_now += 15'000;
+  check(client.SweepExpired(pending) == 0 && held.Quote(&quote, pending).ok() && quote,
+        "expired quote is retained while an already-issued read can take its result");
+  check(client.SweepExpired(client.QuoteGeneration()) == 1, "expired quote payload is freed after issued readers finish");
   fake.failure = rh::Failure::kError;
   before = fake.Calls();
   check(!held.Quote(&quote).ok(), "a provider failure fails the quote");

@@ -33,6 +33,7 @@ struct ProviderRuntimeConfig {
   char ca_bundle_path[1024]{};
   bool price_snapshot_enabled = false;
   bool split_price_store = false;
+  uint32_t price_memory_cache_max_age_seconds = 60;
   CoinGeckoTier coingecko_tier = CoinGeckoTier::kDemo;
   bool coingecko_api_key_configured = false;
   bool jupiter_api_key_configured = false;

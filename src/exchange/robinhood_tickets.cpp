@@ -95,6 +95,11 @@ void TicketStore::Finish(const Claim& claim, bool delivered) {
   }
 }
 
+void TicketStore::SweepExpired(int64_t now_ms) {
+  fortis::base::UniqueLock lock(mutex_, fortis::base::kTryToLock);
+  if (lock.locked() && slots_) PruneLocked(now_ms);
+}
+
 size_t TicketStore::Pending(int64_t now_ms) {
   fortis::base::LockGuard lock(mutex_);
   PruneLocked(now_ms);

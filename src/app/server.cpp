@@ -15,6 +15,7 @@
 #include "composition_hooks.h"
 #include "crash_report_route.h"
 #include "device_enrollment.h"
+#include "device_auth.h"
 #include "http_listener.h"
 #include "https_listener.h"
 #include "http_server.h"
@@ -182,6 +183,17 @@ void wire_operations(operations::OperationsRouteContext& operations, operations:
     };
   }
   operations.data_directory = config.kv_dir;
+  operations.request_cache_context = &planes;
+  operations.sweep_request_caches = [](void* context) {
+    auto& owners = *static_cast<app::Planes*>(context);
+    auth::SweepSnapshotAuthCache();
+    auth::SweepPlayIntegrityRuntimeCache();
+    if (owners.discovery) owners.discovery->SweepExpiredCaches();
+    if (owners.history) owners.history->SweepExpiredCaches();
+    if (owners.cross_chain) owners.cross_chain->SweepExpiredCaches();
+    if (owners.robinhood) owners.robinhood->SweepExpiredCaches();
+    if (owners.token) owners.token->SweepExpiredCaches();
+  };
   operations.started_monotonic_ms = process_started_ms;
   crash_reports.attestation_required = config.attestation_required;
 }
@@ -397,6 +409,12 @@ int Application::Run(int argc, char** argv) {
   // Ingress outlives shutdown: deferred response owners may still hold its
   // transports until the handoff writers have joined.
   std::unique_ptr<HttpsListener> https;
+  AdmissionGate gate;
+  if (!gate.Open()) {
+    base::LogError("app", "Inherited admission gate is invalid");
+    shutdown.Complete();
+    return 2;
+  }
   bool accept_failed = false;
   if (HttpsListener::Enabled()) {
     https = std::make_unique<HttpsListener>();
@@ -405,9 +423,9 @@ int Application::Run(int argc, char** argv) {
       shutdown.Complete();
       return 2;
     }
-    accept_failed = !https->Run();
+    accept_failed = !https->Run(&gate);
   } else {
-    accept_failed = !app::RunAcceptLoop(server, &worker_pool, &api_telemetry);
+    accept_failed = !app::RunAcceptLoop(server, &worker_pool, &api_telemetry, gate, response_handoff);
   }
 
   shutdown.Complete();

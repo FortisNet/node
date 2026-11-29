@@ -399,6 +399,7 @@ class RobinhoodSpotBatch {
   const providers::RobinhoodAsset* RobinhoodAssetForFlight(size_t flight_index) const;
   bool RobinhoodCachedQuote(const char* address, int64_t now, double* price) const;
   void SaveRobinhoodQuote(const char* address, double price, int64_t now);
+  void SweepExpired(int64_t now);
   void SubmitRobinhoodQuote(size_t group_index, size_t position, size_t batch_index,
                                                    const char* path, bool catalog_request);
   void FailRobinhoodGroup(size_t group_index, bool transport_failure);

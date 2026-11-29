@@ -100,6 +100,10 @@ bool PriceHistoryService::Register(http::HttpRouter& router, http::HttpResponseH
   return RegisterPriceHistoryRoutes(router, &impl_->route);
 }
 
+void PriceHistoryService::SweepExpiredCaches() {
+  SweepExpiredPriceHistoryPolicy(&impl_->route);
+}
+
 void PriceHistoryService::Stop() {
   impl_->Stop();
 }

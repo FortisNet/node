@@ -109,6 +109,7 @@ class PriceHistoryService {
   // not serve with this router.
   bool Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff);
   void Stop();
+  void SweepExpiredCaches();
   // The TypeScript PricesFacet.history(id, 'usd', from, to, interval,
   // {foreground: false}) for the operation candle repair job. A CoinGecko
   // id's window is filled (or answered from coverage) by the backfill owner;

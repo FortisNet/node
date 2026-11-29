@@ -4,10 +4,13 @@
 #include "log.h"
 
 #include "api_telemetry.h"
+#include "clock.h"
 #include "play_integrity_enrollment.h"
 #include "shutdown_signal.h"
 #include "threading.h"
 
+#include <charconv>
+#include <cstring>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -211,17 +214,61 @@ int ListenOnPort(unsigned port, int backlog) {
   return -1;
 }
 
-bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* telemetry) {
+bool AdmissionGate::Open() {
+  const char* value = getenv("FORTIS_ACTIVATION_FD");
+  if (!value) return true;
+  if (!getenv("FORTIS_LISTEN_FDS")) return false;
+  const char* end = value + std::strlen(value);
+  int descriptor = -1;
+  const auto parsed = std::from_chars(value, end, descriptor);
+  sockaddr_storage peer{};
+  socklen_t length = sizeof(peer);
+  int type = 0;
+  socklen_t type_size = sizeof(type);
+  if (parsed.ec != std::errc{} || parsed.ptr != end || descriptor < 3 ||
+      getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &type, &type_size) != 0 || type != SOCK_STREAM ||
+      getpeername(descriptor, reinterpret_cast<sockaddr*>(&peer), &length) != 0 || peer.ss_family != AF_UNIX ||
+      fcntl(descriptor, F_SETFD, FD_CLOEXEC) != 0) return false;
+  control_.reset(descriptor);
+  probe_.reset(ListenOnPort(8083, 16));
+  if (probe_.get() < 0) return false;
+  const int flags = fcntl(probe_.get(), F_GETFL);
+  sockaddr_in loopback{};
+  length = sizeof(loopback);
+  return flags >= 0 && fcntl(probe_.get(), F_SETFL, flags | O_NONBLOCK) == 0 &&
+         getsockname(probe_.get(), reinterpret_cast<sockaddr*>(&loopback), &length) == 0 &&
+         loopback.sin_addr.s_addr == htonl(INADDR_LOOPBACK);
+}
+
+bool AdmissionGate::Refresh() {
+  if (control_.get() < 0) return true;
+  char value = 0;
+  const auto received = recv(control_.get(), &value, 1, MSG_DONTWAIT);
+  if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return true;
+  if (received != 1 || value != '1') return false;
+  probe_.reset();
+  control_.reset();
+  return true;
+}
+
+bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* telemetry, AdmissionGate& gate,
+                   http::ResponseHandoff& responses) {
   HttpWorkerPool& worker_pool = *pool;
   operations::ApiTelemetry& api_telemetry = *telemetry;
   unsigned accept_exhaustions = 0;
   while (!ShutdownRequested()) {
+    if (!gate.Refresh()) return false;
+    pollfd listener{gate.Listener(server), POLLIN, 0};
+    const int ready = poll(&listener, 1, 50);
+    if (ready < 0 && errno != EINTR) return false;
+    if (listener.revents & (POLLERR | POLLNVAL)) return false;
+    if (!(listener.revents & POLLIN) || ShutdownRequested()) continue;
     sockaddr_in peer{};
     socklen_t peer_length = sizeof(peer);
-    const int client = accept(server, reinterpret_cast<sockaddr*>(&peer), &peer_length);
+    const int client = accept(listener.fd, reinterpret_cast<sockaddr*>(&peer), &peer_length);
     if (client < 0) {
       const int error = errno;
-      if (error == EINTR || error == ECONNABORTED) continue;
+      if (error == EINTR || error == ECONNABORTED || error == EAGAIN || error == EWOULDBLOCK) continue;
       if (error == ENFILE || error == EMFILE || error == ENOBUFS || error == ENOMEM) {
         // Leave the listener and workers running so completed requests can
         // release sockets. Back off instead of spinning on a full table.
@@ -235,6 +282,10 @@ bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* t
       }
       fortis::base::LogErrno(fortis::base::LogLevel::kError, "app", "accept", errno);
       return false;
+    }
+    if (ShutdownRequested()) {
+      close(client);
+      break;
     }
     accept_exhaustions = 0;
     char remote_ip[INET_ADDRSTRLEN]{};
@@ -256,6 +307,16 @@ bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* t
              sizeof(worker_pool.pending[tail].remote_ip), "%s", remote_ip);
     ++worker_pool.count;
     worker_pool.available.Signal();
+  }
+  auto& clock = fortis::base::SystemClock();
+  const auto deadline = clock.MonotonicMs() + kHttpDrainMs;
+  while (clock.MonotonicMs() < deadline) {
+    fortis::base::UniqueLock lock(pool->mutex);
+    bool idle = pool->count == 0;
+    for (int client : pool->active_clients) idle = idle && client < 0;
+    lock.Unlock();
+    if (idle && !responses.HasPending()) break;
+    (void)poll(nullptr, 0, 10);
   }
   return true;
 }

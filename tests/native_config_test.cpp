@@ -93,6 +93,11 @@ int main() try {
   assert(!config.split_price_store);
   const Entry split[] = {canary[0], canary[1], {"FORTIS_SPLIT_PRICE_STORE", "1"}};
   assert(load(split, 3, &config, error) && config.split_price_store);
+  assert(config.price_memory_cache_max_age_seconds == 60);
+  const Entry shorter[] = {split[0], split[1], split[2], {"FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS", "15"}};
+  assert(load(shorter, 4, &config, error) && config.price_memory_cache_max_age_seconds == 15);
+  const Entry invalid_cache_age[] = {{"FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS", "4"}};
+  assert(!load(invalid_cache_age, 1, &config, error));
   assert(!load(split + 2, 1, &config, error));
   const Entry bad_split[] = {canary[0], canary[1], {"FORTIS_SPLIT_PRICE_STORE", "yes"}};
   assert(!load(bad_split, 3, &config, error));

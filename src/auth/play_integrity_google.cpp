@@ -671,6 +671,19 @@ void PlayIntegrityGoogleClient::ReleaseSlot() {
   --in_flight_;
 }
 
+void PlayIntegrityGoogleClient::SweepExpiredCache() {
+  fortis::base::UniqueLock lock(mutex_, fortis::base::kTryToLock);
+  if (!lock.locked()) return;
+  const int64_t now = MonotonicMs();
+  if (have_token_ && now >= refresh_at_ms_) {
+    mbedtls_platform_zeroize(access_token_, sizeof(access_token_));
+    have_token_ = false;
+  }
+  if (!replay_) return;
+  for (size_t i = 0; i < kPlayReplayCacheEntries; ++i)
+    if (replay_[i].expires_ms && replay_[i].expires_ms <= now) replay_[i] = {};
+}
+
 // Remembers SHA-256(integrity token) for the verdict's acceptance window
 // (max_age_ms + max_future_skew_ms); the token itself is never stored. A
 // token is burned on first submission, whatever Google answers: a retry

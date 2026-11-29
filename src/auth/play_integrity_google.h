@@ -289,6 +289,7 @@ class PlayIntegrityGoogleClient {
   // VerifyPlayIntegrityVerdict with the requestHash computed from
   // (challenge, "android", package, appVersion). Thread-safe.
   PlayDecodeResult Decode(const PlayDecodeInput& input);
+  void SweepExpiredCache();
 
   // Counters for tests and future metrics (no secret content).
   uint64_t oauth_exchanges() const;

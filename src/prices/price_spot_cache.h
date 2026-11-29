@@ -3,6 +3,7 @@
 #include <memory>
 #include "kv_store.h"
 #include "ownership.h"
+#include "clock.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -100,7 +101,9 @@ class PriceSpotCache {
   ~PriceSpotCache();
   PriceSpotCache(const PriceSpotCache&) = delete;
   PriceSpotCache& operator=(const PriceSpotCache&) = delete;
-  bool EnableMemory();
+  bool EnableMemory(uint32_t max_age_seconds, base::Clock& clock = base::SystemClock());
+  // Return the number of empty allocation pages released.
+  size_t SweepMemory();
   uint64_t MemoryHits() const;
   uint64_t ContractMemoryHits() const;
 

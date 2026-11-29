@@ -4,6 +4,7 @@
 #include "shutdown_signal.h"
 #include <cassert>
 #include <charconv>
+#include <cstdio>
 #include <cstring>
 #include <unistd.h>
 
@@ -11,9 +12,13 @@ namespace {
 void healthy(const fortis::http::HttpRequest&, fortis::http::HttpReply& reply, void*) {
   reply.Send(fortis::http::JsonResponse(200, "OK", "{\"ok\":true}"));
 }
-void deferred(const fortis::http::HttpRequest&, fortis::http::HttpReply& reply, void*) {
+void deferred(const fortis::http::HttpRequest& request, fortis::http::HttpReply& reply, void*) {
   reply.Send(fortis::http::JsonResponse(200, "OK", "deferred"));
-  reply.Defer(20);
+  if (std::strcmp(request.path, "/drain") == 0) {
+    puts("drain request admitted");
+    fflush(stdout);
+    reply.Defer(300);
+  } else reply.Defer(20);
 }
 void reserved(const fortis::http::HttpRequest& request, fortis::http::HttpReply& reply, void* opaque) {
   auto& handoff = *static_cast<fortis::http::ResponseHandoff*>(opaque);
@@ -39,6 +44,7 @@ int main(int argc, char** argv) {
   router.SetResponseHandoff(&handoff);
   assert(health.Add("GET", "/healthz", healthy));
   assert(router.Add("GET", "/deferred", deferred));
+  assert(router.Add("GET", "/drain", deferred));
   assert(router.Add("GET", "/reserved", reserved, &handoff));
   assert(router.Add("GET", "/timeout", reserved, &handoff));
   app::HttpWorkerPool workers;

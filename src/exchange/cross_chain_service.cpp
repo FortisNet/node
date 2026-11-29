@@ -1517,6 +1517,10 @@ bool CrossChainService::Register(http::HttpRouter& router, http::HttpResponseHan
          router.Add<&Impl::StatusRoute>("POST", "/v1/exchange/cross-chain/status", *impl_);
 }
 
+void CrossChainService::SweepExpiredCaches() {
+  impl_->deposits.SweepExpired(static_cast<double>(impl_->Now()));
+}
+
 void CrossChainService::Stop() {
   if (!impl_) return;
   fortis::base::UniqueLock lock(impl_->mutex);

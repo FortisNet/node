@@ -150,6 +150,11 @@ bool TokenService::Register(http::HttpRouter& router, http::HttpResponseHandoff&
   return ok && impl_->routes.Register(router);
 }
 
+void TokenService::SweepExpiredCaches() {
+  impl_->robinhood.SweepExpired();
+  impl_->swr.SweepExpiredPolicy();
+}
+
 void TokenService::Stop() {
   if (!impl_) return;
   // The spot owner keeps its own catalog again before the client goes.

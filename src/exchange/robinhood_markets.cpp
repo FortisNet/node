@@ -646,7 +646,10 @@ Outcome StockClient::Document(uint64_t deadline_ms, std::shared_ptr<const Snapsh
     }
     // Join the request in flight: its result is this read's result.
     const uint64_t seen = flight->generation;
-    if (!WaitLocked(deadline_ms, &flight->generation, seen)) {
+    ++flight->waiters;
+    const bool completed = WaitLocked(deadline_ms, &flight->generation, seen);
+    --flight->waiters;
+    if (!completed) {
       lock.Unlock();
       outcome.failure = Failure::kError;
       return outcome;
@@ -692,6 +695,29 @@ Outcome StockClient::Document(uint64_t deadline_ms, std::shared_ptr<const Snapsh
   ++flight->generation;
   changed_.Broadcast();
   return outcome;
+}
+
+size_t StockClient::SweepExpired(uint64_t oldest_quote_issued) {
+  std::shared_ptr<const Snapshot> expired_assets, expired_actions;
+  fortis::base::UniqueLock lock(mutex_, fortis::base::kTryToLock);
+  if (!lock.locked()) return 0;
+  const int64_t now = Now();
+  if (assets_ && assets_->until_ms <= now && !assets_flight_.running && !assets_flight_.waiters)
+    expired_assets = std::move(assets_);
+  if (actions_ && actions_->until_ms <= now && !actions_flight_.running && !actions_flight_.waiters)
+    expired_actions = std::move(actions_);
+  size_t released = (expired_assets ? 1 : 0) + (expired_actions ? 1 : 0);
+  for (size_t i = 0; quotes_ && i < kQuoteEntries; ++i) {
+    auto& entry = quotes_[i];
+    if (entry.json && entry.until_ms <= now && !entry.running && !entry.waiters &&
+        entry.finished <= oldest_quote_issued) {
+      entry.json.reset();
+      entry.length = 0;
+      entry.has_result = false;
+      ++released;
+    }
+  }
+  return released;
 }
 
 uint64_t StockClient::AssetsGeneration() {

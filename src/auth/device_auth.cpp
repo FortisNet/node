@@ -671,6 +671,18 @@ void ConfigureDesktopAttestation(bool required) { g_desktop_attestation_required
 
 bool DesktopAttestationRequired() { return g_desktop_attestation_required; }
 
+void SweepSnapshotAuthCache() {
+  fortis::base::UniqueLock lock(snapshot_auth_mutex, fortis::base::kTryToLock);
+  if (!lock.locked()) return;
+  const uint64_t now = snapshot_auth_monotonic_ms();
+  if (!now) return;
+  for (auto& slot : snapshot_auth_slots) {
+    if (slot.entry.store_epoch && now >= slot.entry.checked_monotonic_ms &&
+        now - slot.entry.checked_monotonic_ms >= static_cast<uint64_t>(kSnapshotAuthTtlMs))
+      slot.entry = {};
+  }
+}
+
 SnapshotAuthStats ReadSnapshotAuthStats() {
   return {(snapshot_auth_stats.hits).load(std::memory_order_relaxed),
           (snapshot_auth_stats.misses).load(std::memory_order_relaxed),

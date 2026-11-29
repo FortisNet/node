@@ -283,6 +283,7 @@ void* sample_history(void* opaque) {
   uint64_t last_disk_sample = 0;
   for (;;) {
     OperationsRouteContext* context = sampler->context;
+    if (context->sweep_request_caches) context->sweep_request_caches(context->request_cache_context);
     if (context->router) context->router->ReportRequestAuditCounters();
     int64_t rss = 0;
     FortisGuestAllocatorStats allocator{};

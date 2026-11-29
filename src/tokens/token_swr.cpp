@@ -42,6 +42,11 @@ bool PeekEnvelope(storage::KvStore* kv, const char* key, int64_t now_ms, uint8_t
 
 Cache::Cache(storage::KvStore* kv, const Seams* seams) : kv_(kv), seams_(seams), mutex_() {}
 
+void Cache::SweepExpiredPolicy() {
+  fortis::base::UniqueLock lock(mutex_, fortis::base::kTryToLock);
+  if (lock.locked()) policy_.SweepExpired(Now());
+}
+
 
 int64_t Cache::Now() const {
   if (seams_ && seams_->clock) {

@@ -59,6 +59,16 @@ void RobinhoodSpotBatch::SaveRobinhoodQuote(const char* address, double price, i
   entry.price = price; entry.until_ms = now + 15000;
 }
 
+void RobinhoodSpotBatch::SweepExpired(int64_t now) {
+  for (auto& entry : robinhood_quote_cache)
+    if (entry.used && entry.until_ms <= now) entry = {};
+  if (robinhood_catalog_until_ms > now) return;
+  for (const auto& group : robinhood_groups)
+    if (group.used) return;  // Continuing batches can still resolve their asset against this catalog.
+  robinhood_catalog.count = 0;
+  robinhood_catalog_until_ms = 0;
+}
+
 void RobinhoodSpotBatch::SubmitRobinhoodQuote(size_t group_index, size_t position, size_t batch_index,
                                                    const char* path, bool catalog_request) {
   auto& config = runtime_.config;

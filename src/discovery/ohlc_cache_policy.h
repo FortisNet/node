@@ -48,6 +48,7 @@ class OhlcCachePolicy {
   void RecordMissFailure(const char* key, int64_t now_ms, bool lane_busy, int status);
   // SwrCache.invalidate(): drops both windows for the key.
   void Invalidate(const char* key);
+  void SweepExpired(int64_t now_ms);
   size_t entry_count() const;
 
  private:

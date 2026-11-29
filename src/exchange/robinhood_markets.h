@@ -129,12 +129,14 @@ class StockClient {
   //    body fails parseAssets (assets() would throw) or does not flatten.
   bool FreshCatalog(providers::RobinhoodAssetCatalog* out);
   bool AdoptCatalog(const uint8_t* body, size_t length, providers::RobinhoodAssetCatalog* out);
+  size_t SweepExpired(uint64_t oldest_quote_issued = kNotIssued);
 
  private:
   struct Flight {
     bool running = false;
     uint64_t generation = 0;
     Outcome result;
+    unsigned waiters = 0;
   };
   struct QuoteEntry {
     bool used = false;

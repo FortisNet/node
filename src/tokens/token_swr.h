@@ -95,6 +95,7 @@ class Cache {
   // (TypeScript rethrows the stored error: 429 for a LaneBusyError).
   bool MissHeld(const char* key, int64_t now_ms, int* status);
   void HoldMiss(const char* key, int64_t now_ms, bool lane_busy, int status);
+  void SweepExpiredPolicy();
 
  private:
   void PolicyKey(const char* key, char output[discovery::kOhlcCachePolicyKeyBytes]) const;

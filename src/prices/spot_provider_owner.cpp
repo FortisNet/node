@@ -319,6 +319,7 @@ void SpotRuntime::OwnerLoop() {
   auto& slots = requests.slots;
   auto& flights = flight_table.flights;
   auto& groups = jupiter.groups;
+  uint64_t next_cache_sweep = MonotonicMs() + 5000;
   for (;;) {
     fortis::base::UniqueLock lock(mutex);
     const bool stopping = stop_requested;
@@ -328,7 +329,12 @@ void SpotRuntime::OwnerLoop() {
       for (size_t i = 0; i < kSpotProviderOwnerMaxRequests; ++i)
         if (requests.IsState(i, SlotState::kQueued)) requests.ProcessQueued(i);
     }
-    requests.CancelOrExpire(MonotonicMs(), stopping);
+    const auto now = MonotonicMs();
+    requests.CancelOrExpire(now, stopping);
+    if (!stopping && now >= next_cache_sweep) {
+      robinhood.SweepExpired(wall_ms());
+      next_cache_sweep = now + 5000;
+    }
     ProviderPoll();
     DrainResults(stopping);
     if (!stopping) {

@@ -67,6 +67,18 @@ void OhlcCachePolicy::ReleaseIfIdle(Entry* entry) {
     *entry = Entry{};
 }
 
+void OhlcCachePolicy::SweepExpired(int64_t now_ms) {
+  for (auto& entry : entries_) {
+    if (!entry.used) continue;
+    if (entry.backoff_until_ms <= now_ms) entry.backoff_until_ms = 0;
+    if (entry.miss_until_ms <= now_ms) {
+      entry.miss_until_ms = 0;
+      entry.miss_status = 0;
+    }
+    ReleaseIfIdle(&entry);
+  }
+}
+
 bool OhlcCachePolicy::AllowRevalidate(const char* key, int64_t now_ms) {
   Entry* entry = Find(key);
   if (!entry || !entry->backoff_until_ms) return true;

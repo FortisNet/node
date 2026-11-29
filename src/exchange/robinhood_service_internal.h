@@ -143,7 +143,7 @@ struct RobinhoodService::Impl {
   void Capabilities(const http::HttpRequest& request, http::HttpReply& reply);
   void Read(const http::HttpRequest& request, http::HttpReply& reply, Kind kind);
   void Write(const http::HttpRequest& request, http::HttpReply& reply, Kind kind);
-  Job* Reserve(http::HttpReply& reply, const Policy& policy);
+  Job* Reserve(http::HttpReply& reply, const Policy& policy, bool issues_quote = false);
   void Dispatch(http::HttpReply& reply, Job* job);
   void Release(Job* job);
   static void* WorkerMain(void* opaque);

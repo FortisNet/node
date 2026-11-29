@@ -141,6 +141,28 @@ flowchart TD
 ```
 
 
+### Caching
+
+The node reuses service data while it handles a live request. For example,
+an authenticated spot-price request can reuse a stored quote for the
+requested asset and currency. The node still checks access and builds the
+response for that request. Quotes are stored on the persistent volume. The
+optional split price store adds a bounded in-memory quote table, which
+fills again after a restart.
+The node sweeps expired quote copies every five seconds and frees empty
+groups. Set the maximum RAM lifetime with
+`FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS` (default 60 seconds).
+Node housekeeping also clears expired provider responses and
+authorization state on their respective deadlines.
+
+Node OS has its own HTTPS maintenance cache. It can replay a fresh copy of
+one public feature document briefly during an update or rollback. During
+normal operation, the node accepts HTTPS directly from the host's
+listening socket. Wallet requests and AI conversations use the live API.
+The host's three-second lifetime and memory ceiling apply to its maintenance
+cache. The node's internal caches have their own limits.
+[Caching flows, freshness, memory limits, and troubleshooting](docs/caching.md)
+
 ### A price
 
 Fresh cache entries avoid an upstream request. Stale entries can be served with
@@ -250,6 +272,11 @@ handed to Node OS to be signed and published
 [docs/native-runtime.md](docs/native-runtime.md) describes the release
 build and what the node expects from its host.
 
+New release manifests request host interface 2 for private readiness before
+public activation. For a host that still offers interface 1, build with
+`FORTIS_RELEASE_HOST_INTERFACE=1 make native-release VERSION=1.2.3`.
+[Update handover](docs/node-updates.md#update-handover)
+
 To make a build selectable by commit on Node OS, build from a clean commit
 on `main` with `VERSION="commit-$(git rev-parse HEAD)"` and send it through
 the signing workflow. The signed manifest records the full source commit.
@@ -313,6 +340,7 @@ Provider key files, and any backup that contains them, are secrets.
 | [docs/api-paths.md](docs/api-paths.md) | API versioning, service directories and canonical paths |
 | [docs/node-home.md](docs/node-home.md) | Node services, startup switches, and the service report |
 | [docs/node-updates.md](docs/node-updates.md) | How a running node is updated |
+| [docs/caching.md](docs/caching.md) | HTTPS handover, service caches, freshness, memory limits, examples, and troubleshooting |
 | [docs/provider-evidence-plan.md](docs/provider-evidence-plan.md) | Ethereum RPC fallback configuration, data provenance, and the balance proof pilot |
 | [Wallet continuity and recovery plan](https://github.com/FortisNet/node-os/blob/main/docs/wallet-recovery-plan.md) | Proposed wallet failover, sync recovery and host restore |
 | [TODO.md](TODO.md) | Deferred network, release and platform work |

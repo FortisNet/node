@@ -529,6 +529,14 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
     config->split_price_store = !prices_disabled;
   }
+  if (const char* max_age = lookup(context, "FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS")) {
+    double seconds = 0;
+    if (!integral_number(max_age, &seconds) || seconds < 5 || seconds > 3600) {
+      set_error(error, error_capacity, "FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS must be an integer from 5 to 3600");
+      return false;
+    }
+    config->price_memory_cache_max_age_seconds = static_cast<uint32_t>(seconds);
+  }
   const char* news_canary = lookup(context, "FORTIS_NATIVE_NEWS_CANARY");
   if (news_canary && *news_canary && strcmp(news_canary, "0") != 0) {
     if (strcmp(news_canary, "1") != 0) {

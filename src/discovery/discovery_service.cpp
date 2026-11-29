@@ -77,6 +77,11 @@ base::Result<DiscoveryService> DiscoveryService::Create(
   return base::Status(base::StatusCode::kResourceExhausted, "discovery allocation");
 }
 
+void DiscoveryService::SweepExpiredCaches() {
+  fortis::base::UniqueLock lock(impl_->workspace->mutex, fortis::base::kTryToLock);
+  if (lock.locked()) impl_->cache.SweepExpiredPolicy();
+}
+
 bool DiscoveryService::Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff) {
   if (impl_->route.handoff) return false;
   impl_->route.handoff = &handoff;

@@ -91,6 +91,10 @@ class NativeReleaseTest(unittest.TestCase):
             self.assertTrue(text.startswith('format=2\n'))
             self.assertIn('source_commit=' + 'a'*40, text)
             self.assertIn('build_inputs_sha256=' + 'b'*64, text)
+            gated = release.manifest(directory, 'gated', 'a'*40, 'b'*64, host_interface='2')
+            self.assertIn('host_interface=2\n', gated)
+            with self.assertRaises(ValueError):
+                release.manifest(directory, 'unsupported', host_interface='3')
             with self.assertRaises(ValueError):
                 release.manifest(directory, 'new', 'not-a-commit', 'b'*64)
 

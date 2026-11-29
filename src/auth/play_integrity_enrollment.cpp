@@ -399,6 +399,10 @@ PlayIntegrityGoogleClient* RuntimePlayIntegrityClient() {
   return (g_client).load(std::memory_order_acquire);
 }
 
+void SweepPlayIntegrityRuntimeCache() {
+  if (auto* client = RuntimePlayIntegrityClient()) client->SweepExpiredCache();
+}
+
 void StopPlayIntegrityRuntime() {
   g_started = false;
   PlayIntegrityGoogleClient* client = (g_client).exchange(nullptr, std::memory_order_acq_rel);

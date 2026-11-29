@@ -312,7 +312,7 @@ void test_memory_publication_and_reopen() {
   KvStore store;
   assert(store.Open(directory));
   PriceSpotCache cache(store);
-  assert(cache.EnableMemory());
+  assert(cache.EnableMemory(60));
   constexpr int64_t now = 1700000000000;
   const char* id = "eip155:1:erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
   auto item = quote(id, 1.25, now);
@@ -338,8 +338,47 @@ void test_memory_publication_and_reopen() {
   remove_store_files(directory);
 }
 
+void test_memory_age_releases_empty_page_and_reloads_durable_quote() {
+  struct CacheClock final : fortis::base::Clock {
+    int64_t NowMs() override { return 1700000000000 + static_cast<int64_t>(elapsed); }
+    uint64_t MonotonicMs() override { return elapsed; }
+    uint64_t elapsed = 0;
+  } clock;
+  char directory[] = "/tmp/fortis-price-cache-sweep-XXXXXX";
+  assert(mkdtemp(directory));
+  KvStore store;
+  assert(store.Open(directory));
+  PriceSpotCache cache(store);
+  assert(cache.EnableMemory(5, clock));
+  auto item = quote("sweep-a", 2.5, clock.NowMs());
+  assert(cache.StoreProviderBatch("usd", "coingecko", &item, 1, nullptr, 0, true, clock.NowMs()) ==
+         PriceSpotStoreStatus::kStored);
+
+  clock.elapsed = 4999;
+  assert(cache.SweepMemory() == 0);
+  assert(cache.Lookup("usd", "sweep-a", clock.NowMs()).value.price == 2.5);
+  assert(cache.MemoryHits() == 1);
+  clock.elapsed = 5000;
+  assert(cache.SweepMemory() == 1);
+  assert(cache.SweepMemory() == 0);
+  const auto from_disk = cache.Lookup("usd", "sweep-a", clock.NowMs());
+  assert(from_disk.state == PriceSpotLookupState::kFresh && from_disk.value.price == 2.5);
+  assert(cache.MemoryHits() == 1);
+  assert(cache.Lookup("usd", "sweep-a", clock.NowMs()).value.price == 2.5);
+  assert(cache.MemoryHits() == 2);
+
+  clock.elapsed = 10000;
+  // Lookups enforce the age limit even before the next maintenance pass.
+  assert(cache.Lookup("usd", "sweep-a", clock.NowMs()).value.price == 2.5);
+  assert(cache.MemoryHits() == 2);
+  store.Close();
+  assert(cache.SweepMemory() == 1);
+  remove_store_files(directory);
+}
+
 int main() {
   test_memory_publication_and_reopen();
+  test_memory_age_releases_empty_page_and_reloads_durable_quote();
   test_fresh_stale_negative_floor_restart_and_bounds();
   test_monotonic_floor_and_warm_ttl();
   test_one_frame_for_a_hundred_ids();

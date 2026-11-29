@@ -1267,6 +1267,11 @@ void handle_ohlc(int client, const http::HttpRequest& request, bool head, void* 
 }
 }  // namespace
 
+void SweepExpiredPriceHistoryPolicy(const PriceHistoryRouteContext* context) {
+  fortis::base::UniqueLock lock(ohlc_cache_mutex, fortis::base::kTryToLock);
+  if (lock.locked()) ohlc_policy.SweepExpired(ohlc_now_ms(context));
+}
+
 bool RegisterPriceHistoryRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context) {
   if (!context || !context->series || !context->owner || !context->ohlc_owner ||
       !context->kv || !context->handoff) return false;

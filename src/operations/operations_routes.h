@@ -46,6 +46,8 @@ struct OperationsRouteContext {
   const fortis::storage::KvStore* price_store = nullptr;
   void (*sample_price_memory_hits)(void*, uint64_t&, uint64_t&) = nullptr;
   void* price_cache_context = nullptr;
+  void (*sweep_request_caches)(void*) = nullptr;
+  void* request_cache_context = nullptr;
   ErrorBoard* errors = nullptr;
   bool error_reports_attestation_required = false;
 };

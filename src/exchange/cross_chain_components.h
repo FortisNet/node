@@ -37,6 +37,17 @@ class DepositTracker {
   DepositTracker(const DepositTracker&) = delete;
   DepositTracker& operator=(const DepositTracker&) = delete;
   NearCatalog& Catalog() { return catalog_; }
+  void SweepExpired(double now) {
+    fortis::base::UniqueLock lock(catalog_.mutex, fortis::base::kTryToLock);
+    if (!lock.locked() || !catalog_.loaded || catalog_.expires_at > now) return;
+    auto retired = catalog_.arena;
+    catalog_.arena = {};
+    catalog_.loaded = false;
+    catalog_.tokens = nullptr;
+    catalog_.count = 0;
+    lock.Unlock();
+    codec::tj::FreeArena(retired);
+  }
   Outcome Track(size_t provider, ProviderContext& context, Arena& arena, const StatusRequest& request, Value** status) {
     context.near_catalog = &catalog_;
     return registry_.At(provider).Status(context, arena, request, status);

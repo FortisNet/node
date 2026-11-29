@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "cross_chain_providers.h"
+#include "cross_chain_components.h"
 #include "cross_chain_service.h"
 #include "module_configs.h"
 #include "native_config.h"
@@ -264,6 +265,19 @@ int main(int argc, char** argv) {
   printf("cross-chain providers: %zu configurations byte-identical, %zu refusals matched, %zu asserted "
          "difference, %zu request bodies\n",
          matched, refusals, differences, bodies);
+  {
+    cc::DepositTracker tracker;
+    auto& catalog = tracker.Catalog();
+    catalog.arena = tj::GrowingArena(tj::kArenaBlockBytes);
+    catalog.tokens = static_cast<cc::NearToken*>(catalog.arena.Alloc(sizeof(cc::NearToken)));
+    catalog.count = 1;
+    catalog.expires_at = 300000;
+    catalog.loaded = catalog.tokens != nullptr;
+    tracker.SweepExpired(299999);
+    check(catalog.loaded && catalog.tokens, "unexpired NEAR catalog retained");
+    tracker.SweepExpired(300000);
+    check(!catalog.loaded && !catalog.tokens && !catalog.count && !catalog.arena.base, "expired NEAR catalog released");
+  }
   tj::FreeArena(arena);
   free(data);
   if (g_failures) {

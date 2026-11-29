@@ -197,6 +197,7 @@ class CrossChainService {
   static base::Result<CrossChainService> Create(const CrossChainConfig& config, CrossChainServiceDeps deps,
                                       const CrossChainServiceSeams* seams = nullptr);
   bool Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff);
+  void SweepExpiredCaches();
   // Waits until no job is queued or running (tests).
   bool WaitIdle(uint32_t timeout_ms);
 

@@ -136,6 +136,7 @@ bool StartPlayIntegrityRuntime(const PlayIntegrityRuntimeConfig& config, char* e
                                size_t error_capacity);
 PlayIntegrityGoogleClient* RuntimePlayIntegrityClient();
 void StopPlayIntegrityRuntime();
+void SweepPlayIntegrityRuntimeCache();
 
 // ---- Route admission -----------------------------------------------------------
 //

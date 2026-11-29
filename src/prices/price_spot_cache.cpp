@@ -345,25 +345,51 @@ bool AddTtl(int64_t now_ms, int64_t ttl, int64_t* expires) {
 // collisions. The generation fences reads across durable-store recovery.
 struct PriceSpotCache::Memory {
   static constexpr size_t kSlots = 4096;
+  static constexpr size_t kSlotsPerPage = 16;
   struct Entry {
     uint64_t epoch = 0;
+    uint64_t cached_at_ms = 0;
     int64_t expires = 0;
     int64_t received = 0;
     int64_t observed = 0;
     char key[kKeyCapacity]{};
     uint8_t bytes[kEncodedBytes]{};
   };
+  struct Page { Entry entries[kSlotsPerPage]{}; };
+  struct PageDeleter {
+    void operator()(Page* page) const { base::Delete(page); }
+  };
+  explicit Memory(uint32_t max_age_seconds, base::Clock& source)
+      : max_age_ms(static_cast<uint64_t>(max_age_seconds) * 1000), clock(source) {}
+
+  const uint64_t max_age_ms;
+  base::Clock& clock;
   fortis::base::Mutex mutex;
   uint64_t revision = 0;
   std::atomic<uint64_t> hits{0};
   std::atomic<uint64_t> contract_hits{0};
-  Entry entries[kSlots]{};
+  std::unique_ptr<Page, PageDeleter> pages[kSlots / kSlotsPerPage]{};
 
-  Entry& Slot(uint64_t hash) { return entries[hash % kSlots]; }
+  const Entry* Slot(uint64_t hash) const {
+    const size_t slot = hash % kSlots;
+    const auto& page = pages[slot / kSlotsPerPage];
+    return page ? &page->entries[slot % kSlotsPerPage] : nullptr;
+  }
+  bool Current(const Entry& entry, uint64_t epoch, int64_t wall_ms, uint64_t now_ms) const {
+    return epoch && entry.epoch == epoch && (!entry.expires || wall_ms < entry.expires) &&
+           now_ms >= entry.cached_at_ms && now_ms - entry.cached_at_ms < max_age_ms;
+  }
   void Put(uint64_t hash, uint64_t epoch, const char* key, const void* bytes,
-           int64_t expiry, int64_t received, int64_t observed) {
-    auto& entry = Slot(hash);
+           int64_t expiry, int64_t received, int64_t observed, uint64_t now_ms) {
+    const size_t slot = hash % kSlots;
+    auto& page = pages[slot / kSlotsPerPage];
+    if (!page) {
+      page.reset(base::New<Page>());
+      if (!page) return;  // The durable store remains available.
+    }
+    auto& entry = page->entries[slot % kSlotsPerPage];
     entry.epoch = epoch;
+    entry.cached_at_ms = now_ms;
     entry.expires = expiry;
     entry.received = received;
     entry.observed = observed;
@@ -380,10 +406,34 @@ PriceSpotCache::~PriceSpotCache() {
   memory_.reset();
 }
 
-bool PriceSpotCache::EnableMemory() {
+bool PriceSpotCache::EnableMemory(uint32_t max_age_seconds, base::Clock& clock) {
   if (memory_) return true;
-  memory_.reset(fortis::base::New<Memory>());
+  if (!max_age_seconds) return false;
+  memory_.reset(fortis::base::New<Memory>(max_age_seconds, clock));
   return memory_ != nullptr;
+}
+
+size_t PriceSpotCache::SweepMemory() {
+  if (!memory_) return 0;
+  fortis::base::LockGuard lock(memory_->mutex);
+  if (!lock.locked()) return 0;
+  const auto epoch = store_.CacheEpoch();
+  const auto now = memory_->clock.MonotonicMs();
+  const auto wall = memory_->clock.NowMs();
+  size_t released = 0;
+  for (auto& page : memory_->pages) {
+    if (!page) continue;
+    bool keep = false;
+    for (auto& entry : page->entries) {
+      if (memory_->Current(entry, epoch, wall, now)) keep = true;
+      else if (entry.epoch) entry = {};
+    }
+    if (!keep) {
+      page.reset();
+      ++released;
+    }
+  }
+  return released;
 }
 
 uint64_t PriceSpotCache::MemoryHits() const {
@@ -413,13 +463,13 @@ PriceSpotLookup PriceSpotCache::Lookup(const char* fiat, const char* source_id,
   bool from_memory = false;
   if (memory_ && epoch) {
     fortis::base::LockGuard lock(memory_->mutex);
-    const auto& entry = memory_->Slot(identity);
     if (lock.locked()) revision = memory_->revision;
-    if (lock.locked() && entry.epoch == epoch && (!entry.expires || now_ms < entry.expires) &&
-        strcmp(entry.key, key) == 0 && store_.CacheEpoch() == epoch) {
-      memcpy(bytes, entry.bytes, sizeof(bytes));
-      received = entry.received;
-      observed = entry.observed;
+    const auto* entry = lock.locked() ? memory_->Slot(identity) : nullptr;
+    if (entry && memory_->Current(*entry, epoch, now_ms, memory_->clock.MonotonicMs()) &&
+        strcmp(entry->key, key) == 0 && store_.CacheEpoch() == epoch) {
+      memcpy(bytes, entry->bytes, sizeof(bytes));
+      received = entry->received;
+      observed = entry->observed;
       from_memory = true;
       (memory_->hits).fetch_add(1, std::memory_order_relaxed);
       // Canonical contract and chain-token IDs carry a namespace separator.
@@ -457,7 +507,7 @@ PriceSpotLookup PriceSpotCache::Lookup(const char* fiat, const char* source_id,
     fortis::base::LockGuard lock(memory_->mutex);
     if (lock.locked() && epoch == store_.CacheEpoch() && revision == memory_->revision) {
       const int64_t expiry = record.flags & kHasFloor ? record.floor_until : record.fresh_until;
-      memory_->Put(identity, epoch, key, bytes, expiry, received, observed);
+      memory_->Put(identity, epoch, key, bytes, expiry, received, observed, memory_->clock.MonotonicMs());
     }
   }
   if (record.state == kNegative && now_ms < record.fresh_until) {
@@ -704,6 +754,7 @@ PriceSpotStoreStatus PriceSpotCache::StoreProviderBatchInternal(
   if (stored && write_epoch && store_.CacheEpoch() == write_epoch) {
     fortis::base::LockGuard lock(memory_->mutex);
     ++memory_->revision;
+    const auto cached_at = memory_->clock.MonotonicMs();
     for (size_t i = 0; i < item_count; ++i) {
       const char* id = i < quote_count ? quotes[i].source_id : unknown_source_ids[i - quote_count];
       const int64_t observed = i < quote_count ? quotes[i].provider_observed_at_ms : 0;
@@ -711,7 +762,7 @@ PriceSpotStoreStatus PriceSpotCache::StoreProviderBatchInternal(
       const uint64_t identity = IdentityHash(fiat, fiat_length, id, strlen(id));
       memory_->Put(identity, write_epoch, scratch->keys[i], scratch->values[i],
                    scratch->mutations[i].expires_at_ms, has_metadata ? now_ms : 0,
-                   has_metadata ? observed : 0);
+                   has_metadata ? observed : 0, cached_at);
     }
   }
   return stored ? PriceSpotStoreStatus::kStored : PriceSpotStoreStatus::kWriteFailure;

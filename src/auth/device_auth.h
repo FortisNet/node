@@ -83,6 +83,7 @@ struct SnapshotAuthStats {
   uint64_t invalidations;
 };
 SnapshotAuthStats ReadSnapshotAuthStats();
+void SweepSnapshotAuthCache();
 
 struct DeviceCredentials {
   char id[27]{};

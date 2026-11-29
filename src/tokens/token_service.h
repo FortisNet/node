@@ -94,6 +94,7 @@ struct TokenServiceOptions {
 // Factory-created resource handle. Moved-from handles are destruction-only.
 class TokenService {
  public:
+  void SweepExpiredCaches();
   // kActivePrices and kPriceSeal are the two price steps of kDemand on their
   // own, for manual runs (tests); the scheduler runs only kDemand.
   enum class Job : uint8_t {

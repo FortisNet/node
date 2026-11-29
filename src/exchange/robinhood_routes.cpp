@@ -795,15 +795,18 @@ void RobinhoodService::Impl::Read(const http::HttpRequest& request, http::HttpRe
   }
   // TypeScript issues the provider reads as the request arrives; a job
   // queued behind a request that fails shares that failure.
+  Job* job = Reserve(reply, policy, kind == Kind::kInstrument);
+  if (!job) return;
   const uint64_t assets_issued = this->client.AssetsGeneration();
   const uint64_t quote_issued =
       kind == Kind::kInstrument ? this->client.QuoteGeneration() : rh::StockClient::kNotIssued;
   const uint64_t actions_issued =
       kind == Kind::kInstrument ? this->client.ActionsGeneration() : rh::StockClient::kNotIssued;
-  Job* job = Reserve(reply, policy);
-  if (!job) return;
   job->assets_issued = assets_issued;
-  job->quote_issued = quote_issued;
+  {
+    fortis::base::LockGuard lock(mutex);
+    job->quote_issued = quote_issued;
+  }
   job->actions_issued = actions_issued;
   job->kind = kind;
   job->protobuf = AcceptsProtobuf(request);
@@ -882,7 +885,8 @@ void RobinhoodService::Impl::Write(const http::HttpRequest& request, http::HttpR
 }
 
 // Reserves a job; on saturation answers the typed back-pressure 429.
-RobinhoodService::Impl::Job* RobinhoodService::Impl::Reserve(http::HttpReply& reply, const Policy& policy) {
+RobinhoodService::Impl::Job* RobinhoodService::Impl::Reserve(http::HttpReply& reply, const Policy& policy,
+                                                           bool issues_quote) {
   fortis::base::UniqueLock lock(mutex);
   Job* job = nullptr;
   for (Job& candidate : jobs)
@@ -893,6 +897,8 @@ RobinhoodService::Impl::Job* RobinhoodService::Impl::Reserve(http::HttpReply& re
     return nullptr;
   }
   job->used = true;
+  // Protect results until the HTTP worker has recorded its real generation.
+  if (issues_quote) job->quote_issued = 0;
   return job;
 }
 

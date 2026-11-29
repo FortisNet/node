@@ -557,7 +557,9 @@ void ticket_store() {
     TS::Claim claim;
     store.Insert(kTicket, kDevice, 121000, op, strlen(op), 1, 1000);
     check(store.Begin(kTicket, kDevice, 120000, 1, &claim) == TS::kClaimed, "store: claim before expiry");
-    check(store.Pending(130000) == 0, "store: an expired in-flight ticket is pruned");
+    store.SweepExpired(121000);
+    check(store.Pending(120999) == 0 && claim.prepared && claim.length == strlen(op),
+          "store: the timer prunes an expired ticket and the in-flight claim retains its copy");
     store.Finish(claim, false);
     check(store.Pending(130000) == 0, "store: a failed send does not resurrect a pruned ticket");
     store.Insert(kTicket, kDevice, 300000, op, strlen(op), 1, 200000);

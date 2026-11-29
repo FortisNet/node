@@ -408,6 +408,12 @@ void cache() {
   check(r.outcome.ok() && calls(fake) == 1 && contains(r.json, "TSLA"), "fresh at 899,999 ms: no request");
   r.Free();
   g_now = t0 + 900'000;
+  std::shared_ptr<const rh::StockClient::Snapshot> held;
+  g_now -= 1;
+  check(client.Assets(far_deadline(), &held).ok() && held, "an active reader holds the outgoing catalog");
+  ++g_now;
+  check(client.SweepExpired() == 1 && rh::StockClient::Document(held.get()),
+        "expiry drops the cached catalog while an active reader retains its snapshot");
   r = read(client, nullptr);
   check(r.outcome.ok() && calls(fake) == 2 && contains(r.json, "NVDA"), "stale at 900,000 ms: refetched");
   r.Free();

@@ -176,7 +176,7 @@ struct Ingress {
   void Accept(int server, bool encrypted);
   void ScheduleHandshakes(uint64_t now);
   void Reap(uint64_t now);
-  bool Run();
+  bool Run(AdmissionGate* gate = nullptr);
 };
 
 }  // namespace fortis::app::https_detail

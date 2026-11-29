@@ -53,6 +53,7 @@ class TicketStore {
   BeginResult Begin(const char* ticket, const char* device_id, int64_t now_ms, size_t signature_count,
                     Claim* claim);
   void Finish(const Claim& claim, bool delivered);
+  void SweepExpired(int64_t now_ms);
   // Pending tickets after pruning (tests).
   size_t Pending(int64_t now_ms);
 

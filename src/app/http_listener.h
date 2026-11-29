@@ -5,6 +5,7 @@
 // listener (FORTIS_HEALTH_PORT).
 
 #include "http_server.h"
+#include "file_descriptor.h"
 #include "threading.h"
 
 #include <arpa/inet.h>
@@ -17,6 +18,19 @@ namespace fortis::operations { class ApiTelemetry; }
 namespace fortis::app {
 
 constexpr size_t kHttpWorkerCount = 4;
+constexpr unsigned kHttpDrainMs = 1000;
+
+// On a gated launch the public listener stays with the keeper while this
+// process serves the private probe listener. EOF without activation is fatal.
+class AdmissionGate {
+ public:
+  bool Open();
+  bool Refresh();
+  int Listener(int public_listener) const { return probe_.get() >= 0 ? probe_.get() : public_listener; }
+
+ private:
+  base::FileDescriptor control_, probe_;
+};
 // A 100-device mixed Portfolio burst can open 200 connections. The bounded
 // queue has headroom for this burst and uses an explicit overload response.
 constexpr size_t kPendingConnectionCapacity = 256;
@@ -55,7 +69,8 @@ int ListenOnPort(unsigned port, int backlog);
 // Accepts until a shutdown signal, queueing each connection for the workers
 // (a full queue answers the admission overload). Resource exhaustion backs
 // off and keeps serving. Returns false when accept failed fatally.
-bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* telemetry);
+bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* telemetry, AdmissionGate& gate,
+                   http::ResponseHandoff& responses);
 
 // The isolated health listener: its own router (GET /healthz only), one
 // thread, one connection at a time, until shutdown.

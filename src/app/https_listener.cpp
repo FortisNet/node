@@ -240,7 +240,7 @@ ssize_t Connection::Read(char* bytes, size_t length) {
 
 bool Connection::Write(const char* bytes, size_t length, const timespec& limit) {
   const uint64_t end = static_cast<uint64_t>(limit.tv_sec) * 1000 + static_cast<uint64_t>(limit.tv_nsec) / 1000000;
-  while (length && !ShutdownRequested()) {
+  while (length) {
     const uint64_t now = now_ms();
     if (now >= end) return false;
     const size_t portion = std::min(length, static_cast<size_t>(16384));
@@ -670,9 +670,10 @@ void Ingress::Reap(uint64_t now) {
   }
 }
 
-bool Ingress::Run() {
+bool Ingress::Run(AdmissionGate* gate) {
   if (!completions.Open()) return false;
   while (!ShutdownRequested()) {
+    if (gate && !gate->Refresh()) return false;
     if (TakeCertificateReload()) {
       if (Reload()) base::LogInfo("https", "Certificate generation activated");
       else base::LogError("https", "Certificate reload refused; retaining active generation");
@@ -684,7 +685,7 @@ bool Ingress::Run() {
     // std::array template argument. Keep the real bound compiler-checked.
     static_assert(kConnections + 3 == 259);
     std::array<pollfd, 259> sockets{};
-    sockets[0] = {listener, POLLIN, 0};
+    sockets[0] = {gate ? gate->Listener(listener) : listener, POLLIN, 0};
     sockets[1] = {redirect.get(), POLLIN, 0};
     sockets[2] = {completions.ReadFd(), POLLIN, 0};
     if (now >= next_summary) {
@@ -707,6 +708,7 @@ bool Ingress::Run() {
       }
     }
     const int ready = poll(sockets.data(), sockets.size(), buffered_input ? 0 : 10);
+    if (ShutdownRequested()) break;
     if (ready < 0 && errno != EINTR) return false;
     if (sockets[0].revents & (POLLERR | POLLNVAL)) return false;
     if (sockets[2].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
@@ -717,9 +719,9 @@ bool Ingress::Run() {
       // reactor turn rather than an artificial timeout wait.
       continue;
     }
-    if (sockets[0].revents & POLLIN) Accept(listener, true);
-    if (sockets[1].revents & POLLIN) Accept(redirect.get(), false);
-    for (size_t i = 0; i < connections.size(); ++i) {
+    if (sockets[0].revents & POLLIN) Accept(sockets[0].fd, true);
+    if (!ShutdownRequested() && (sockets[1].revents & POLLIN)) Accept(redirect.get(), false);
+    for (size_t i = 0; i < connections.size() && !ShutdownRequested(); ++i) {
       auto& connection = connections[i];
       if (!connection || connection->phase == Phase::QueuedHandshake || connection->phase == Phase::Dispatched ||
           connection->phase == Phase::Finished)
@@ -727,6 +729,17 @@ bool Ingress::Run() {
       // Try pending decrypted/retained bytes even without a socket event.
       if (sockets[i + 3].revents || connection->HasBufferedInput()) Advance(*connection);
     }
+  }
+  // The reactor has stopped reading and accepting. Workers and response
+  // writers still own admitted requests until completion or this deadline.
+  const uint64_t deadline = now_ms() + kHttpDrainMs;
+  while (now_ms() < deadline) {
+    const bool pending = std::any_of(connections.begin(), connections.end(), [](const auto& connection) {
+      return connection && connection->phase.load(std::memory_order_acquire) == Phase::Dispatched;
+    });
+    if (!pending) break;
+    pollfd wake{completions.ReadFd(), POLLIN, 0};
+    if (poll(&wake, 1, 10) > 0) completions.Drain();
   }
   for (auto& connection : connections)
     if (connection) shutdown(connection->fd, SHUT_RDWR);
@@ -773,10 +786,10 @@ bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& 
   base::LogInfo("https", "Native HTTP/1.1 TLS ingress enabled; connections=256 handshakes=32 uploads=32");
   return true;
 }
-bool HttpsListener::Run() {
+bool HttpsListener::Run(AdmissionGate* gate) {
   if (!impl_->ready) return false;
   try {
-    return impl_->Run();
+    return impl_->Run(gate);
   } catch (const std::bad_alloc&) {
     base::LogError("https", "Ingress allocation failed");
     return false;

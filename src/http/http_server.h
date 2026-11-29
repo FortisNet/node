@@ -106,6 +106,7 @@ class ResponseHandoff {
   ResponseHandoff& operator=(const ResponseHandoff&) = delete;
   bool Start();
   void Stop();
+  bool HasPending();
   // Reserve transfers socket ownership immediately. A successful token may be
   // completed once from any thread before its monotonic deadline.
   bool Reserve(int client, bool head, uint32_t timeout_ms, uint64_t* token);

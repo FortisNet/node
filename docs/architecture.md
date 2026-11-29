@@ -152,6 +152,10 @@ sequenceDiagram
 
 Concurrent requests for the same IDs share one provider request. When a slot, the handoff or the owner refuses work, the route answers from stale cached values if it has them and otherwise returns `503`. A price that no provider supplies is listed as missing. It is never reported as zero.
 
+See [caching from HTTPS ingress to the provider](caching.md) for the Node
+OS maintenance response, the node's own cache lookup, and the memory
+limits at each layer.
+
 ## 5. Storage
 
 The store is an embedded, single-process key-value store ([src/storage/kv_store.h](../src/storage/kv_store.h)).

@@ -40,6 +40,7 @@ struct PriceHistoryRouteContext {
 // run before the backfill owner stops, and is idempotent.
 bool StartPriceHistoryBatchDriver(PriceHistoryRouteContext* context);
 void StopPriceHistoryBatchDriver();
+void SweepExpiredPriceHistoryPolicy(const PriceHistoryRouteContext* context);
 
 // Registers GET /v1/prices/history, GET /v1/prices/ohlc and the batch
 // POST /v1/prices/history (HEAD uses the router fallback). The batch driver

@@ -24,12 +24,45 @@ A backup must contain the whole data directory, which includes both stores.
 
 ## The quote cache
 
-The spot resolver and the snapshot publisher share one cache of 4,096 slots. Each slot holds a committed price record exactly as it is stored.
+The spot resolver and the snapshot publisher share a cache with up to
+4,096 slots. Each slot holds a committed price record. The node allocates
+slots in groups of 16 as it fills them, so an empty cache starts without
+the quote buffers.
 
 - A hit requires the complete canonical key and the current generation of the store. Recovery or reopening the store changes the generation, which invalidates every cached entry.
 - Quote metadata, freshness deadlines, negative entries and last-known values have the same meaning in memory as on disk.
 - A miss reads the price store.
 - A write from a provider or from the ranked-coin job enters the cache after the durable write, never before.
+
+### Automatic RAM cleanup
+
+`FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS` sets how long one copy may
+stay in RAM after being loaded from disk or written by a provider.
+The default is 60 seconds. The allowed range is 5 to 3,600 seconds.
+Reads do not extend this deadline. An expired copy is ineligible
+immediately, even before the next cleanup pass.
+
+The existing price background worker scans the populated groups
+every five seconds. It removes expired entries, including copies
+whose store generation is obsolete, and frees a group when all 16
+slots are empty. The allocator can reuse the freed buffers. The
+process's reported memory use may take longer to fall.
+
+This setting changes how long an extra copy stays in RAM. It leaves
+the durable quote, the provider freshness rules and stale fallback
+intact. A later request can still read an eligible quote from disk
+and load it into memory again.
+
+For example, change the RAM lifetime to 30 seconds on a Node OS Docker
+host named `fortis-node`.
+
+```sh
+printf '30\n' | docker exec -i fortis-node fortis env set FORTIS_PRICE_MEMORY_CACHE_MAX_AGE_SECONDS
+```
+
+The setting applies when the split price store is enabled. Use the
+[Node OS environment controls](https://github.com/FortisNet/node-os/blob/main/docs/operating.md#node-environment-settings)
+to change it for a hosted node.
 
 ## Refresh of requested contracts
 

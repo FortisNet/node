@@ -592,6 +592,16 @@ bool RobinhoodService::Register(http::HttpRouter& router, http::HttpResponseHand
          router.Add<&Impl::HandleSubmit>("POST", "/v1/networks/robinhood/sponsored-trades/submit", *impl_);
 }
 
+void RobinhoodService::SweepExpiredCaches() {
+  impl_->tickets.SweepExpired(impl_->Now());
+  fortis::base::UniqueLock lock(impl_->mutex, fortis::base::kTryToLock);
+  if (!lock.locked()) return;
+  uint64_t oldest = rh::StockClient::kNotIssued;
+  for (const auto& job : impl_->jobs)
+    if (job.used && job.quote_issued < oldest) oldest = job.quote_issued;
+  impl_->client.SweepExpired(oldest);
+}
+
 void RobinhoodService::Stop() {
   if (!impl_) return;
   fortis::base::UniqueLock lock(impl_->mutex);

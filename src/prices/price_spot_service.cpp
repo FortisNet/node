@@ -105,6 +105,7 @@ struct PriceSpotService::Impl {
       self.warm_changed.WaitUntilLocked(self.warm_mutex, wake);
       if (self.warm_stopping) break;
       warm_lock.Unlock();
+      (void)self.cache.SweepMemory();
       if (self.snapshot_enabled) self.WarmCore();
       self.WarmContracts();
       warm_lock.Lock();
@@ -163,7 +164,8 @@ base::Result<PriceSpotService> PriceSpotService::Create(
   impl->owner.SetCoinPopularity(deps.popularity);
   impl->owner.SetErrorReporter(deps.errors);
   impl->route.errors = deps.errors;
-  if (config.split_price_store && !impl->cache.EnableMemory()) return base::Status(base::StatusCode::kUnavailable, "price initialization");
+  if (config.split_price_store && !impl->cache.EnableMemory(config.price_memory_cache_max_age_seconds))
+    return base::Status(base::StatusCode::kUnavailable, "price initialization");
   if (config.split_price_store) {
     fortis::discovery::CoinPopularityOptions limits;
     limits.preserve_case = true;

@@ -69,6 +69,21 @@ The controller defines the content of the JSON files; the node does not interpre
 
 During an update the node is stopped for a short time, and these pages are unavailable until the next instance is ready.
 
+## Update handover
+
+When the node receives the shutdown signal, it stops accepting new work and
+gives admitted requests a bounded response window. The controller waits for
+the worker to exit cleanly before backing up and handing over the persistent
+data directory.
+
+On host interface 2, the replacement serves a private loopback readiness
+listener while the public application listener waits. The host opens public
+admission only after its checks pass. A host can also verify an authenticated
+catalog request using a dedicated probe credential. A closed activation socket
+without approval makes the candidate exit. The node still supports direct
+startup and the original interface when its host supplies ordinary listeners.
+[Node OS release operations](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#rollback-and-database-recovery)
+
 ## Compatibility of stored error summaries
 
 A host may go back to an older release that reads the same store. The error board therefore persists each summary in two parts: a record that older releases can read, and a separate record with the newer classification fields. A newer release applies the second record only when it still matches the first. See [error-classification.md](error-classification.md).

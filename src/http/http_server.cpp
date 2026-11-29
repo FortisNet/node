@@ -763,6 +763,13 @@ void ResponseHandoff::Stop() {
   started_writers_ = 0;
 }
 
+bool ResponseHandoff::HasPending() {
+  fortis::base::LockGuard lock(mutex_);
+  for (const auto& item : pending_) if (item.occupied) return true;
+  for (const int client : active_clients_) if (client >= 0) return true;
+  return false;
+}
+
 bool ResponseHandoff::Submit(int client, const HttpResponse& response,
                                  bool head, uint32_t delay_ms,
                                  const timespec* request_start) {

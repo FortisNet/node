@@ -71,6 +71,7 @@ class DiscoveryCache {
   void RecordRevalidateFailure(const char* key, int64_t now_ms, bool lane_busy);
   bool MissReplay(const char* key, int64_t now_ms, int* status);
   void RecordMissFailure(const char* key, int64_t now_ms, bool lane_busy, int status);
+  void SweepExpiredPolicy() { policy_.SweepExpired(Now()); }
   size_t scratch_capacity() const { return capacity_; }
   fortis::storage::KvStore* kv() const { return kv_; }
 
