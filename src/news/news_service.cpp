@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <new>
@@ -14,7 +15,6 @@
 #include "threading.h"
 #include "url.h"
 
-#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,11 +49,6 @@ int64_t wall_ms() {
   timeval now{};
   gettimeofday(&now, nullptr);
   return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_usec / 1000;
-}
-
-void sleep_for(uint32_t ms) {
-  timespec delay{static_cast<time_t>(ms / 1000), static_cast<long>(ms % 1000) * 1000000L};
-  while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {}
 }
 
 // href[pathname_start, hash): the request target fetch() sends.
@@ -126,7 +121,7 @@ struct NewsService::Impl {
   fortis::base::ConditionVariable wake;
   fortis::base::Thread scheduler;
   bool scheduler_started = false;
-  bool stopping = false;
+  std::atomic<int> stop_requested{0};
   uint64_t ingest_count = 0;
   uint64_t prune_count = 0;
 
@@ -158,9 +153,15 @@ struct NewsService::Impl {
     return rounded < 1 ? 1 : rounded;
   }
 
-  void Sleep(uint32_t ms) {
-    if (have_seams && seams.clock) seams.clock->SleepMs(ms);
-    else sleep_for(ms);
+  bool Stopping() const { return stop_requested.load(std::memory_order_acquire) != 0; }
+
+  bool WaitForRetry(uint32_t ms) {
+    if (Stopping()) return false;
+    if (have_seams && seams.clock) {
+      seams.clock->SleepMs(ms);
+      return !Stopping();
+    }
+    return WaitUntil(monotonic() + ms);
   }
 
   // ---- the feed transport (HttpClient.json with parseText) -----------------
@@ -180,6 +181,7 @@ struct NewsService::Impl {
     const int64_t deadline = static_cast<int64_t>(started.tv_sec) * 1000 +
                              started.tv_nsec / 1000000 + kFeedTimeoutMs;
     for (size_t hop = 0; hop <= kFeedMaxRedirects; ++hop) {
+      if (Stopping()) return Outcome::kFail;
       const View protocol = Protocol(*current);
       const bool https = protocol.length == 6 && memcmp(protocol.data, "https:", 6) == 0;
       const bool http = protocol.length == 5 && memcmp(protocol.data, "http:", 5) == 0;
@@ -206,6 +208,7 @@ struct NewsService::Impl {
       request.path = path;
       request.plaintext = http;
       request.timeout_ms = static_cast<uint32_t>(remaining);
+      request.cancel = &stop_requested;
       request.max_response_bytes = capacity;
       request.user_agent = kFeedUserAgent;
       snprintf(request.headers[0].name, sizeof(request.headers[0].name), "accept");
@@ -231,6 +234,7 @@ struct NewsService::Impl {
         request.ca_file = https ? config.ca_bundle_path : nullptr;
       }
       const http::OutboundResponse response = OutboundHttpsRequest(request, body, capacity);
+      if (Stopping()) return Outcome::kFail;
       if (response.status >= 300 && response.status < 400 && response.status != 304) {
         if (!response.has_location) return Outcome::kFail;
         // new URL(location, current): the header's bytes as Latin-1.
@@ -286,7 +290,7 @@ struct NewsService::Impl {
         uint32_t delay = kFeedRetryDelaysMs[attempt - 1];
         if (retry_after > delay) delay = retry_after;
         if (delay > kMaxRetrySleepMs) delay = kMaxRetrySleepMs;
-        impl->Sleep(delay);
+        if (!impl->WaitForRetry(delay)) return false;
       }
       const Outcome outcome = impl->Attempt(feed, body, capacity, length, &retry_after);
       if (outcome == Outcome::kOk) return true;
@@ -310,6 +314,7 @@ struct NewsService::Impl {
     deps.clock = &clock;
     if (have_seams && seams.new_id) deps.new_id = seams.new_id;
     deps.log = log_line;
+    deps.cancel = &stop_requested;
     fortis::base::LockGuard job_lock(job_mutex);
     const bool ok = fortis::news::NewsIngestor(deps).Run(run_memory.data(), feed_scratch.data(), feed_body.data(), result);
     return ok;
@@ -326,7 +331,7 @@ struct NewsService::Impl {
   // Waits until `due` (monotonic ms) or stop; false when stopping.
   bool WaitUntil(int64_t due) {
     fortis::base::LockGuard lock(mutex);
-    while (!stopping) {
+    while (!Stopping()) {
       timespec now{};
       clock_gettime(CLOCK_MONOTONIC, &now);
       const int64_t now_ms = static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
@@ -340,8 +345,7 @@ struct NewsService::Impl {
       if (wall.tv_nsec >= 1000000000L) { ++wall.tv_sec; wall.tv_nsec -= 1000000000L; }
       wake.WaitUntilLocked(mutex, wall);
     }
-    const bool running = !stopping;
-    return running;
+    return !Stopping();
   }
 
   static int64_t monotonic() {
@@ -359,7 +363,9 @@ struct NewsService::Impl {
       const int64_t now = monotonic();
       if (now >= next_ingest) {
         IngestResult result;
-        if (Ingest(&result)) {
+        const bool ingested = Ingest(&result);
+        if (Stopping()) return;
+        if (ingested) {
           fortis::base::LogInfo("news", "news ingest fetched=%zu fresh=%zu stored=%zu pruned=%zu feeds_failed=%zu "
                   "arena=%zu scratch=%zu",
                   result.fetched, result.fresh, result.stored, result.pruned, result.feeds_failed,
@@ -372,6 +378,7 @@ struct NewsService::Impl {
         lock.Unlock();
         next_ingest = monotonic() + Jittered(kIngestIntervalMs);
       }
+      if (Stopping()) return;
       if (monotonic() >= next_prune) {
         size_t orphans = 0;
         const size_t freed = Prune(Now(), &orphans);
@@ -460,7 +467,7 @@ bool NewsService::Register(http::HttpRouter& router, http::HttpResponseHandoff& 
 
 void NewsService::Stop() {
   fortis::base::UniqueLock lock(impl_->mutex);
-  impl_->stopping = true;
+  impl_->stop_requested.store(1, std::memory_order_release);
   impl_->wake.Broadcast();
   lock.Unlock();
   if (impl_->scheduler_started) impl_->scheduler.Join();

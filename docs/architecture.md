@@ -172,7 +172,21 @@ The node keeps one or two stores under the data directory (`FORTIS_KV_DIR`):
 
 The two stores have separate locks, sweepers, recovery and compaction. Splitting them keeps price writes from delaying device authorization.
 
-State that does not need to survive a restart lives in bounded memory: per-device and per-address quota counters (16,384 slots), the authorization cache for price reads (4,096 slots, 30-second lifetime), the spot quote cache (4,096 slots), request telemetry and the handoff.
+The AVL index lives in the node process. The operating system may also keep
+recent log pages in its filesystem cache. Each acknowledged write has already
+been synced to the persistent volume. The sweeper interval controls expiry
+and compaction. Optional group commit batches concurrent writes into a shared
+frame and still waits for that frame to sync before acknowledging it.
+
+During a Node OS update, the old process stops and the host backs up the data
+directory before starting the candidate on the same volume. The candidate
+replays the log to rebuild its index. Durable quotes and their expiry times
+remain in the store and populate the optional in-memory quote cache as they
+are read. Per-device and per-address quota counters, short-lived authorization
+entries, request telemetry, and the demand ranking of recently requested
+quotes start fresh in the new process. The host filesystem may retain warm
+pages across the update while they remain in memory.
+[Quote cache and separate price store](price-memory-store.md)
 
 Invariants that changes must keep:
 
@@ -238,6 +252,7 @@ Every queue, table and buffer has a fixed capacity. When one is full the node re
 
 | Route | Content |
 | --- | --- |
+| `/firewall`, `/firewall.json`, `/firewall-kernel.json` | Public reports supplied by Node OS with masked HTTP telemetry and aggregate kernel counters |
 | `/healthz` | Process health, including a read of the device store |
 | `/statusz`, `/statsz` | Aggregate status and per-route request statistics as JSON |
 | `/metrics` | Prometheus text. Requires the bearer token set in `METRICS_TOKEN` |
@@ -245,6 +260,14 @@ Every queue, table and buffer has a fixed capacity. When one is full the node re
 | `/errors`, `/errorsz` | Redacted error summaries ([docs/error-reporting.md](error-reporting.md)) |
 | `/releases`, `/releasesz` | Release identity and history supplied by the host ([docs/node-updates.md](node-updates.md)) |
 | `/` | Home page and service list ([docs/node-home.md](node-home.md)) |
+
+A compatible Node OS keeper supplies an inherited Unix datagram socket for
+request observations. The node sends the direct peer address, method,
+route template and response status without blocking the request. When the
+keeper advertises support, the node also sends cumulative audit-drop and
+early HTTP 429 and 503 counters every five seconds and at orderly shutdown.
+The keeper retains recent detailed observations for the host administrator
+and publishes only a masked summary. [Node OS firewall guide](https://github.com/FortisNet/node-os/blob/main/docs/firewall.md)
 
 Health has its own listener when `FORTIS_HEALTH_PORT` is set, with one thread and its own socket queue. It does not use the worker pool, so a full request queue does not hide the node from its supervisor. Health still reads the device store and waits for that store's mutex.
 

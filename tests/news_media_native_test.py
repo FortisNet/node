@@ -242,6 +242,34 @@ def rss_kib(pid):
     return int(out.stdout.strip() or 0)
 
 
+def stop_during_feed(binary, root):
+    entered, release = threading.Event(), threading.Event()
+
+    def stall(_url):
+        entered.set()
+        release.wait(10)
+
+    up = harness.Upstream(root, lambda _url, _headers: (503, {}, b""), delay=stall)
+    kv = root / "kv-shutdown"
+    kv.mkdir()
+    clock = root / "shutdown-clock"
+    harness.set_clock(clock, T)
+    server = None
+    try:
+        server = harness.Server(binary, kv, clock, up, env={"FORTIS_TEST_NEWS_MANUAL_JOBS": "0"})
+        assert entered.wait(5), "scheduler never reached its in-flight feed request"
+        started = time.monotonic()
+        server.process.terminate()
+        assert server.process.wait(timeout=3) == 0
+        assert len(up.calls()) == 1, "shutdown started another feed or retry"
+        print(f"  scheduler: interrupted an in-flight feed and exited in {time.monotonic() - started:.2f}s")
+    finally:
+        release.set()
+        if server is not None:
+            server.stop()
+        up.close()
+
+
 def reaction_memory(binary, root):
     up = Upstream(root)
     clock = root / "clock3"
@@ -350,6 +378,7 @@ def main():
         root = Path(root)
         coalescing_and_retention(binary, root)
         scheduler_and_feeds(binary, root)
+        stop_during_feed(binary, root)
         reaction_memory(binary, root)
         startup_refusals(production)
         default_off(production, root)

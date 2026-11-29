@@ -380,6 +380,7 @@ bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
 
 void Ingress::Answer(Connection& connection, int status, const char* reason, const char* body) {
   ++protocol_refusals;
+  if (pool && pool->router) pool->router->NoteEarlyRequestRefusal(status);
   connection.keep_alive = false;
   connection.phase = Phase::Dispatched;
   http::HttpResponse response = http::JsonResponse(status, reason, body);

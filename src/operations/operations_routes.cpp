@@ -283,6 +283,7 @@ void* sample_history(void* opaque) {
   uint64_t last_disk_sample = 0;
   for (;;) {
     OperationsRouteContext* context = sampler->context;
+    if (context->router) context->router->ReportRequestAuditCounters();
     int64_t rss = 0;
     FortisGuestAllocatorStats allocator{};
     const bool has_rss = resident_set_bytes(&rss);
@@ -1244,6 +1245,7 @@ void StopOperationsHistorySampler() {
   history_sampler_lock.Unlock();
   history_sampler.thread.Join();
   fortis::base::LockGuard lock(history_sampler.mutex);
+  if (history_sampler.context->router) history_sampler.context->router->ReportRequestAuditCounters();
   history_sampler.running = false;
   history_sampler.context = nullptr;
 }

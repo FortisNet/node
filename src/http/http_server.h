@@ -81,6 +81,8 @@ struct HttpCompletionTag {
   HttpAdmission admission = HttpAdmission::None;
   void (*details)(void*, const HttpCompletionTag&, int, double) = nullptr;
   void* details_context = nullptr;
+  int audit_fd = -1;
+  char audit_peer[48]{};
 };
 
 // Valid only inside a route handler: notes the device a protected route
@@ -356,6 +358,13 @@ class HttpRouter {
     completion_details_ = hook;
     details_context_ = context;
   }
+  // An inherited, nonblocking datagram socket owned by the process.
+  void SetRequestAuditSocket(int descriptor, bool reports_counters) {
+    audit_fd_ = descriptor;
+    audit_reports_counters_ = reports_counters;
+  }
+  void NoteEarlyRequestRefusal(int status) const;
+  void ReportRequestAuditCounters() const;
   bool Dispatch(int client, const char* remote_ip = nullptr, const timespec* accepted = nullptr);
   // Lifetime per-route counters as Prometheus text (see http_server.cpp).
   // Returns the length written, or 0 when `capacity` is too small (output is
@@ -392,6 +401,8 @@ class HttpRouter {
   HttpCompletionHook completion_hook_ = nullptr;
   void (*completion_details_)(void*, const HttpCompletionTag&, int, double) = nullptr;
   void* details_context_ = nullptr;
+  int audit_fd_ = -1;
+  bool audit_reports_counters_ = false;
   void* completion_context_ = nullptr;
   RouteMetrics metrics_[kMaxRoutes + 1]{};
   size_t metrics_worst_case_bytes_ = 0;

@@ -117,6 +117,48 @@ paths:
                   node: { type: object }
         '503':
           description: Something needs attention, or no fresh report exists.
+  /firewall:
+    get:
+      tags: [System]
+      operationId: getHostFirewallPage
+      summary: Show masked Node OS firewall observations
+      security: []
+      responses:
+        '200':
+          description: Public Node OS firewall report.
+          content:
+            text/html:
+              schema: { type: string }
+        '503':
+          description: The host has not published the firewall report.
+  /firewall.json:
+    get:
+      tags: [System]
+      operationId: getHostFirewallTraffic
+      summary: Read masked HTTP observations
+      security: []
+      responses:
+        '200':
+          description: Public Node OS firewall report.
+          content:
+            application/json:
+              schema: { type: object }
+        '503':
+          description: The host has not published the firewall report.
+  /firewall-kernel.json:
+    get:
+      tags: [System]
+      operationId: getHostFirewallCounters
+      summary: Read aggregate kernel firewall counts
+      security: []
+      responses:
+        '200':
+          description: Public Node OS firewall report.
+          content:
+            application/json:
+              schema: { type: object }
+        '503':
+          description: The host has not published the firewall report.
   /node.json:
     get:
       tags: [System]

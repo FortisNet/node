@@ -3,6 +3,7 @@
 #include "news_store.h"
 #include "news_text.h"
 
+#include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -71,6 +72,7 @@ struct IngestDeps {
   IngestLogFn log = nullptr;
   void* log_context = nullptr;
   NewsRepository* repository = nullptr;  // borrowed; null adapts store
+  const std::atomic<int>* cancel = nullptr;  // borrowed until the run returns
 };
 
 class NewsIngestor {
@@ -83,8 +85,8 @@ class NewsIngestor {
 
 // One NewsIngester.run(). `run_arena` (kIngestArenaBytes), `scratch`
 // (kFeedScratchBytes) and `body` (kMaxFeedBodyBytes) are caller memory, so
-// a run allocates nothing. False only when the run itself could not proceed
-// (no clock, a run-arena overflow or a store read failure before persist);
+// a run allocates nothing. False when the run could not proceed or was
+// cancelled at a phase boundary;
 // a persist or prune failure is reported in `result` like TypeScript's
 // logged-and-returned outcomes.
 bool RunIngest(const IngestDeps& deps, uint8_t* run_memory, uint8_t* scratch, uint8_t* body,

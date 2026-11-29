@@ -17,6 +17,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
+
 #ifdef FORTIS_UNIKRAFT
 #include <uk/config.h>
 #endif
@@ -149,15 +153,28 @@ int InheritedDescriptor(const char* text, unsigned port) {
   return found;
 }
 
+bool IsListening(int descriptor) {
+#ifdef __APPLE__
+  // Darwin exposes the accept flag through socket descriptor information.
+  socket_fdinfo info{};
+  return proc_pidfdinfo(getpid(), descriptor, PROC_PIDFDSOCKETINFO, &info, sizeof(info)) == sizeof(info) &&
+         (info.psi.soi_options & SO_ACCEPTCONN) != 0;
+#else
+  int accepting = 0;
+  socklen_t size = sizeof(accepting);
+  return getsockopt(descriptor, SOL_SOCKET, SO_ACCEPTCONN, &accepting, &size) == 0 && accepting != 0;
+#endif
+}
+
 // A descriptor handed over by the orchestrator must already be a listening
 // IPv4 stream socket. Re-listening only applies this caller's backlog.
 int AdoptListener(int descriptor, int backlog) {
-  int type = 0, accepting = 0;
-  socklen_t size = sizeof(type), accepting_size = sizeof(accepting);
+  int type = 0;
+  socklen_t size = sizeof(type);
   sockaddr_in address{};
   socklen_t address_size = sizeof(address);
   if (descriptor < 3 || getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &type, &size) != 0 || type != SOCK_STREAM ||
-      getsockopt(descriptor, SOL_SOCKET, SO_ACCEPTCONN, &accepting, &accepting_size) != 0 || !accepting || getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &address_size) != 0 ||
+      !IsListening(descriptor) || getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &address_size) != 0 ||
       address.sin_family != AF_INET || fcntl(descriptor, F_SETFD, FD_CLOEXEC) != 0 ||
       listen(descriptor, backlog) != 0) {
     errno = EADDRNOTAVAIL;
@@ -227,6 +244,7 @@ bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* t
     if (worker_pool.count == kPendingConnectionCapacity) {
       lock.Unlock();
       api_telemetry.NoteAdmission(http::HttpAdmission::ConnectionQueue);
+      worker_pool.router->NoteEarlyRequestRefusal(503);
       http::WriteHttpAdmissionOverload(client);
       close(client);
       continue;

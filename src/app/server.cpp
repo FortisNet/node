@@ -37,6 +37,10 @@
 #include "stdlib_check.h"
 #include "token_prices_route.h"
 
+#include <charconv>
+#include <fcntl.h>
+#include <string.h>
+#include <sys/socket.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -276,6 +280,23 @@ int Application::Run(int argc, char** argv) {
     return 1;
   }
   router.SetResponseHandoff(&response_handoff);
+  if (const char* inherited = config::ProcessEnvironment(nullptr, "FORTIS_FIREWALL_AUDIT_FD")) {
+    int descriptor = -1;
+    const char* end = inherited + strlen(inherited);
+    const auto parsed = std::from_chars(inherited, end, descriptor);
+    int type = 0;
+    socklen_t size = sizeof(type);
+    sockaddr_storage peer{};
+    socklen_t peer_size = sizeof(peer);
+    if (parsed.ec == std::errc{} && parsed.ptr == end && descriptor >= 3 &&
+        ::getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_DGRAM &&
+        ::getpeername(descriptor, reinterpret_cast<sockaddr*>(&peer), &peer_size) == 0 && peer.ss_family == AF_UNIX &&
+        ::fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 &&
+        ::fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0) {
+      const char* counters = config::ProcessEnvironment(nullptr, "FORTIS_FIREWALL_AUDIT_STATS");
+      router.SetRequestAuditSocket(descriptor, counters && strcmp(counters, "1") == 0);
+    }
+  }
   router.SetCompletionDetails(operations::ApiTelemetry::OnHttpDetails, &api_telemetry);
   if (!hooks.Start(response_handoff)) {
     close(server);

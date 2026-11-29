@@ -42,7 +42,7 @@ def request(port, path, method="GET", headers=None, body=b""):
     return int(status_line.split()[1]), parsed, payload
 
 
-def start(binary, kv, extra=None, arguments=()):
+def start(binary, kv, extra=None, arguments=(), *, pass_fds=()):
     kv.mkdir(parents=True, exist_ok=True)
     port = free_port()
     env = os.environ.copy()
@@ -50,7 +50,7 @@ def start(binary, kv, extra=None, arguments=()):
     env.pop("FORTIS_ENABLE_TEST_OPERATIONS", None)
     env.update(extra or {})
     process = subprocess.Popen([binary, *arguments, str(port)], env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE)
+                               stderr=subprocess.PIPE, pass_fds=pass_fds)
     for _ in range(200):
         if process.poll() is not None:
             raise RuntimeError(process.stderr.read().decode())

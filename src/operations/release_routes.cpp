@@ -160,6 +160,19 @@ void HandleNodeReport(int client, const http::HttpRequest&, bool head, void*) {
   }
   Reply(client, head, 200, "application/json; charset=utf-8", body.data(), body.size());
 }
+void HandleFirewall(int client, const http::HttpRequest& request, bool head, void*) {
+  const bool html = std::strcmp(request.path, "/firewall") == 0;
+  const bool traffic = std::strcmp(request.path, "/firewall.json") == 0;
+  const char* file = html ? "firewall.html" : (traffic ? "firewall.json" : "firewall-kernel.json");
+  std::string body;
+  if (!ReadHostFile(file, &body, 32 * 1024)) {
+    constexpr char absent[] = "{\"error\":\"firewall_report_unavailable\"}";
+    Reply(client, head, 503, "application/json; charset=utf-8", absent, sizeof(absent) - 1);
+    return;
+  }
+  Reply(client, head, 200, html ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
+        body.data(), body.size());
+}
 }  // namespace
 bool CopyHostPage(const char* name, std::string* out) {
   return name && out && release_directory[0] == '/' && ReadHostFile(name, out, kHostPageCapacity);
@@ -191,6 +204,8 @@ bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory)
   cached_second = -1;
   return router.Add("GET", "/releases", HandlePage) && router.Add("GET", "/releasesz", HandleSnapshot) &&
          router.Add("GET", "/releasesz/history", HandleSnapshot) && router.Add("GET", "/health", HandleHealth) &&
-         router.Add("GET", "/health.json", HandleHealth) && router.Add("GET", "/node.json", HandleNodeReport);
+         router.Add("GET", "/health.json", HandleHealth) && router.Add("GET", "/node.json", HandleNodeReport) &&
+         router.Add("GET", "/firewall", HandleFirewall) && router.Add("GET", "/firewall.json", HandleFirewall) &&
+         router.Add("GET", "/firewall-kernel.json", HandleFirewall);
 }
 }  // namespace fortis::operations

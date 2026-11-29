@@ -6,7 +6,7 @@ Private fixture keys/stores are deleted on exit. Result JSON contains aggregates
 """
 import argparse
 import concurrent.futures
-from contextlib import closing
+from contextlib import closing, ExitStack
 from email.utils import parsedate_to_datetime
 import http.client
 import json
@@ -36,7 +36,8 @@ def main():
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     binary = str(Path(args.binary).resolve())
-    with tempfile.TemporaryDirectory(prefix='fortis-incoming-tls-') as temporary:
+    with ExitStack() as resources:
+        temporary = resources.enter_context(tempfile.TemporaryDirectory(prefix='fortis-incoming-tls-'))
         root = Path(temporary)
         ca, certificate, key, _ = create_certificates(root, 'DNS:localhost')
         certificates = root / 'certificates'
@@ -64,7 +65,13 @@ def main():
         (challenges / 'safe_token-1').write_text('challenge-value')
         (challenges / 'symlink').symlink_to(certificate)
         (root / 'kv').mkdir()
-        port, redirect, health = free_port(), free_port(), free_port()
+        # Bind before launching, as Node OS does for native HTTPS, redirect and health.
+        listeners = [resources.enter_context(socket.socket()) for _ in range(3)]
+        for listener in listeners:
+            listener.bind(('127.0.0.1', 0))
+            listener.listen()
+        port, redirect, health = (listener.getsockname()[1] for listener in listeners)
+        listener_fds = tuple(listener.fileno() for listener in listeners)
         env = dict(os.environ, FORTIS_HTTPS_CERT_DIR=str(certificates), FORTIS_HTTPS_DOMAIN='localhost',
                    FORTIS_HTTPS_IP='127.0.0.1', FORTIS_CA_BUNDLE_PATH=str(ca),
                    FORTIS_HTTP_REDIRECT_PORT=str(redirect), FORTIS_HEALTH_PORT=str(health),
@@ -72,8 +79,17 @@ def main():
                    FORTIS_ENABLE_DIAGNOSTIC_PROBES='1', FORTIS_NATIVE_PRICE_ROUTE_CANARY='1')
         context = ssl.create_default_context(cafile=str(ca))
         context.set_alpn_protocols(['h2', 'http/1.1'])
-        log = (root / 'server.log').open('w+')
-        server = subprocess.Popen([binary, str(port)], env=env, stdout=log, stderr=log)
+        log = resources.enter_context((root / 'server.log').open('w+'))
+        audit, sender = socket.socketpair(type=socket.SOCK_DGRAM)
+        resources.enter_context(audit)
+        audit_env = dict(env, FORTIS_FIREWALL_AUDIT_FD=str(sender.fileno()), FORTIS_FIREWALL_AUDIT_STATS='1')
+        audit_env['FORTIS_LISTEN_FDS'] = ','.join(f'{number}={descriptor}' for number, descriptor in
+                                                 zip((port, redirect, health), listener_fds))
+        with sender:
+            server = subprocess.Popen([binary, str(port)], env=audit_env, stdout=log, stderr=log,
+                                      pass_fds=(*listener_fds, sender.fileno()))
+        for listener in listeners:
+            listener.close()
         slow = []
 
         def connection():
@@ -111,6 +127,10 @@ def main():
             else:
                 raise AssertionError('ingress did not start')
             checks = []
+            with closing(http.client.HTTPConnection('127.0.0.1', health, timeout=4)) as client:
+                client.request('GET', '/healthz')
+                assert client.getresponse().status == 200
+            checks.append('inherited listeners for HTTPS, redirects and isolated health')
             assert get('/v1/prices?ids=bitcoin')[0] == 401
             checks.append('unauthenticated protobuf-price refusal')
             tunnel_target = f'https://localhost:{free_port()}'
@@ -200,9 +220,25 @@ def main():
             assert get()[0] == 200
             assert time.monotonic() - start < 2
             checks.append(f'health responsive with {upload_count} incomplete uploads')
+            # One more upload from the first peer reaches the ingress limit.
+            source = '127.0.0.2' if sys.platform.startswith('linux') else '127.0.0.1'
+            upload = b'POST /v1/devices HTTP/1.1\r\nHost: localhost\r\nContent-Length: 524288\r\n\r\nx'
+            assert b' 503 ' in raw(upload, source)
             for client in slow:
                 client.close()
             slow.clear()
+            audit.settimeout(1)
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                try:
+                    fields = audit.recv(256).split()
+                except TimeoutError:
+                    continue
+                if fields[0] == b'@stats' and int(fields[3]) > 0:
+                    break
+            else:
+                raise AssertionError('HTTPS upload refusal was not reported to the audit channel')
+            checks.append('early HTTPS 503 reached the audit counter channel')
             # Slow ClientHellos cannot consume route workers; admission stays bounded.
             for index in range(24):
                 client = socket.create_connection(('127.0.0.1', port), source_address=(f'127.0.0.{20 + index}' if sys.platform.startswith('linux') else '127.0.0.1', 0), timeout=4)
@@ -312,7 +348,6 @@ def main():
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait()
-            log.close()
         assert server.returncode == 0, server.returncode
 
 

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include "exception_boundary.h"
+#include "fixed_string.h"
 #include "http_server.h"
 #include "http_session.h"
 
@@ -513,8 +514,26 @@ bool valid_response_headers(const HttpResponse& response) {
          !names_generated_metadata(response.extra_headers);
 }
 
+// Only the public application router has an audit socket. These accumulators
+// follow that process's lifetime and are reported separately from its events.
+std::atomic<uint64_t> audit_drops{0}, audit_early_429{0}, audit_early_503{0};
+
+// The keeper owns the other end. The wire format is one bounded datagram
+// containing only a peer, method, status and registered route template.
+void audit_request(int descriptor, const char* peer, const char* method, int status, const char* route) {
+  if (descriptor < 0 || !peer || !*peer || status < 100 || status > 599) return;
+  char event[256];
+  const int size = snprintf(event, sizeof(event), "%s %s %d %s", peer, method, status, route);
+  if (size <= 0 || static_cast<size_t>(size) >= sizeof(event) ||
+      ::send(descriptor, event, static_cast<size_t>(size), 0) != size) {
+    audit_drops.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
 void report_completion(const HttpCompletionTag& tag, int status) {
-  if ((!tag.hook && !tag.details) || !tag.route || status <= 0) return;
+  if (!tag.route || status <= 0) return;
+  audit_request(tag.audit_fd, tag.audit_peer, tag.method, status, tag.route);
+  if (!tag.hook && !tag.details) return;
   const double duration = static_cast<double>(elapsed_microseconds(tag.start)) / 1000.0;
   if (tag.hook) fortis::base::FatalBoundary("HTTP completion hook", [&] {
     tag.hook(tag.context, tag.route, status, tag.device_id[0] ? tag.device_id : nullptr, duration);
@@ -1054,7 +1073,7 @@ bool HttpReply::Reserve(uint32_t timeout_ms, uint64_t* token, HttpHandoffTermina
 bool HttpReply::ReserveSocket(int client, bool head, uint32_t timeout_ms, uint64_t* token,
                               HttpHandoffTerminalFn terminal, void* terminal_context) {
   if (!handoff_ || reserved_ || written_) return false;
-  const HttpCompletionTag* completion = (completion_.hook || completion_.details) ? &completion_ : nullptr;
+  const HttpCompletionTag* completion = (completion_.hook || completion_.details || completion_.audit_fd >= 0) ? &completion_ : nullptr;
   // Hand the Dispatch entry time to the handoff with the socket, so the
   // eventual Server-Timing (completion or 504) covers the whole request.
   if (!handoff_->Reserve(client, head, timeout_ms, token, terminal, terminal_context, completion,
@@ -1474,6 +1493,23 @@ HttpQueueTimings ReadHttpQueueTimings() {
   return result;
 }
 
+void HttpRouter::NoteEarlyRequestRefusal(int status) const {
+  if (!audit_reports_counters_) return;
+  if (status == 429) audit_early_429.fetch_add(1, std::memory_order_relaxed);
+  if (status == 503) audit_early_503.fetch_add(1, std::memory_order_relaxed);
+}
+
+void HttpRouter::ReportRequestAuditCounters() const {
+  if (!audit_reports_counters_ || audit_fd_ < 0) return;
+  char message[96];
+  const int size = snprintf(message, sizeof(message), "@stats %llu %llu %llu",
+      static_cast<unsigned long long>(audit_drops.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(audit_early_429.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(audit_early_503.load(std::memory_order_relaxed)));
+  if (size > 0 && static_cast<size_t>(size) < sizeof(message))
+    (void)::send(audit_fd_, message, static_cast<size_t>(size), 0);
+}
+
 bool HttpRouter::Dispatch(int client, const char* remote_ip, const timespec* accepted) {
   return ConnectionSession(*this).Dispatch(client, remote_ip, accepted);
 }
@@ -1487,6 +1523,7 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
   auto& unlocked_path_ = router_.unlocked_path_;
   auto& completion_hook_ = router_.completion_hook_;
   auto& completion_details_ = router_.completion_details_;
+  const int audit_fd = router_.audit_fd_;
   auto& details_context_ = router_.details_context_;
   auto& completion_context_ = router_.completion_context_;
 
@@ -1499,6 +1536,7 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
   constexpr uint64_t kMaxAcceptQueueAgeUs = 1000000;
   if (queue_us >= kMaxAcceptQueueAgeUs) {
     WriteHttpAdmissionOverload(client, &dispatch_start);
+    audit_request(audit_fd, remote_ip, "UNKNOWN", 503, "unparsed");
     router_.RecordMetrics(HttpRouter::kMaxRoutes, 503, elapsed_microseconds(dispatch_start));
     if (completion_details_) {
       HttpCompletionTag tag{};
@@ -1565,8 +1603,10 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
       default: write_error(client, 400, "Bad Request", "{\"error\":\"BAD_REQUEST\"}", head,
                            dispatch_start); break;
     }
-    if (read != HttpReadResult::Empty)
+    if (read != HttpReadResult::Empty) {
       router_.RecordMetrics(HttpRouter::kMaxRoutes, status, elapsed_microseconds(dispatch_start));
+      audit_request(audit_fd, remote_ip, "UNKNOWN", status, "unparsed");
+    }
     return false;
   }
   if (remote_ip) snprintf(request.remote_ip, sizeof(request.remote_ip), "%s", remote_ip);
@@ -1604,6 +1644,7 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
     // for an unknown path (there is no 405).
     write_error(client, 404, "Not Found", "{\"error\":\"NOT_FOUND\"}", head, dispatch_start);
     router_.RecordMetrics(HttpRouter::kMaxRoutes, 404, elapsed_microseconds(dispatch_start));
+    audit_request(audit_fd, request.remote_ip, "UNKNOWN", 404, "unmatched");
   } else {
     request.path_param_count = best_param_count;
     if (best_param_count)
@@ -1629,6 +1670,9 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
                                     strcmp(match->path, "/health") == 0 ||
                                     strcmp(match->path, "/health.json") == 0 ||
                                     strcmp(match->path, "/node.json") == 0 ||
+                                    strcmp(match->path, "/firewall") == 0 ||
+                                    strcmp(match->path, "/firewall.json") == 0 ||
+                                    strcmp(match->path, "/firewall-kernel.json") == 0 ||
                                     strcmp(match->path, "/assets/background.jpg") == 0 ||
                                     strcmp(match->path, "/statusz") == 0 ||
                                     strcmp(match->path, "/stats") == 0 ||
@@ -1661,6 +1705,13 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
       capture.completion_.context = completion_context_;
       capture.completion_.route = match->path;
       capture.completion_.start = dispatch_start;
+    }
+    if (audit_fd >= 0) {
+      capture.completion_.audit_fd = audit_fd;
+      if (!fortis::base::CopyCString(capture.completion_.audit_peer, request.remote_ip))
+        capture.completion_.audit_peer[0] = '\0';
+      capture.completion_.method = head ? "HEAD" : match->method;
+      capture.completion_.route = match->path;
     }
     int exception_status = 0;
     {
@@ -1755,8 +1806,8 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
     // auth failures are excluded from the route counters.
     if (!scraped) {
       router_.RecordMetrics(match_index, status, elapsed_microseconds(dispatch_start));
-      if (!capture.reserved_) report_completion(capture.completion_, status);
     }
+    if (!capture.reserved_) report_completion(capture.completion_, status);
     return transferred;
   }
   return false;

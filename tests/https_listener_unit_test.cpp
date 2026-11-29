@@ -369,6 +369,11 @@ void inherited_listeners() {
   const int plain = socket(AF_INET, SOCK_STREAM, 0); Require(plain >= 3, "unbound socket");
   const std::string unbound = "8080=" + std::to_string(plain);
   Require(setenv("FORTIS_LISTEN_FDS", unbound.c_str(), 1) == 0 && ListenOnPort(8080, 64) < 0, "non-listening socket refused");
+  sockaddr_in bound{};
+  bound.sin_family = AF_INET;
+  bound.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  Require(bind(plain, reinterpret_cast<const sockaddr*>(&bound), sizeof(bound)) == 0, "bind without listening");
+  Require(ListenOnPort(8080, 64) < 0 && errno == EADDRNOTAVAIL, "bound non-listening socket refused");
   close(plain);
   for (const char* invalid : {"8080", "8080=", "=3", "8080=3;8081=4", "8080=99999", "a=3", "8080=2"}) {
     Require(setenv("FORTIS_LISTEN_FDS", invalid, 1) == 0 && ListenOnPort(8080, 64) < 0, "malformed or reserved descriptor map refused");

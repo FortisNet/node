@@ -293,8 +293,11 @@ if needed, and publishes the node's report in `/node.json`. Disabled routes
 return 404. [Service IDs, settings, and routes](docs/node-home.md#service-list)
 
 Use `/healthz` for process health, `/statusz` for a summary and `/errors`
-for public failures. Provider key files, and any backup that contains them,
-are secrets.
+for public failures. On Node OS, `/firewall` shows masked request volumes,
+audit drops, early refusals, and host connection counters. Host administrators
+can use `fortis firewall` to inspect recent requests by source IP. [Firewall guide](https://github.com/FortisNet/node-os/blob/main/docs/firewall.md)
+
+Provider key files, and any backup that contains them, are secrets.
 
 ## Documentation
 

@@ -1659,7 +1659,33 @@ void test_handler_reply_and_middleware() {
   }
 }
 
+static void test_request_audit_counters() {
+  HttpRouter router;
+  int channel[2];
+  assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, channel) == 0);
+  char message[96];
+  router.SetRequestAuditSocket(channel[0], false);
+  router.NoteEarlyRequestRefusal(429);
+  router.ReportRequestAuditCounters();
+  assert(recv(channel[1], message, sizeof(message), MSG_DONTWAIT) == -1 &&
+         (errno == EAGAIN || errno == EWOULDBLOCK));
+
+  router.SetRequestAuditSocket(channel[0], true);
+  router.NoteEarlyRequestRefusal(429);
+  router.NoteEarlyRequestRefusal(503);
+  router.NoteEarlyRequestRefusal(503);
+  router.NoteEarlyRequestRefusal(400);
+  for (int i = 0; i < 2; ++i) {
+    router.ReportRequestAuditCounters();
+    const auto size = recv(channel[1], message, sizeof(message), MSG_DONTWAIT);
+    assert(size > 0 && std::string_view(message, static_cast<size_t>(size)) == "@stats 0 1 2");
+  }
+  close(channel[0]);
+  close(channel[1]);
+}
+
 int main() try {
+  test_request_audit_counters();
   test_handler_reply_and_middleware();
   test_expired_accept_queue();
   check_high_socket_descriptor();

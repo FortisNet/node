@@ -152,7 +152,8 @@ bool NewsIngestor::Run(uint8_t* run_memory, uint8_t* scratch, uint8_t* body, Ing
   StoredNewsRepository stored(deps.store);
   NewsRepository* repository = deps.repository ? deps.repository : &stored;
   *result = IngestResult{};
-  if (!deps.clock || !deps.fetch || !deps.dictionary || !run_memory || !scratch || !body) return false;
+  const auto cancelled = [&deps] { return deps.cancel && deps.cancel->load(std::memory_order_acquire) != 0; };
+  if (cancelled() || !deps.clock || !deps.fetch || !deps.dictionary || !run_memory || !scratch || !body) return false;
   Arena arena{run_memory, kIngestArenaBytes};
   const int64_t now = deps.clock->NowMs();
 
@@ -162,12 +163,14 @@ bool NewsIngestor::Run(uint8_t* run_memory, uint8_t* scratch, uint8_t* body, Ing
   if (!articles) { log(deps, "news ingest: article array allocation failed"); return false; }
   size_t article_count = 0;
   for (size_t f = 0; f < kNewsFeedCount; ++f) {
+    if (cancelled()) return false;
     bool failed = false;
     if (!fetch_feed(deps, kNewsFeeds[f], static_cast<double>(now), &arena, scratch, body, articles,
                     kMaxArticles, &article_count, &failed, &result->scratch_peak)) {
       log(deps, "news ingest: run arena exhausted while copying feed articles");
       return false;
     }
+    if (cancelled()) return false;
     if (failed) {
       ++result->feeds_failed;
       char message[96];
@@ -254,6 +257,7 @@ bool NewsIngestor::Run(uint8_t* run_memory, uint8_t* scratch, uint8_t* body, Ing
   }
   for (size_t i = 0; i < persist_count; ++i)
     persist[i]->impact = ScoreImpact(*persist[i], static_cast<double>(now), &arena);
+  if (cancelled()) return false;
   attach_images(deps, persist, persist_count, now, &arena);
   if (!arena.ok) {
     log(deps, "news ingest: run arena exhausted");
@@ -262,6 +266,7 @@ bool NewsIngestor::Run(uint8_t* run_memory, uint8_t* scratch, uint8_t* body, Ing
 
   result->run_arena_used = arena.used;
   if (persist_count) {
+    if (cancelled()) return false;
     if (repository->Persist( persist, persist_count, *deps.clock, &arena) !=
         StoreStatus::kOk) {
       log(deps, "news persist failed");
@@ -271,6 +276,7 @@ bool NewsIngestor::Run(uint8_t* run_memory, uint8_t* scratch, uint8_t* body, Ing
   }
   result->stored = persist_count;
 
+  if (cancelled()) return false;
   size_t removed = 0;
   const StoreStatus pruned = repository->Prune( now - kNewsRetentionMs, &arena, &removed);
   if (arena.used > result->run_arena_used) result->run_arena_used = arena.used;
