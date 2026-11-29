@@ -76,6 +76,7 @@
         "chains/chain_transport.h",
         "chains/chain_transport_policy.h",
         "chains/chain_tron_token.h",
+        "chains/ethereum_balance_evidence.h",
         "chains/transport_config.h"
       ],
       "private": []
@@ -107,7 +108,7 @@
         "config/native_config.h",
         "config/provider_runtime_config.h"
       ],
-      "private": []
+      "private": ["config/ethereum_config.h"]
     },
     "crypto": {
       "public": [

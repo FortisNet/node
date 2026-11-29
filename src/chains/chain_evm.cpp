@@ -8,6 +8,7 @@
 //    'etherscan') over ports of the two transfer sources.
 // Guest-safe: no C++ standard-library headers.
 #include "chain_family_drivers.h"
+#include "ethereum_balance_evidence.h"
 #include "threading.h"
 
 #include "provider_text.h"
@@ -178,8 +179,9 @@ bool tip_race(const Call& call) {
   return false;
 }
 
-// `rpc:${new URL(rpcUrls[0]).host}`.
+// Operator IDs take precedence over the catalogued RPC host label.
 const char* rpc_source(Arena& a, const Network& network) {
+  if (network.rpc_source_id) return a.CopyText(network.rpc_source_id, strlen(network.rpc_source_id));
   char host[300];
   if (!UrlHost(network.rpc_urls[0], host, sizeof(host))) return nullptr;
   char out[310];
@@ -187,13 +189,13 @@ const char* rpc_source(Arena& a, const Network& network) {
   return a.CopyText(out, strlen(out));
 }
 
-// {to, data} eth_call parameters at `block_tag`.
-Value* eth_call_params(Arena& a, const char* to, const char* data, const char* block_tag) {
+// {to, data} eth_call parameters at the selected block.
+Value* eth_call_params(Arena& a, const char* to, const char* data, Value* block_selector) {
   Value* call = tj::Obj(a);
   Value* params = tj::Arr(a);
   if (!call || !params || !tj::Set(a, call, "to", tj::Str(a, to)) ||
       !tj::Set(a, call, "data", tj::Str(a, data)) || !tj::Push(a, params, call) ||
-      !tj::Push(a, params, tj::Str(a, block_tag)))
+      !tj::Push(a, params, block_selector))
     return nullptr;
   return params;
 }
@@ -231,15 +233,19 @@ bool token_balance_entry(Arena& a, const char* contract, const BigInt& raw, doub
 // tokenBalancesSequential: one balanceOf eth_call per contract; any failure
 // omits the token (unknown, never zero).
 bool tokens_sequential(Context& ctx, const Network& network, const char* holder, const Contract* contracts,
-                       size_t count, const char* block_tag, const char* source, Value* tokens,
+                       size_t count, Value* block_selector, const char* source, Value* tokens,
                        Error* error) {
   Arena& a = *ctx.arena;
   for (size_t i = 0; i < count; ++i) {
-    Value* params = eth_call_params(a, contracts[i].address, AbiBalanceOf(a, holder), block_tag);
+    Value* params = eth_call_params(a, contracts[i].address, AbiBalanceOf(a, holder), block_selector);
     if (!params) return oom(error);
     Call call;
     rpc(call, network, "eth_call", params);
     ctx.transport->Run(call, a);
+    if (!call.ok() && network.rpc_source_id && !call.answer()) {
+      call.ToError(error);
+      return false;
+    }
     if (!call.ok() || !is_string(call.value)) continue;
     const BigInt raw = AbiUint256(call.value->text, call.value->length);
     if (!token_balance_entry(a, contracts[i].address, raw, 18, tj::Null(a), source, tokens))
@@ -250,7 +256,7 @@ bool tokens_sequential(Context& ctx, const Network& network, const char* holder,
 
 // tokenBalances: one aggregate3 with [balanceOf, decimals, symbol] per token.
 bool tokens_multicall(Context& ctx, const Network& network, const char* holder, const Contract* contracts,
-                      size_t count, const char* block_tag, Value* tokens, Step* step, Error* error) {
+                      size_t count, Value* block_selector, Value* tokens, Step* step, Error* error) {
   Arena& a = *ctx.arena;
   auto* calls = static_cast<AbiCall3*>(a.Alloc(sizeof(AbiCall3) * count * 3));
   if (!calls) return oom(error);
@@ -262,7 +268,7 @@ bool tokens_multicall(Context& ctx, const Network& network, const char* holder, 
     calls[i * 3 + 2] = AbiCall3{contracts[i].address, symbol};
   }
   const char* data = AbiAggregate3(a, calls, count * 3);
-  Value* params = data ? eth_call_params(a, kMulticall3Address, data, block_tag) : nullptr;
+  Value* params = data ? eth_call_params(a, kMulticall3Address, data, block_selector) : nullptr;
   if (!params) return oom(error);
   Call call;
   rpc(call, network, "eth_call", params);
@@ -286,7 +292,7 @@ bool tokens_multicall(Context& ctx, const Network& network, const char* holder, 
   size_t decoded = 0;
   if (!AbiDecodeAggregate3(a, call.value->text, call.value->length, &results, &decoded) ||
       decoded != count * 3)
-    return tokens_sequential(ctx, network, holder, contracts, count, block_tag, source, tokens, error);
+    return tokens_sequential(ctx, network, holder, contracts, count, block_selector, source, tokens, error);
   for (size_t i = 0; i < count; ++i) {
     const AbiResult& balance = results[i * 3];
     const AbiResult& dec = results[i * 3 + 1];
@@ -308,11 +314,12 @@ bool tokens_multicall(Context& ctx, const Network& network, const char* holder, 
 
 // balanceAt: eth_getBalance, then the token reads, at one block.
 bool balance_at(Context& ctx, const Network& network, const char* holder, const Contract* contracts,
-                size_t count, const char* block_tag, Value** balance_hex, Value** tokens, Step* step,
+                size_t count, Value* block_selector, Value** balance_hex, Value** tokens, Step* step,
                 Error* error) {
   Arena& a = *ctx.arena;
-  Value* params = string_params(a, holder, block_tag);
-  if (!params) return oom(error);
+  Value* params = tj::Arr(a);
+  if (!params || !tj::Push(a, params, tj::Str(a, holder)) || !tj::Push(a, params, block_selector))
+    return oom(error);
   Call call;
   rpc(call, network, "eth_getBalance", params);
   ctx.transport->Run(call, a);
@@ -325,17 +332,45 @@ bool balance_at(Context& ctx, const Network& network, const char* holder, const 
   *tokens = tj::Arr(a);
   if (!*tokens) return oom(error);
   if (!count) return true;
-  return tokens_multicall(ctx, network, holder, contracts, count, block_tag, *tokens, step, error);
+  return tokens_multicall(ctx, network, holder, contracts, count, block_selector, *tokens, step, error);
 }
 
 bool parse_bigint(const Value* v, BigInt* out) {
   return is_string(v) && BigInt::Parse(v->text, v->length, out);
 }
 
-}  // namespace
+// Profiled snapshots pin every EIP-1898 call to the same block hash.
+bool ethereum_balance_block(Context& ctx, const Network& network, const char* tag, BigInt* block,
+                            Value** selector, Error* error) {
+  Arena& a = *ctx.arena;
+  Value* params = tj::Arr(a);
+  if (!params || !tj::Push(a, params, tj::Str(a, tag)) || !tj::Push(a, params, tj::Bool(a, false)))
+    return oom(error);
+  Call call;
+  rpc(call, network, "eth_getBlockByNumber", params);
+  ctx.transport->Run(call, a);
+  if (!call.ok()) { call.ToError(error); return false; }
+  Value* number = tj::Get(call.value, "number");
+  if (!ParseEthereumQuantity(number, 16, block) ||
+      (strcmp(tag, "latest") != 0 && !tj::StringEquals(number, tag))) {
+    error->Upstream("eth_getBlockByNumber: unexpected height");
+    return false;
+  }
+  int64_t timestamp = 0;
+  if (!EthereumBlockTimestampMs(call.value, &timestamp) || !RecentEthereumBlock(timestamp, ctx.Now())) {
+    error->Upstream("eth_getBlockByNumber: invalid or stale block time");
+    return false;
+  }
+  *selector = CanonicalEthereumBlockSelector(a, tj::Get(call.value, "hash"));
+  if (!*selector) {
+    error->Upstream("eth_getBlockByNumber: invalid block hash");
+    return false;
+  }
+  return true;
+}
 
-bool EvmDriver::Balances(Context& ctx, const Network& network, const char* address, const char* const* tokens,
-                  size_t token_count, Value** result, Error* error) const {
+bool evm_balances_snapshot(Context& ctx, const Network& network, const char* address, const char* const* tokens,
+                  size_t token_count, Value** result, Error* error) {
   Arena& a = *ctx.arena;
   if (!evm_address(address, strlen(address))) {
     error->Range("not an EVM address: %s", address);
@@ -357,44 +392,50 @@ bool EvmDriver::Balances(Context& ctx, const Network& network, const char* addre
     contracts[count++] = Contract{token + 6};
   }
 
-  Call head;
-  Value* no_params = empty_array(a);
-  if (!no_params) return oom(error);
-  rpc(head, network, "eth_blockNumber", no_params);
-  ctx.transport->Run(head, a);
-  if (!head.ok()) { head.ToError(error); return false; }
   BigInt block;
-  if (!parse_bigint(head.value, &block)) {
-    error->Upstream("eth_blockNumber: not a quantity");
-    return false;
+  Value* selector = nullptr;
+  if (network.rpc_source_id) {
+    if (!ethereum_balance_block(ctx, network, "latest", &block, &selector, error)) return false;
+  } else {
+    Call head;
+    Value* no_params = empty_array(a);
+    if (!no_params) return oom(error);
+    rpc(head, network, "eth_blockNumber", no_params);
+    ctx.transport->Run(head, a);
+    if (!head.ok()) { head.ToError(error); return false; }
+    if (!parse_bigint(head.value, &block)) {
+      error->Upstream("eth_blockNumber: not a quantity");
+      return false;
+    }
+    selector = head.value;
   }
-  const char* block_tag = tj::CString(a, head.value);
+
   Value* balance_hex = nullptr;
   Value* token_list = nullptr;
   Step step;
-  if (!block_tag) return oom(error);
-  if (!balance_at(ctx, network, address, contracts, count, block_tag, &balance_hex, &token_list, &step,
+  if (!balance_at(ctx, network, address, contracts, count, selector, &balance_hex, &token_list, &step,
                   error)) {
     if (!step.race || block.IsZero()) return false;
-    // Fast-finality gateways can publish eth_blockNumber one slot before their
-    // state serves it: retry the whole snapshot at the parent block.
+    // Fast-finality gateways can publish the tip before serving its state.
+    // Retry the whole snapshot at the parent block.
     error->Clear();
-    BigInt parent = block;
-    if (!parent.Sub(BigInt::FromU64(1))) return oom(error);
+    if (!block.Sub(BigInt::FromU64(1))) return oom(error);
     char hex[200];
     char tag[204];
-    if (!parent.ToHex(hex, sizeof(hex))) return oom(error);
+    if (!block.ToHex(hex, sizeof(hex))) return oom(error);
     snprintf(tag, sizeof(tag), "0x%s", hex);
-    block_tag = a.CopyText(tag, strlen(tag));
-    block = parent;
+    if (network.rpc_source_id) {
+      if (!ethereum_balance_block(ctx, network, tag, &block, &selector, error)) return false;
+    } else {
+      selector = tj::Str(a, tag);
+      if (!selector) return oom(error);
+    }
     Step retry;
-    if (!block_tag ||
-        !balance_at(ctx, network, address, contracts, count, block_tag, &balance_hex, &token_list, &retry,
-                    error))
-      return block_tag ? false : oom(error);
+    if (!balance_at(ctx, network, address, contracts, count, selector, &balance_hex, &token_list, &retry,
+                    error)) return false;
   }
   BigInt native;
-  if (!parse_bigint(balance_hex, &native)) {
+  if (network.rpc_source_id ? !ParseEthereumQuantity(balance_hex, 64, &native) : !parse_bigint(balance_hex, &native)) {
     error->Upstream("eth_getBalance: not a quantity");
     return false;
   }
@@ -416,6 +457,39 @@ bool EvmDriver::Balances(Context& ctx, const Network& network, const char* addre
     return oom(error);
   *result = out;
   return true;
+}
+
+}  // namespace
+
+bool EvmDriver::Balances(Context& ctx, const Network& network, const char* address, const char* const* tokens,
+                         size_t token_count, Value** result, Error* error) const {
+  if (!ctx.config || !ctx.config->ethereum_rpc_count || strcmp(network.id, "eth-mainnet") != 0)
+    return evm_balances_snapshot(ctx, network, address, tokens, token_count, result, error);
+
+  if (!EthereumAccountAddress(address)) {
+    error->Range("not an EVM address: %s", address);
+    return false;
+  }
+  const uint64_t deadline = ChainMonotonicMs() + kEthereumReadBudgetMs;
+  for (size_t i = 0; i < ctx.config->ethereum_rpc_count && ChainMonotonicMs() < deadline; ++i) {
+    const auto& provider = ctx.config->ethereum_rpcs[i];
+    const auto mark = tj::MarkOf(*ctx.arena);
+    EthereumReadTransport bounded(*ctx.transport, deadline);
+    Context selected = ctx;
+    selected.transport = &bounded;
+    if (!EthereumIdentityFailure(selected, provider.url)) {
+      Network pinned = network;
+      pinned.rpc_urls[0] = provider.url;
+      pinned.rpc_url_count = 1;
+      pinned.rpc_source_id = provider.source;
+      error->Clear();
+      if (evm_balances_snapshot(selected, pinned, address, tokens, token_count, result, error)) return true;
+    }
+    tj::Rewind(*ctx.arena, mark);
+  }
+  // Keep upstream messages (including echoed parameters) out of this error.
+  error->Upstream("Ethereum balance providers unavailable");
+  return false;
 }
 
 namespace {

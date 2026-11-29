@@ -5,7 +5,7 @@ namespace fortis::operations {
 
 const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FortisNet Intelligence API — API Reference</title>
 <style>:root{color-scheme:dark;font:14px/1.6 system-ui,sans-serif;background:#101116;color:#e8e8ee}*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:230px minmax(0,1fr)}aside{position:sticky;top:0;height:100vh;overflow:auto;padding:1.5rem;background:#171920;border-right:1px solid #30343d}aside a{display:block;color:#b7c2d9;text-decoration:none;padding:.3rem 0}aside a:hover{color:#fff}main{max-width:1100px;width:100%;padding:2rem 3rem}h1{font-size:2rem}h2{margin-top:2.5rem;border-bottom:1px solid #343943;padding-bottom:.3rem}h2 small{color:#8793a7;font-size:.75rem}h3{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}article,.schema{background:#1a1d25;border:1px solid #343943;border-radius:10px;padding:1rem 1.4rem;margin:1rem 0}article p{white-space:normal;color:#bdc4cf}code,pre{font-family:ui-monospace,SFMono-Regular,monospace}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#11131a;border-radius:6px;padding:1rem;max-height:28rem;overflow:auto}details{margin:.75rem 0}summary{cursor:pointer;color:#c5aaff;font-weight:600}.method{border-radius:4px;padding:.2rem .5rem;color:#081011;background:#69d8a0;font-size:.7rem}.post{background:#e5b86b}.delete{background:#fa9292}.put,.patch{background:#80baf1}.meta{font-size:.8rem;color:#9da6b5!important}.summary{font-weight:700;color:#f0f1f6!important}input{width:100%;padding:.7rem;background:#20242d;color:#fff;border:1px solid #444c58;border-radius:6px}a{color:#bc9fff}@media(max-width:700px){body{display:block}aside{position:relative;height:auto}main{padding:1rem}} </style></head><body>
-<aside><strong>FortisNet API</strong><p>81 operations · 110 schemas</p><input id="search" type="search" placeholder="Filter operations" aria-label="Filter operations"><a href="/">← Home</a><a href="/openapi.yaml" download>Download OpenAPI YAML</a><hr><a href="#tag-System">System</a><a href="#service-news">News &amp; media</a><a href="#tag-Device-authentication">Device authentication</a><a href="#tag-Diagnostics">Diagnostics</a><a href="#service-ai">AI models</a><a href="#service-networks">Network catalog</a><a href="#service-wallet">Wallet &amp; chain data</a><a href="#service-dash-payments">Dash payments</a><a href="#service-prices">Price discovery</a><a href="#service-stocks">Tokenized stocks</a><a href="#service-cross-chain">Cross-chain quotes</a><a href="#tag-Other">Other</a><a href="#tag-Prices">Prices</a><a href="#schemas">Schemas</a></aside>
+<aside><strong>FortisNet API</strong><p>82 operations · 110 schemas</p><input id="search" type="search" placeholder="Filter operations" aria-label="Filter operations"><a href="/">← Home</a><a href="/openapi.yaml" download>Download OpenAPI YAML</a><hr><a href="#tag-System">System</a><a href="#service-news">News &amp; media</a><a href="#tag-Device-authentication">Device authentication</a><a href="#tag-Diagnostics">Diagnostics</a><a href="#service-ai">AI models</a><a href="#service-networks">Network catalog</a><a href="#service-wallet">Wallet &amp; chain data</a><a href="#service-dash-payments">Dash payments</a><a href="#service-prices">Price discovery</a><a href="#service-stocks">Tokenized stocks</a><a href="#service-cross-chain">Cross-chain quotes</a><a href="#tag-Other">Other</a><a href="#tag-Prices">Prices</a><a href="#schemas">Schemas</a></aside>
 <main><h1>FortisNet Intelligence API</h1><p>Version 0.1.0 · OpenAPI 3.0.3 · Read-only reference</p><p>Read-side API for the FortisWallet self-custody client. The service enriches<br>public blockchain data with balances, history, NFTs, market data, charts and<br>exchange quotes while keeping provider credentials on the server.<br><br>Signing, key management, transaction construction/broadcast and keyless<br>current-balance fallback remain client-side and are deliberately not part of<br>this API. No wallet seed or private key may ever be sent here.<br><br>All `/v1` operations except enrollment and media require a short-lived device<br>bearer token. Obtain it through the attestation challenge and device enrollment<br>flow. This browser documentation is read-only; use a native client or `curl` for<br>authenticated requests. Production enrollment requires Apple App Attest or Play<br>Integrity; development enrollment is private-network only.<br><br>Cache-aware responses expose `cache.hit` and `cache.timestamp`. A response may<br>also set `cache.partial` when only part of a requested time window was already<br>cached. Historical-price responses include `availability` so clients can draw<br>the portion that exists when an upstream source has incomplete history.<br></p><section id="tag-System"><h2>System <small>28</small></h2><article id="landingPage" data-search="system get / human-facing landing page">
 <h3><span class="method get">GET</span><code>/</code></h3>
 <p class="summary">Human-facing landing page</p><p>On a managed host, the host orchestrator&#39;s first page, handed out unchanged. Otherwise the node&#39;s built-in introduction with its configuration-derived service checklist. Not consumed by the app.</p>
@@ -2106,7 +2106,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     &quot;$ref&quot;: &quot;#/components/responses/Unauthorized&quot;
   }
 }</pre></details></article></section>
-<section id="service-wallet"><h2>Wallet &amp; chain data <small>9</small></h2><article id="getNetworkOverview" data-search="wallet &amp; chain data get /api/v1/wallet/networks/{network}/overview read network-specific news and popular tokens">
+<section id="service-wallet"><h2>Wallet &amp; chain data <small>10</small></h2><article id="getNetworkOverview" data-search="wallet &amp; chain data get /api/v1/wallet/networks/{network}/overview read network-specific news and popular tokens">
 <h3><span class="method get">GET</span><code>/api/v1/wallet/networks/{network}/overview</code></h3>
 <p class="summary">Read network-specific news and popular tokens</p><p>Returns editorial news matched to explicit network aliases and a<br>provider-ranked token list. `holderCount`, when present, is an on-chain<br>holder count, not a count of Fortis users. Sections report availability<br>and freshness independently so one upstream outage does not blank the<br>other card.<br></p>
 <p class="meta">Operation: <code>getNetworkOverview</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
@@ -2246,6 +2246,198 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   },
   &quot;502&quot;: {
     &quot;$ref&quot;: &quot;#/components/responses/UpstreamUnavailable&quot;
+  }
+}</pre></details></article>
+<article id="getEthereumBalanceEvidence" data-search="wallet &amp; chain data get /api/v1/wallet/networks/{network}/addresses/{address}/balance-evidence read ethereum native balance with provider or account-proof evidence">
+<h3><span class="method get">GET</span><code>/api/v1/wallet/networks/{network}/addresses/{address}/balance-evidence</code></h3>
+<p class="summary">Read Ethereum native balance with provider or account-proof evidence</p><p>Serves Ethereum mainnet only. Proof mode requires a recent operator-validated finalized checkpoint. Use an independently trusted checkpoint to verify the returned EIP-1186 account proof on the client.<br></p>
+<p class="meta">Operation: <code>getEthereumBalanceEvidence</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
+  {
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;enum&quot;: [
+        &quot;eth-mainnet&quot;
+      ]
+    }
+  },
+  {
+    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+  },
+  {
+    &quot;name&quot;: &quot;mode&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;enum&quot;: [
+        &quot;reported&quot;,
+        &quot;proof&quot;
+      ],
+      &quot;default&quot;: &quot;reported&quot;
+    }
+  }
+]</pre></details><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Native ETH balance in wei with source, observation time, block reference and optional proof.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [
+            &quot;status&quot;,
+            &quot;verification&quot;,
+            &quot;address&quot;,
+            &quot;balanceRaw&quot;,
+            &quot;source&quot;,
+            &quot;operatorGroup&quot;,
+            &quot;observedAtMs&quot;,
+            &quot;cache&quot;,
+            &quot;block&quot;
+          ],
+          &quot;properties&quot;: {
+            &quot;status&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;available&quot;
+              ]
+            },
+            &quot;verification&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;provider-reported&quot;,
+                &quot;proof-verified&quot;
+              ]
+            },
+            &quot;address&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;balanceRaw&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;source&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;operatorGroup&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;nullable&quot;: true
+            },
+            &quot;observedAtMs&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;cache&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;uncached&quot;
+              ]
+            },
+            &quot;block&quot;: {
+              &quot;type&quot;: &quot;object&quot;,
+              &quot;required&quot;: [
+                &quot;chainId&quot;,
+                &quot;height&quot;,
+                &quot;hash&quot;,
+                &quot;timestampMs&quot;,
+                &quot;finality&quot;
+              ],
+              &quot;properties&quot;: {
+                &quot;chainId&quot;: {
+                  &quot;type&quot;: &quot;integer&quot;,
+                  &quot;enum&quot;: [
+                    1
+                  ]
+                },
+                &quot;height&quot;: {
+                  &quot;type&quot;: &quot;string&quot;,
+                  &quot;description&quot;: &quot;Ethereum hex quantity.&quot;
+                },
+                &quot;hash&quot;: {
+                  &quot;type&quot;: &quot;string&quot;
+                },
+                &quot;timestampMs&quot;: {
+                  &quot;type&quot;: &quot;integer&quot;,
+                  &quot;format&quot;: &quot;int64&quot;
+                },
+                &quot;finality&quot;: {
+                  &quot;type&quot;: &quot;string&quot;,
+                  &quot;enum&quot;: [
+                    &quot;latest&quot;,
+                    &quot;finalized&quot;
+                  ]
+                },
+                &quot;stateRoot&quot;: {
+                  &quot;type&quot;: &quot;string&quot;,
+                  &quot;description&quot;: &quot;Present in proof mode.&quot;
+                }
+              }
+            },
+            &quot;trustAnchor&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;operator-finalized-checkpoint&quot;
+              ]
+            },
+            &quot;accountExists&quot;: {
+              &quot;type&quot;: &quot;boolean&quot;,
+              &quot;description&quot;: &quot;Present in proof mode.&quot;
+            },
+            &quot;accountProof&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;maxItems&quot;: 65,
+              &quot;items&quot;: {
+                &quot;type&quot;: &quot;string&quot;,
+                &quot;maxLength&quot;: 2050
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;400&quot;: {
+    &quot;$ref&quot;: &quot;#/components/responses/BadRequest&quot;
+  },
+  &quot;401&quot;: {
+    &quot;$ref&quot;: &quot;#/components/responses/Unauthorized&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;The requested evidence is unavailable. No balance is returned.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [
+            &quot;status&quot;,
+            &quot;reason&quot;
+          ],
+          &quot;properties&quot;: {
+            &quot;status&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;unavailable&quot;
+              ]
+            },
+            &quot;reason&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;provider_unavailable&quot;,
+                &quot;provider_throttled&quot;,
+                &quot;operation_unsupported&quot;,
+                &quot;malformed_provider_response&quot;,
+                &quot;wrong_chain&quot;,
+                &quot;stale_block&quot;,
+                &quot;checkpoint_unconfigured&quot;,
+                &quot;checkpoint_stale&quot;,
+                &quot;proof_unavailable&quot;,
+                &quot;verification_failed&quot;
+              ]
+            }
+          }
+        }
+      }
+    }
   }
 }</pre></details></article>
 <article id="getAddressTransfers" data-search="wallet &amp; chain data get /api/v1/wallet/networks/{network}/addresses/{address}/transfers read durable paginated transfer history">
@@ -11412,6 +11604,96 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '502': { $ref: '#/components/responses/UpstreamUnavailable' }
     x-legacy-path: /v1/networks/{network}/address/{address}/balances
+  /api/v1/wallet/networks/{network}/addresses/{address}/balance-evidence:
+    get:
+      tags: [ Accounts ]
+      operationId: getEthereumBalanceEvidence
+      summary: Read Ethereum native balance with provider or account-proof evidence
+      description: >
+        Serves Ethereum mainnet only. Proof mode requires a recent
+        operator-validated finalized checkpoint. Use an independently trusted
+        checkpoint to verify the returned EIP-1186 account proof on the client.
+      parameters:
+        - name: network
+          in: path
+          required: true
+          schema: { type: string, enum: [ eth-mainnet ] }
+        - $ref: '#/components/parameters/Address'
+        - name: mode
+          in: query
+          schema: { type: string, enum: [ reported, proof ], default: reported }
+      responses:
+        '200':
+          description: Native ETH balance in wei with source, observation time, block
+            reference and optional proof.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  [
+                    status,
+                    verification,
+                    address,
+                    balanceRaw,
+                    source,
+                    operatorGroup,
+                    observedAtMs,
+                    cache,
+                    block
+                  ]
+                properties:
+                  status: { type: string, enum: [ available ] }
+                  verification: { type: string, enum: [ provider-reported, proof-verified ] }
+                  address: { type: string }
+                  balanceRaw: { type: string }
+                  source: { type: string }
+                  operatorGroup: { type: string, nullable: true }
+                  observedAtMs: { type: integer, format: int64 }
+                  cache: { type: string, enum: [ uncached ] }
+                  block:
+                    type: object
+                    required: [ chainId, height, hash, timestampMs, finality ]
+                    properties:
+                      chainId: { type: integer, enum: [ 1 ] }
+                      height: { type: string, description: Ethereum hex quantity. }
+                      hash: { type: string }
+                      timestampMs: { type: integer, format: int64 }
+                      finality: { type: string, enum: [ latest, finalized ] }
+                      stateRoot: { type: string, description: Present in proof mode. }
+                  trustAnchor: { type: string, enum: [ operator-finalized-checkpoint ] }
+                  accountExists: { type: boolean, description: Present in proof mode. }
+                  accountProof:
+                    type: array
+                    maxItems: 65
+                    items: { type: string, maxLength: 2050 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503':
+          description: The requested evidence is unavailable. No balance is returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ status, reason ]
+                properties:
+                  status: { type: string, enum: [ unavailable ] }
+                  reason:
+                    type: string
+                    enum:
+                      [
+                        provider_unavailable,
+                        provider_throttled,
+                        operation_unsupported,
+                        malformed_provider_response,
+                        wrong_chain,
+                        stale_block,
+                        checkpoint_unconfigured,
+                        checkpoint_stale,
+                        proof_unavailable,
+                        verification_failed
+                      ]
+    x-legacy-path: /v1/networks/{network}/address/{address}/balance-evidence
   /api/v1/wallet/networks/{network}/addresses/{address}/transfers:
     get:
       tags: [ Accounts ]

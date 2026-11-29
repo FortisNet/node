@@ -66,6 +66,7 @@ struct Network {
   uint32_t required_confirmations = 0;
   const char* rpc_urls[kMaxNetworkUrls]{};
   size_t rpc_url_count = 0;
+  const char* rpc_source_id = nullptr;  // selected operator source for a pinned balance read
   const char* graphql_urls[kMaxNetworkUrls]{};
   size_t graphql_url_count = 0;
   bool has_native = false;

@@ -1,13 +1,10 @@
 #include "native_config.h"
+#include "ethereum_config.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace fortis::config {
 
@@ -41,32 +38,6 @@ bool port_number(const char* value, uint16_t* port) {
   if (!integral_number(value, &number) || number < 1 || number > 65535) return false;
   *port = static_cast<uint16_t>(number);
   return true;
-}
-
-bool read_coingecko_key(const char* path, char* output, size_t capacity) {
-  const int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-  if (fd < 0) return false;
-  struct stat info{};
-  const bool private_regular_file = fstat(fd, &info) == 0 &&
-      S_ISREG(info.st_mode) && info.st_uid == geteuid() &&
-      (info.st_mode & 077) == 0 && info.st_size > 0 &&
-      static_cast<uint64_t>(info.st_size) < capacity;
-  size_t length = 0;
-  bool ok = private_regular_file;
-  while (ok && length < capacity) {
-    const ssize_t read_count = read(fd, output + length, capacity - length);
-    if (read_count < 0 && errno == EINTR) continue;
-    if (read_count < 0) ok = false;
-    if (read_count <= 0) break;
-    length += static_cast<size_t>(read_count);
-  }
-  close(fd);
-  if (!ok || length != static_cast<size_t>(info.st_size) ||
-      length >= capacity || memchr(output, '\0', length)) return false;
-  if (length && output[length - 1] == '\n') --length;
-  if (length && output[length - 1] == '\r') --length;
-  output[length] = '\0';
-  return length != 0;
 }
 
 }  // namespace
@@ -293,7 +264,7 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
   char file_key[sizeof(config->coingecko_api_key) + 2]{};
   if (coingecko_key_file) {
     if (coingecko_key || coingecko_key_file[0] != '/' ||
-        !read_coingecko_key(coingecko_key_file, file_key, sizeof(file_key))) {
+        !ReadPrivateConfigFile(coingecko_key_file, file_key, sizeof(file_key))) {
       set_error(error, error_capacity,
                 "Invalid environment: FORTIS_COINGECKO_API_KEY_FILE requires a private regular key file and no COINGECKO_API_KEY");
       return false;
@@ -572,6 +543,9 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
     config->native_news_canary = true;
   }
+  if (!LoadEthereumProviderConfig(lookup(context, "FORTIS_ETHEREUM_RPC_PROFILE_FILE"),
+                                  lookup(context, "FORTIS_ETHEREUM_CHECKPOINT_FILE"),
+                                  *config, error, error_capacity)) return false;
   // DASH_BLOCKBOOK_URLS (optionalUrlList): split on ",", trim, drop blanks,
   // at most five, each a URL. Only https:// is usable natively.
   const char* dash_urls = lookup(context, "DASH_BLOCKBOOK_URLS");

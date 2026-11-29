@@ -1394,6 +1394,71 @@ paths:
               schema: { type: string, format: binary, description: 'fortisnet.intelligence.v1.StructuredReadResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '502': { $ref: '#/components/responses/UpstreamUnavailable' }
+  /v1/networks/{network}/address/{address}/balance-evidence:
+    get:
+      tags: [Accounts]
+      operationId: getEthereumBalanceEvidence
+      summary: Read Ethereum native balance with provider or account-proof evidence
+      description: >
+        Serves Ethereum mainnet only. Proof mode requires a recent operator-validated
+        finalized checkpoint. Use an independently trusted checkpoint to verify the returned
+        EIP-1186 account proof on the client.
+      parameters:
+        - name: network
+          in: path
+          required: true
+          schema: { type: string, enum: [eth-mainnet] }
+        - $ref: '#/components/parameters/Address'
+        - name: mode
+          in: query
+          schema: { type: string, enum: [reported, proof], default: reported }
+      responses:
+        '200':
+          description: Native ETH balance in wei with source, observation time, block reference and optional proof.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, verification, address, balanceRaw, source, operatorGroup, observedAtMs, cache, block]
+                properties:
+                  status: { type: string, enum: [available] }
+                  verification: { type: string, enum: [provider-reported, proof-verified] }
+                  address: { type: string }
+                  balanceRaw: { type: string }
+                  source: { type: string }
+                  operatorGroup: { type: string, nullable: true }
+                  observedAtMs: { type: integer, format: int64 }
+                  cache: { type: string, enum: [uncached] }
+                  block:
+                    type: object
+                    required: [chainId, height, hash, timestampMs, finality]
+                    properties:
+                      chainId: { type: integer, enum: [1] }
+                      height: { type: string, description: Ethereum hex quantity. }
+                      hash: { type: string }
+                      timestampMs: { type: integer, format: int64 }
+                      finality: { type: string, enum: [latest, finalized] }
+                      stateRoot: { type: string, description: Present in proof mode. }
+                  trustAnchor: { type: string, enum: [operator-finalized-checkpoint] }
+                  accountExists: { type: boolean, description: Present in proof mode. }
+                  accountProof:
+                    type: array
+                    maxItems: 65
+                    items: { type: string, maxLength: 2050 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503':
+          description: The requested evidence is unavailable. No balance is returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, reason]
+                properties:
+                  status: { type: string, enum: [unavailable] }
+                  reason:
+                    type: string
+                    enum: [provider_unavailable, provider_throttled, operation_unsupported, malformed_provider_response, wrong_chain, stale_block, checkpoint_unconfigured, checkpoint_stale, proof_unavailable, verification_failed]
   /v1/networks/{network}/address/{address}/transfers:
     get:
       tags: [Accounts]

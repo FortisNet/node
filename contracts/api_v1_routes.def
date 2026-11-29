@@ -24,6 +24,7 @@ FORTIS_API_ROUTE("/v1/networks/:network/address/:address/balances", "/api/v1/wal
 FORTIS_API_ROUTE("/v1/networks/:network/address/:address/insight", "/api/v1/wallet/networks/:network/addresses/:address/insight")
 FORTIS_API_ROUTE("/v1/networks/:network/address/:address/nfts", "/api/v1/wallet/networks/:network/addresses/:address/nfts")
 FORTIS_API_ROUTE("/v1/networks/:network/address/:address/token-holdings", "/api/v1/wallet/networks/:network/addresses/:address/token-holdings")
+FORTIS_API_ROUTE("/v1/networks/:network/address/:address/balance-evidence", "/api/v1/wallet/networks/:network/addresses/:address/balance-evidence")
 FORTIS_API_ROUTE("/v1/networks/:network/address/:address/transfers", "/api/v1/wallet/networks/:network/addresses/:address/transfers")
 FORTIS_API_ROUTE("/v1/networks/:network/overview", "/api/v1/wallet/networks/:network/overview")
 FORTIS_API_ROUTE("/v1/networks/:network/token/:tokenId", "/api/v1/prices/networks/:network/tokens/:tokenId")

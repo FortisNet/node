@@ -148,6 +148,21 @@ class Query {
     return false;
   }
 
+  // Call Valid() first. Reject a repeated field when it controls request
+  // semantics rather than silently using its first value.
+  bool Single(const char* name, Component* result, bool* present) const {
+    size_t cursor = 0;
+    *present = false;
+    Component key, value;
+    while (Next(&cursor, &key, &value)) {
+      if (!key.Equals(name)) continue;
+      if (*present) return false;
+      *present = true;
+      *result = value;
+    }
+    return true;
+  }
+
  private:
   bool Next(size_t* cursor, Component* key, Component* value) const {
     if (!data_ || *cursor >= size_) return false;

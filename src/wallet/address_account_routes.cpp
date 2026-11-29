@@ -1,6 +1,8 @@
 // The per-account reads: GET /v1/networks/{network}/address/{address}/insight,
 // /nfts, /token-holdings and /balances.
 #include "address_service_internal.h"
+#include "ethereum_balance_evidence.h"
+#include "query_string.h"
 
 namespace fortis::wallet {
 
@@ -598,6 +600,31 @@ void AddressService::Impl::HandleBalances(int client, const http::HttpRequest& r
       !copy_into(task->subject, sizeof(task->subject), address)) {
     free_task(task);
     task = nullptr;
+  }
+  dispatch(*this, client, head, task);
+}
+
+void AddressService::Impl::HandleBalanceEvidence(int client, const http::HttpRequest& request, bool head) {
+  if (reject_raw_non_ascii(client, request, head) || reject_long_params(client, request, head)) return;
+  const auto policy = auth::AuthorizeDeviceRequest(request, 1, attestation_required);
+  if (reply_policy(client, policy, head)) return;
+  char network[72], address[129];
+  const auto query = http::query_string::Query::FromTarget(request.raw_target);
+  http::query_string::Component mode;
+  bool has_mode;
+  if (!path_param(request, "network", 64, network, sizeof(network)) || strcmp(network, "eth-mainnet") != 0 ||
+      !path_param(request, "address", 128, address, sizeof(address)) || !chains::EthereumAccountAddress(address) ||
+      !query.Valid() || !query.Single("mode", &mode, &has_mode) ||
+      (has_mode && !mode.Equals("reported") && !mode.Equals("proof"))) {
+    bad_request(client, head, policy);
+    return;
+  }
+  AddressTask* task = new_task(AddressTask::kBalanceEvidence, request, policy);
+  if (task) {
+    task->require_proof = has_mode && mode.Equals("proof");
+    task->protobuf = false;
+    copy_into(task->network, sizeof(task->network), network);
+    copy_into(task->subject, sizeof(task->subject), address);
   }
   dispatch(*this, client, head, task);
 }

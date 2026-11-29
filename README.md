@@ -262,7 +262,8 @@ Settings are environment variables. The startup defaults are in
 [src/config/native_config.h](src/config/native_config.h), and
 [src/config/native_config.cpp](src/config/native_config.cpp) validates
 overrides. The architecture guide links to the code for
-[request and router limits](docs/architecture.md#42-admission-and-dispatch).
+[request and router limits](docs/architecture.md#42-admission-and-dispatch). Configure and test the Ethereum balance pilot with the
+[provider evidence operator guide](docs/provider-evidence-plan.md#operator-setup).
 
 | Setting | Purpose |
 | --- | --- |
@@ -274,6 +275,8 @@ overrides. The architecture guide links to the code for
 | `FORTIS_SPLIT_PRICE_STORE=1` | Keep prices in a store of their own |
 | `FORTIS_CA_BUNDLE_PATH` | Trusted certificate authorities for upstream calls |
 | `FORTIS_COINGECKO_API_KEY_FILE`, `COINGECKO_TIER` | Price provider credential file and tier |
+| `FORTIS_ETHEREUM_RPC_PROFILE_FILE` | Ordered HTTPS providers for Ethereum mainnet balance reads |
+| `FORTIS_ETHEREUM_CHECKPOINT_FILE` | Independently validated finalized header for native ETH proof requests |
 | `FORTIS_NATIVE_AI_CANARY` | Set `0` to disable AI models and conversation routes |
 
 For a standalone node, add `--disable-service ID` before the port in the
@@ -301,7 +304,7 @@ are secrets.
 | [docs/api-paths.md](docs/api-paths.md) | API versioning, service directories and canonical paths |
 | [docs/node-home.md](docs/node-home.md) | Node services, startup switches, and the service report |
 | [docs/node-updates.md](docs/node-updates.md) | How a running node is updated |
-| [docs/provider-evidence-plan.md](docs/provider-evidence-plan.md) | Proposed provider fallback, data provenance and proof-backed wallet reads |
+| [docs/provider-evidence-plan.md](docs/provider-evidence-plan.md) | Ethereum RPC fallback configuration, data provenance, and the balance proof pilot |
 | [Wallet continuity and recovery plan](https://github.com/FortisNet/node-os/blob/main/docs/wallet-recovery-plan.md) | Proposed wallet failover, sync recovery and host restore |
 | [TODO.md](TODO.md) | Deferred network, release and platform work |
 | [docs/error-reporting.md](docs/error-reporting.md) | What the public error board shows, and what it never shows |

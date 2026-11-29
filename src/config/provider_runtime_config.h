@@ -3,12 +3,31 @@
 #include <stdint.h>
 namespace fortis::config {
 enum class CoinGeckoTier : uint8_t { kDemo, kPro };
+struct EthereumRpcProvider {
+  char source[49]{};
+  char group[49]{};
+  char url[512]{};
+  bool proofs = false;
+};
+
+struct EthereumCheckpoint {
+  char height[19]{};
+  char hash[67]{};
+  char state_root[67]{};
+  int64_t timestamp_ms = 0;
+};
+
+inline constexpr size_t kMaxEthereumProviders = 3;
+
 // Value-owned provider/module configuration. No process ports, data directory,
 // AI credentials, metrics bearer or exchange-only keys cross this boundary.
 // NativeConfig extends this data record; the implicit base reference is a view
 // of existing storage, never a temporary credential buffer. Module owners copy
 // this record at startup, so they do not borrow the caller's NativeConfig.
 struct ProviderRuntimeConfig {
+  size_t ethereum_rpc_count = 0;
+  EthereumRpcProvider ethereum_rpcs[kMaxEthereumProviders]{};
+  EthereumCheckpoint ethereum_checkpoint{};
   bool attestation_required = false;
   bool ca_bundle_configured = false;
   char ca_bundle_path[1024]{};

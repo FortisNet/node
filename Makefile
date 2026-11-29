@@ -113,6 +113,8 @@ COMPILE_ORDER = $(MBEDTLS_LIB)/Makefile
 # APP_TEST_SHARED_OBJECTS are the flag-independent test units every variant
 # links (the /probe/async and /probe/provider-test probes, their provider
 # bridge and the test-hook environment).
+NATIVE_CONFIG_OBJECTS = build/native_config.o build/ethereum_config.o
+
 # The KV store is several units that share src/storage/kv_store_internal.h.
 # Every binary links the whole set: the production objects, or the
 # failure-injection objects (-DFORTIS_KV_TEST_FAILURES). The failure hooks are
@@ -704,14 +706,14 @@ build/guest_cpu_stats.o: src/operations/guest_cpu_stats.c $(FLAGS_STAMP) | $(COM
 build/robinhood_price_test: tests/robinhood_price_test.cpp build/robinhood_price.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/tronscan_price_test: tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/tronscan_price_test: tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/tronscan_price_test.cpp build/tronscan_price.o build/tronscan_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
-build/vestige_price_test: tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/vestige_price_test: tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/vestige_price_test.cpp build/vestige_price.o build/vestige_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
-build/jupiter_price_test: tests/jupiter_price_test.cpp build/jupiter_price.o build/jupiter_request.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/jupiter_price_test.cpp build/jupiter_price.o build/jupiter_request.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/jupiter_price_test: tests/jupiter_price_test.cpp build/jupiter_price.o build/jupiter_request.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/jupiter_price_test.cpp build/jupiter_price.o build/jupiter_request.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
 build/price_history_coverage_test: tests/price_history_coverage_test.cpp build/price_history_coverage.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
@@ -723,7 +725,7 @@ build/price_history_backfill_owner_test.o: src/prices/price_history_backfill_own
 build/price_history_backfill_test: tests/price_history_backfill_test.cpp build/price_history_backfill.o build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/price_history_backfill_owner_test: tests/price_history_backfill_owner_fixture.cpp build/price_history_backfill_owner_test.o build/price_history_backfill.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/native_config.o build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+build/price_history_backfill_owner_test: tests/price_history_backfill_owner_fixture.cpp build/price_history_backfill_owner_test.o build/price_history_backfill.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -DFORTIS_KV_TEST_FAILURES $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
 build/provider_execution_coordinator_test: tests/provider_execution_coordinator_fixture.cpp build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
@@ -817,8 +819,8 @@ build/outbound_https_test: tests/outbound_https_fixture.cpp build/outbound_https
 build/provider_lane_test: tests/provider_lane_test.cpp build/provider_lane.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/provider_lane_test.cpp build/provider_lane.o -o $@
 
-build/provider_execution_test: tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
+build/provider_execution_test: tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/provider_execution_test.cpp build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
 build/mexc_price_test: tests/mexc_price_test.cpp build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/mexc_price_test.cpp build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a $(HOST_PTHREAD_FLAGS) -o $@
@@ -832,8 +834,8 @@ build/kraken_price_test: tests/kraken_price_test.cpp build/kraken_price.o build/
 build/coingecko_price_test: tests/coingecko_price_test.cpp build/coingecko_price.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/coingecko_price_test.cpp build/coingecko_price.o build/bounded_json.o -o $@
 
-build/coingecko_contract_price_test: tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o build/native_config.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/coingecko_contract_price_test: tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/coingecko_contract_price_test.cpp build/coingecko_contract_price.o build/coingecko_request.o build/price_id_parser.o build/ascii_case.o build/bounded_json.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
 build/device_auth_test: tests/device_auth_test.cpp build/device_auth.o $(KV_STORE_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/device_auth_test.cpp build/device_auth.o $(KV_STORE_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
@@ -931,15 +933,15 @@ build/price_id_parser_test: tests/price_id_parser_test.cpp build/price_id_parser
 build/spot_response_serializer_test: tests/spot_response_serializer_test.cpp build/spot_response_serializer.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_response_serializer_test.cpp build/spot_response_serializer.o -o $@
 
-build/spot_resolution_test: tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o build/native_config.o build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o build/native_config.o build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/spot_resolution_test: tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o $(NATIVE_CONFIG_OBJECTS) build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_resolution_test.cpp build/spot_resolution.o build/defillama_price.o build/mexc_price.o build/price_id_parser.o build/ascii_case.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_request.o $(NATIVE_CONFIG_OBJECTS) build/outbound_https.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
-build/spot_provider_owner_test: tests/spot_provider_owner_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o build/native_config.o build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_provider_owner_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o build/native_config.o build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
+build/spot_provider_owner_test: tests/spot_provider_owner_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o $(NATIVE_CONFIG_OBJECTS) build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/spot_provider_owner_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o $(NATIVE_CONFIG_OBJECTS) build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
 # Price jobs: the TypeScript refresh/seal replay and the bounded
 # seal checks (tests/price_jobs_test.py drives it and serves CoinGecko).
-PRICE_JOBS_FIXTURE_OBJECTS = $(COIN_POPULARITY_OBJECTS) build/price_jobs.o build/token_data.o build/token_json.o build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o build/native_config.o build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o
+PRICE_JOBS_FIXTURE_OBJECTS = $(COIN_POPULARITY_OBJECTS) build/price_jobs.o build/token_data.o build/token_json.o build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o $(NATIVE_CONFIG_OBJECTS) build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o
 build/price_jobs_fixture: tests/price_jobs_fixture.cpp $(PRICE_JOBS_FIXTURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/price_jobs_fixture.cpp $(PRICE_JOBS_FIXTURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
@@ -957,7 +959,7 @@ build/provider_lane_combined_test.o: src/providers/provider_lane.cpp $(FLAGS_STA
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFORTIS_PROVIDER_TEST_COINGECKO_QUEUE_TIMEOUT_MS=30000 -c $< -o $@
 
-build/combined_provider_owners_test: tests/combined_provider_owners_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/price_history_backfill_owner_test.o build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane_combined_test.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o build/native_config.o build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o build/price_history_backfill.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
+build/combined_provider_owners_test: tests/combined_provider_owners_fixture.cpp $(COIN_POPULARITY_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o $(SPOT_PROVIDER_OWNER_OBJECTS) build/price_history_backfill_owner_test.o build/spot_resolution.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane_combined_test.o build/outbound_https.o build/coingecko_request.o build/jupiter_price.o build/jupiter_request.o build/vestige_price.o build/vestige_request.o build/tronscan_price.o build/tronscan_request.o build/robinhood_price.o $(NATIVE_CONFIG_OBJECTS) build/price_id_parser.o build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o build/coingecko_price.o build/coingecko_contract_price.o build/bounded_json.o build/price_history_backfill.o $(KV_STORE_OBJECTS) build/spot_response_serializer.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
 # The probe-lock test runs the real KV and nanopb probe calls.
@@ -1086,8 +1088,8 @@ build/proto_request_reader_test: tests/proto_request_reader_test.cpp build/proto
 build/query_string_test: tests/query_string_test.cpp src/http/query_string.h $(FLAGS_STAMP)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/query_string_test.cpp -o $@
 
-build/native_config_test: tests/native_config_test.cpp build/native_config.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/native_config_test.cpp build/native_config.o -o $@
+build/native_config_test: tests/native_config_test.cpp $(NATIVE_CONFIG_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/native_config_test.cpp $(NATIVE_CONFIG_OBJECTS) -o $@
 
 build/guest_allocator_metrics_test: tests/guest_allocator_metrics_test.cpp build/guest_allocator_metrics.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) tests/guest_allocator_metrics_test.cpp build/guest_allocator_metrics.o -o $@
@@ -1295,6 +1297,7 @@ test: test-prereqs test-current-contracts
 	python3 tests/address_routes_native_test.py build/fortis_node build/fortis_node_address_route_test
 	./build/address_balances_test tests/corpus/address_balances_edges.json
 	python3 tests/address_balances_edges_test.py build/fortis_node_address_route_test build/fortis_node
+	python3 tests/ethereum_balance_evidence_test.py build/fortis_node_address_route_test
 	./build/address_insight_test tests/corpus/address_insight_edges.json
 	python3 tests/address_insight_edges_test.py build/fortis_node_address_route_test build/fortis_node
 	./build/address_nfts_test tests/corpus/address_nfts_edges.json
@@ -1424,6 +1427,7 @@ test-current-contracts: test-prereqs
 	python3 tests/incorrect_coin_ids_page_test.py
 	python3 tests/network_catalog_generator_test.py
 	python3 tests/price_fallback_warmer_test.py build/price_fallback_warmer_test
+	python3 tests/ethereum_balance_evidence_test.py build/fortis_node_address_route_test
 	python3 tests/incoming_https_test.py build/fortis_node --handoff-binary build/incoming_https_fixture
 	python3 tests/error_board_route_test.py build/fortis_node_operations_test
 	python3 tests/operations_routes_test.py build/fortis_node_operations_test

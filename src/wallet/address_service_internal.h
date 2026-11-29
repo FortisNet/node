@@ -87,11 +87,12 @@ using namespace address_service_internal;
 // ============================================================================
 
 struct AddressTask {
-  enum Kind : uint8_t { kBalances, kInsight, kNfts, kHoldings, kTransfers, kTx, kView, kOverview };
+  enum Kind : uint8_t { kBalances, kInsight, kNfts, kHoldings, kTransfers, kTx, kView, kOverview, kBalanceEvidence };
   Kind kind = kBalances;
   uint64_t token = 0;
   bool head = false;
   bool protobuf = false;
+  bool require_proof = false;
   bool has_if_none_match = false;
   char if_none_match[160]{};
   int cost = 1;
@@ -126,6 +127,7 @@ struct AddressService::Impl {
   void HandleInsight(int client, const http::HttpRequest& request, bool head);
   void HandleNfts(int client, const http::HttpRequest& request, bool head);
   void HandleHoldings(int client, const http::HttpRequest& request, bool head);
+  void HandleBalanceEvidence(int client, const http::HttpRequest& request, bool head);
   void HandleBalances(int client, const http::HttpRequest& request, bool head);
   void HandleTx(int client, const http::HttpRequest& request, bool head);
   void HandleView(int client, const http::HttpRequest& request, bool head);

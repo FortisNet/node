@@ -1,3 +1,4 @@
+#include "ethereum_balance_evidence.h"
 #include "exception_boundary.h"
 // The address plane's service: its workers, queues, completion paths, the
 // background revalidation and ingest threads, the job scheduler and the
@@ -345,8 +346,12 @@ void AddressService::Impl::CompleteStructured(const AddressTask& task, const Val
     CompleteText(task, 500, "Internal Server Error", "{\"error\":\"INTERNAL\"}");
     return;
   }
-  http::HttpResponse response{200, "OK", task.protobuf ? "application/protobuf" : kJsonType, body, out.used};
-  response.vary_accept = true;
+  const bool evidence = task.kind == AddressTask::kBalanceEvidence;
+  const bool unavailable = evidence && tj::StringEquals(tj::Get(payload, "status"), "unavailable");
+  http::HttpResponse response{unavailable ? 503 : 200, unavailable ? "Service Unavailable" : "OK",
+                              task.protobuf ? "application/protobuf" : kJsonType, body, out.used};
+  if (evidence) response.cache_control = "no-store";
+  else response.vary_accept = true;
   Complete(task, response);
   ReleaseResponse(body);
 }
@@ -391,6 +396,15 @@ void AddressService::Impl::Run(AddressTask* task) {
   const char* device = task->device_id[0] ? task->device_id : nullptr;
   FacetReply result;
   switch (task->kind) {
+    case AddressTask::kBalanceEvidence: {
+      chains::Network network;
+      if (catalog.Resolve(task->network, strlen(task->network), &network)) {
+        chains::Context context{&transport, &arena, &config, &swr_clock};
+        result.payload = chains::EthereumBalanceEvidence(context, network, task->subject, task->require_proof);
+        if (result.payload) result.outcome = Outcome::kOk;
+      }
+      break;
+    }
     case AddressTask::kBalances:
       f.RememberAddressTopic(arena, device, task->network, task->subject);
       result = f.Balances(arena, task->network, task->subject, task->tokens.get(), task->token_count);
@@ -577,6 +591,7 @@ bool AddressService::Register(http::HttpRouter& router, http::HttpResponseHandof
   if (impl_->handoff) return false;
   impl_->handoff = &handoff;
   return router.Add<&Impl::HandleBalances>("GET", "/v1/networks/:network/address/:address/balances", *impl_) &&
+         router.Add<&Impl::HandleBalanceEvidence>("GET", "/v1/networks/:network/address/:address/balance-evidence", *impl_) &&
          router.Add<&Impl::HandleInsight>("GET", "/v1/networks/:network/address/:address/insight", *impl_) &&
          router.Add<&Impl::HandleNfts>("GET", "/v1/networks/:network/address/:address/nfts", *impl_) &&
          router.Add<&Impl::HandleHoldings>("GET", "/v1/networks/:network/address/:address/token-holdings", *impl_) &&

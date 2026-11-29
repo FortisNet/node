@@ -349,3 +349,12 @@ To trace the path through the code, read the Node OS
 and its [manual installation procedure](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#by-hand).
 For the node's side, see the [native runtime contract](native-runtime.md)
 and [how the node reports its installed release](node-updates.md).
+
+## Optional Ethereum balance evidence check
+
+After installing a node build that includes the Ethereum pilot, follow
+the [provider evidence operator guide](provider-evidence-plan.md#operator-setup)
+to put the protected RPC profile and checkpoint files in the node's
+`/data` mount. The guide includes the wallet steps and a local HTTPS
+fixture test that exercises fallback and proof verification without
+waiting on external providers.
