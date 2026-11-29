@@ -13,10 +13,9 @@ synchronization, news and asynchronous AI conversations.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> **Status: early.** The node runs and is tested, but it is a development
-> release: production device attestation is not yet validated, and there is
-> no numbered release. Expect changes. See
-> [What is not done yet](#what-is-not-done-yet).
+> **Status: development.** The current focus is a stable wallet API and
+> predictable updates through Node OS. See the
+> [release and deployment status](#release-and-deployment-status).
 
 **To run a node, you do not build this repository.** Use
 [FortisNet Node OS](https://github.com/FortisNet/node-os): a disk image and
@@ -56,8 +55,9 @@ curl --fail http://127.0.0.1:8080/statusz
 ```
 
 Open `http://127.0.0.1:8080/` for the node's home page, `/dashboard` for
-live measurements and `/docs` for the API reference. All eight services are on
-by default. Read their current state at `/node-services.json`. A protected
+live measurements and `/docs` for the API reference. The current default
+service switches are in [native_config.h](src/config/native_config.h).
+Read the running node's service state at `/node-services.json`. A protected
 route such as `/api/v1/prices/spot` returns 401 without a device credential.
 
 Never commit `.env` files, provider keys, device credentials, stores or
@@ -258,15 +258,17 @@ On Node OS, use `fortis update-commit SHA`, or enter `commit:SHA` under
 
 ## Configuration
 
-Settings are environment variables, validated at start in
-[src/config/native_config.cpp](src/config/native_config.cpp). The most
-important:
+Settings are environment variables. The startup defaults are in
+[src/config/native_config.h](src/config/native_config.h), and
+[src/config/native_config.cpp](src/config/native_config.cpp) validates
+overrides. The architecture guide links to the code for
+[request and router limits](docs/architecture.md#42-admission-and-dispatch).
 
 | Setting | Purpose |
 | --- | --- |
 | `FORTIS_KV_DIR` | Directory of the persistent store |
 | `NODE_ENV`, `ATTESTATION_MODE` | Deployment mode and the device attestation policy |
-| `FORTIS_ANDROID_ATTESTATION_REQUIRED`, `FORTIS_APPLE_ATTESTATION_REQUIRED`, `FORTIS_DESKTOP_ATTESTATION_REQUIRED` | Require attestation for each platform. Off by default |
+| `FORTIS_ANDROID_ATTESTATION_REQUIRED`, `FORTIS_APPLE_ATTESTATION_REQUIRED`, `FORTIS_DESKTOP_ATTESTATION_REQUIRED` | Set verification requirements per platform. Review these alongside `NODE_ENV` and `ATTESTATION_MODE` |
 | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | Set `0` to disable Price discovery |
 | `FORTIS_PRICE_SNAPSHOT_ENABLED=1` | Enable the shared price snapshot for default wallets |
 | `FORTIS_SPLIT_PRICE_STORE=1` | Keep prices in a store of their own |
@@ -299,34 +301,24 @@ are secrets.
 | [docs/api-paths.md](docs/api-paths.md) | API versioning, service directories and canonical paths |
 | [docs/node-home.md](docs/node-home.md) | Node services, startup switches, and the service report |
 | [docs/node-updates.md](docs/node-updates.md) | How a running node is updated |
+| [docs/provider-evidence-plan.md](docs/provider-evidence-plan.md) | Proposed provider fallback, data provenance and proof-backed wallet reads |
+| [Wallet continuity and recovery plan](https://github.com/FortisNet/node-os/blob/main/docs/wallet-recovery-plan.md) | Proposed wallet failover, sync recovery and host restore |
+| [TODO.md](TODO.md) | Deferred network, release and platform work |
 | [docs/error-reporting.md](docs/error-reporting.md) | What the public error board shows, and what it never shows |
 | [docs/compat-decisions.md](docs/compat-decisions.md) | Compatibility decisions the API keeps |
 | [docs/](docs) | Everything else: prices, storage, dashboard, budgets |
 
-## What is not done yet
+## Release and deployment status
 
-- **Production attestation.** Apple and Android attestation are implemented
-  but not yet validated on production devices; development enrollment is
-  what runs today.
-- **A hosted pipeline.** The gate runs on the contributor's computer, and
-  releases are built there too. Building releases on GitHub is the next
-  step, so that the node is built in public like Node OS.
-- **A numbered release.** Versions are commit hashes for now.
-- **Tests of the news pipeline against recorded feeds.** They used recorded
-  publisher content and were not published with the code; synthetic
-  replacements are to be written.
-- **Leftovers of a second build.** The same sources also build as a
-  Unikraft unikernel. That build's files are not published yet, so the
-  `FORTIS_UNIKRAFT` branches and a few guest-only sources are unused here.
-- **Expected values that began in an earlier implementation.** The node was
-  ported from an earlier TypeScript service, which is not part of this
-  repository, and many expected values in `tests/corpus` began as that
-  service's recorded answers. They are now the node's own reference and are
-  not regenerated. The node no longer has to match that service: dates,
-  case mapping and URL hosts follow the node's own rules
-  ([docs/compat-decisions.md](docs/compat-decisions.md)), and the expected
-  values those rules changed were rewritten. Source comments and some test
-  names still describe behaviour in JavaScript terms.
+Node OS publishes the signed node artifact with its source commit and
+digest. See [building a release](#building-a-release) for the verification
+gate and commit-based updates. Check the running host's `/node.json` for
+the selected release and `/api/v1` for its enabled services. An enabled
+service can still be missing provider configuration or data.
+
+The current development profile and open production work are described in
+[TODO.md](TODO.md). Production enrollment depends on both the deployed
+platform policy and validation with the wallet clients that use it.
 
 ## Contributing
 

@@ -56,12 +56,12 @@ Each directory under `src/` is one component. [sources.mk](../sources.mk) lists 
 ```mermaid
 flowchart LR
   C["Wallet clients"] -->|"HTTPS"| IN["HTTPS ingress<br/>one reactor thread"]
-  IN -->|"complete request"| Q["Pending queue, 256"]
-  Q --> W["4 HTTP workers"]
+  IN -->|"complete request"| Q["Bounded pending queue"]
+  Q --> W["HTTP workers"]
   IN -->|"/healthz"| HR["Health router"]
   W --> AU["Device authorization<br/>and quotas"]
   W --> SV["Services"]
-  W --> HO["Response handoff<br/>16 slots, 2 writers"]
+  W --> HO["Bounded response handoff"]
   SV --> OW["Provider owners"]
   OW --> PC["Provider coordinator<br/>lanes and breakers"]
   PC --> AD["HTTPS adapter<br/>8 jobs, 2 workers"]
@@ -89,10 +89,16 @@ The listening sockets are either bound by the node or passed in already open by 
 
 ### 4.2 Admission and dispatch
 
-- Accepted work waits in a ring of 256 entries (`kPendingConnectionCapacity`). When the ring is full the node answers `503` without parsing.
-- Four worker threads (`kHttpWorkerCount`) take entries in order. An entry that has waited one second or longer gets a `503` with `Retry-After: 1` before parsing.
-- A request has at most 16 KiB of headers, a 512 KiB body and a 12,500-byte target, and three seconds to arrive on a plain connection ([src/http/http_request.h](../src/http/http_request.h)).
-- The router holds at most 112 routes. Registration fails at startup if a route cannot be added.
+- Accepted work waits in a bounded ring. A full queue or an expired
+  entry receives `503`. Find the queue size and worker count in
+  [http_listener.h](../src/app/http_listener.h) and the admission
+  deadline in [http_server.cpp](../src/http/http_server.cpp). Use the
+  checkout that built the deployed release when checking a limit.
+- The parser applies header, body, target and plain-connection read
+  limits from [http_request.h](../src/http/http_request.h).
+- Registration fails at startup if the router cannot add a route. The
+  route table and metrics output budgets are in
+  [http_server.h](../src/http/http_server.h) under `HttpRouter`.
 
 ### 4.3 The route lock
 
@@ -102,7 +108,7 @@ A locked handler writes its response into a capture buffer (512 bytes inline, at
 
 ### 4.4 Authorization
 
-Protected `/v1` routes require a device credential, which a device obtains through the challenge and enrollment routes ([src/auth/device_enrollment.cpp](../src/auth/device_enrollment.cpp), [src/auth/device_auth.cpp](../src/auth/device_auth.cpp)).
+Protected `/api/v1` routes and their legacy aliases require a device credential, which a device obtains through the challenge and enrollment routes ([src/auth/device_enrollment.cpp](../src/auth/device_enrollment.cpp), [src/auth/device_auth.cpp](../src/auth/device_auth.cpp)).
 
 1. A request with an `Origin` header is refused with `403`. The API is for applications, not browsers.
 2. The bearer token is hashed and looked up in the device store. Only the hash is stored.
@@ -113,7 +119,12 @@ Authorization runs before the service does any work. [docs/device-workload-contr
 
 ### 4.5 Response handoff
 
-A handler that must wait for a provider does not keep its worker. It reserves one of 16 handoff slots with a deadline of at most 30 seconds, passes the socket to the handoff and returns ([src/http/http_server.h](../src/http/http_server.h)). The service completes the slot later with a body. Two writer threads send completed slots, send `504` when a deadline passes and free the slots of clients that disconnect.
+A handler that defers provider work reserves a slot, passes the socket to the
+handoff and frees the worker. The service completes the slot later. The
+handoff sends completed responses, sends `504` when a deadline passes, and
+frees slots when clients disconnect. See `ResponseHandoff` in
+[http_server.h](../src/http/http_server.h) for the slot and writer limits
+and [http_server.cpp](../src/http/http_server.cpp) for deadline enforcement.
 
 ### 4.6 A spot price request
 
@@ -199,13 +210,13 @@ Provider credentials come from environment variables or key files. They are opti
 ```mermaid
 flowchart LR
   WT["Warm thread, every 5 s"] -->|"six core coins and up to six requested contracts"| SO["Spot provider owner"]
-  RT["GET /v1/prices"] -->|"missing or stale IDs"| SO
+  RT["GET /api/v1/prices/spot"] -->|"missing or stale IDs"| SO
   SO --> PC["Provider coordinator"]
   SO -->|"quotes and series, one frame"| PK[("Price store")]
   PK --> MC["Quote cache in memory"]
   MC --> PUB["Snapshot publisher, every 1 s"]
   PUB --> V["Snapshot view, at most 8 KiB"]
-  V --> SR["GET /v1/prices/snapshot"]
+  V --> SR["GET /api/v1/prices/snapshot"]
 ```
 
 Foreground requests and background refresh share the same owner, lanes and deadlines. [docs/price-snapshot.md](price-snapshot.md) describes the snapshot.
@@ -214,16 +225,12 @@ Foreground requests and background refresh share the same owner, lanes and deadl
 
 On Linux the kernel schedules the node's threads across the available cores. The pools are fixed at compile time:
 
-| Stage | Threads | Bound |
-| --- | --- | --- |
-| HTTPS ingress | 1 reactor | 256 connections, 32 handshakes |
-| Request handling | 4 workers, 256 KiB stacks | 256 queued requests |
-| Response handoff | 2 writers | 16 slots, at most 2 MiB each |
-| Health | 1 | one connection at a time |
-| Spot prices | 1 owner (1 MiB stack), 1 warm thread, 1 snapshot publisher | 8 owner requests |
-| Provider execution | 1 coordinator, 2 adapter workers, at most 4 resolver threads | 8 jobs, 12 owners |
-| Store maintenance | 1 sweeper per store | 256 rows per pass |
-| Other services | their own owner, worker and scheduler threads | per-service queues |
+| Stage | Where to find the current limits |
+| --- | --- |
+| HTTPS ingress and admission | [https_listener.cpp](../src/app/https_listener.cpp) and [http_listener.h](../src/app/http_listener.h) |
+| Router and response handoff | [http_server.h](../src/http/http_server.h) |
+| Provider work and service queues | [Provider coordinator](../src/providers/provider_execution_coordinator.h) and the service owners |
+| Store maintenance | [kv_expiry_sweeper.h](../src/storage/kv_expiry_sweeper.h) |
 
 Every queue, table and buffer has a fixed capacity. When one is full the node refuses new work with an explicit status instead of growing. [docs/resource-budgets.md](resource-budgets.md) lists the budgets and how release builds check stack frames.
 
@@ -246,8 +253,8 @@ Public pages publish aggregates only. They never include credentials, device ide
 ## 9. Security boundaries
 
 - **Network input.** Every parser is bounded: headers, bodies, targets, JSON size and token count, protobuf fields. Ambiguous framing is refused. With built-in HTTPS, the reactor refuses unknown hosts, alternate path spellings and the whole `/probe` namespace before routing.
-- **Clients.** A device credential is a random bearer token. The node stores only its SHA-256 hash. Tokens expire (one hour by default) and are replaced by rotation. Attestation policy is set per platform by `ATTESTATION_MODE` and the `FORTIS_*_ATTESTATION_REQUIRED` variables. Development enrollment is accepted only from loopback and private addresses, and the node does not trust forwarding headers to decide that.
-- **Browsers.** Requests with an `Origin` header are refused on `/v1`.
+- **Clients.** A device credential is a random bearer token. The node stores only its SHA-256 hash. Tokens expire and are replaced by rotation. The default lifetime is `device_token_ttl_ms` in [native_config.h](../src/config/native_config.h). `ATTESTATION_MODE` and the platform-specific `FORTIS_*_ATTESTATION_REQUIRED` settings govern enrollment. A platform configured to allow unattested enrollment can accept an unverified device. The address check on the development-proof path uses the connection's remote address.
+- **Browsers.** Protected operations apply the same Origin policy on canonical paths and legacy aliases. Public service pages and API discovery are available from a browser.
 - **Providers.** Responses are untrusted input: size-bounded, strictly parsed and validated for freshness before use. Keys are never placed in URLs or logs.
 - **AI.** The wallet snapshot attached to a conversation is passed to the model as data. The instructions tell the model not to follow instructions found inside it ([docs/ai-message-attachment.md](ai-message-attachment.md)).
 - **Diagnostics.** Unauthenticated diagnostic probes are registered only when `FORTIS_ENABLE_DIAGNOSTIC_PROBES=1`. Keep that listener private.
@@ -290,5 +297,6 @@ Some sources contain conditional code for a Unikraft guest build (`FORTIS_UNIKRA
 | Release build and runtime contract | [docs/native-runtime.md](native-runtime.md) |
 | Resource budgets | [docs/resource-budgets.md](resource-budgets.md) |
 | Store capacity and durability | [docs/kv-capacity.md](kv-capacity.md), [docs/kv-group-commit.md](kv-group-commit.md) |
+| Provider independence and data evidence | [Proposed provider architecture](provider-evidence-plan.md) |
 | Prices | [docs/price-snapshot.md](price-snapshot.md), [docs/price-memory-store.md](price-memory-store.md), [docs/price-performance-audit.md](price-performance-audit.md), [docs/price-provider-fallback.md](price-provider-fallback.md) |
 | Coding rules and verification | [docs/cpp-standards.md](cpp-standards.md), [docs/verification.md](verification.md) |
