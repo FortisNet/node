@@ -73,6 +73,14 @@ def main():
             assert request(port, '/health.json')[0] == 503
             status, _, body = request(port, '/node.json')
             assert status == 404 and json.loads(body) == {'error': 'node_report_unavailable'}
+            status, _, body = request(port, '/cache')
+            assert status == 503 and json.loads(body) == {'error': 'cache_report_unavailable'}
+            cache_page = b'<!DOCTYPE html><title>Maintenance cache</title>'
+            (public / 'cache.html').write_bytes(cache_page)
+            status, headers, body = request(port, '/cache')
+            assert status == 200 and body == cache_page
+            assert headers['content-type'] == 'text/html; charset=utf-8' and headers['cache-control'] == 'no-store'
+            assert request(port, '/cache', method='HEAD')[2] == b''
             now = lambda: int(time.time() * 1000)
             first_page = b'<!DOCTYPE html><title>the host page</title>' + b'x' * 300000
             (public / 'index.html').write_bytes(first_page)

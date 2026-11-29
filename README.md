@@ -263,8 +263,12 @@ person making a change, and its report is what a reviewer asks for.
 ## Building a release
 
 ```sh
-make native-release VERSION=1.2.3     # static programs for x86-64 and ARM64, into dist/native-releases/1.2.3/
+make native-release VERSION=0.0.1     # builds x86-64 and ARM64 into dist/native-releases/0.0.1/
 ```
+
+`VERSION=0.0.1` sets the version in the build manifest. Node OS discovers
+it automatically after the signed GitHub release `node-0.0.1` is listed in
+the signed `stable` channel. [Build, sign and publish 0.0.1](docs/releasing-node.md)
 
 A release can only be built from files with a passing gate report. It is
 handed to Node OS to be signed and published
@@ -336,6 +340,7 @@ Provider key files, and any backup that contains them, are secrets.
 | [docs/verification.md](docs/verification.md) | The gate, stage by stage |
 | [docs/native-https.md](docs/native-https.md) | The node's own HTTPS |
 | [docs/native-runtime.md](docs/native-runtime.md) | Release builds and what the node expects from its host |
+| [docs/releasing-node.md](docs/releasing-node.md) | Define a node version, build it, get it signed, and publish it to the stable channel |
 | [docs/manual-docker-test.md](docs/manual-docker-test.md) | Run Node OS locally, install a node built from source, and check it over HTTPS |
 | [docs/api-paths.md](docs/api-paths.md) | API versioning, service directories and canonical paths |
 | [docs/node-home.md](docs/node-home.md) | Node services, startup switches, and the service report |

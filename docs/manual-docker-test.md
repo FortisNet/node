@@ -137,7 +137,7 @@ docker run -d --name fortis-manual-os \
   --mount "type=volume,source=fortis-manual-data,target=/var/lib/fortis" \
   --mount "type=volume,source=fortis-manual-ca,target=/shared,readonly" \
   --mount "type=bind,source=$LAB/release-public.pem,target=/usr/share/fortis/release-public.pem,readonly" \
-  -e FORTIS_NATIVE_BAKED_RELEASE= -e FORTIS_NATIVE_AUTO_UPDATE=0 \
+  -e FORTIS_NATIVE_BAKED_RELEASE= -e FORTIS_NATIVE_AUTO_UPDATE=0 -e FORTIS_NATIVE_RELEASE_STORE= \
   -e FORTIS_NATIVE_REQUIRE_CLOCK=0 -e FORTIS_HTTPS_IP=127.0.0.1 \
   -e FORTIS_NATIVE_ACME_LOOPBACK=1 -e "FORTIS_NATIVE_ACME_DIRECTORY=$DIRECTORY" \
   -e FORTIS_NATIVE_TLS_CA=/shared/ca.pem \
