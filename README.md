@@ -258,7 +258,13 @@ On Node OS, use `fortis update-commit SHA`, or enter `commit:SHA` under
 
 ## Configuration
 
-Settings are environment variables. The startup defaults are in
+The node reads its environment at startup and keeps the configuration in
+memory for the life of the process. On Node OS, `fortis env set` and
+`fortis env unset` restart a running node when an override changes.
+A stopped node applies the change at its next start.
+[Node OS environment management](https://github.com/FortisNet/node-os/blob/main/docs/operating.md#node-environment-settings)
+
+The startup defaults are in
 [src/config/native_config.h](src/config/native_config.h), and
 [src/config/native_config.cpp](src/config/native_config.cpp) validates
 overrides. The architecture guide links to the code for

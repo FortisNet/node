@@ -44,11 +44,14 @@ printf '%s\n' /data/ethereum-rpcs.conf | fortis env set FORTIS_ETHEREUM_RPC_PROF
 
 For a Docker-hosted Node OS, run the part after the pipe as
 `docker exec -i YOUR_NODE_OS_CONTAINER fortis env set FORTIS_ETHEREUM_RPC_PROFILE_FILE`.
-The setting survives signed node updates. The node reads the file at
-startup. Restart the node when the file contents change. Files under
-`/data` are included in Node OS database backups, which contain credentials
-when the profile does. The profile
-applies to Ethereum balance reads. Other wallet routes use their existing
+The setting survives signed node updates. The node loads profile and
+checkpoint files at startup. Changing an environment setting through
+`fortis env set` restarts a running node. If you edit a file at the same
+path, run `fortis stop` followed by `fortis start`. Repeating the same
+path leaves the process running with the configuration it loaded earlier.
+Files under `/data` are included in Node OS database backups, which contain
+credentials when the profile does. The profile applies to Ethereum
+balance reads. Other wallet routes use their existing
 providers. An unset profile keeps the catalog RPC for ordinary reads.
 [Node OS environment management](https://github.com/FortisNet/node-os/blob/main/docs/operating.md#node-environment-settings)
 
