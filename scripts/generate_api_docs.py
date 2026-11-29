@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the API reference that the node serves at /doc and /openapi.yaml.
+"""Build the API reference that the node serves at /docs and /openapi.yaml.
 
 Inputs
   contracts/openapi.base.yaml  the reviewed API contract (OpenAPI 3)
@@ -37,6 +37,7 @@ from route_bindings import route_bindings  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE_CONTRACT = 'contracts/openapi.base.yaml'
 NATIVE_OVERLAY = 'openapi.native.yaml'
+ROUTE_ALIASES = 'contracts/api_v1_routes.def'
 OUTPUT = 'src/operations/api_docs_generated.cpp'
 
 HTTP_METHODS = ('get', 'post', 'put', 'patch', 'delete', 'head')
@@ -176,6 +177,27 @@ def put_entries(target, additions, what):
             target.entries.append(api_docs_yaml.Entry(api_docs_yaml.Scalar(name), node))
 
 
+def apply_canonical_paths(paths):
+    for line in read_text(ROUTE_ALIASES).splitlines():
+        if not line or line.startswith('//'):
+            continue
+        match = re.fullmatch(r'FORTIS_API_ROUTE\("(/v1/[^"]+)", "(/api/v1/[^"]+)"\)', line)
+        if not match:
+            raise GenerationError(f'{ROUTE_ALIASES}: invalid entry {line}')
+        legacy, canonical = (route_key('', path).strip() for path in match.groups())
+        entry = paths.find(legacy)
+        captures = r'\{([A-Za-z0-9_]+)\}'
+        if (entry is None or paths.find(canonical) is not None
+                or re.findall(captures, legacy) != re.findall(captures, canonical)):
+            raise GenerationError(f'{ROUTE_ALIASES}: invalid mapping {legacy} -> {canonical}')
+        entry.key = api_docs_yaml.Scalar(canonical)
+        entry.value.entries.append(api_docs_yaml.Entry(
+            api_docs_yaml.Scalar('x-legacy-path'), api_docs_yaml.Scalar(legacy)))
+    unmapped = [entry.key.value for entry in paths.entries if entry.key.value.startswith('/v1/')]
+    if unmapped:
+        raise GenerationError(f'{ROUTE_ALIASES}: legacy paths without canonical paths: {unmapped}')
+
+
 def merged_contract():
     """Apply the native overlay to the base contract and return the result
     both as data and as YAML text.
@@ -183,7 +205,7 @@ def merged_contract():
     The base keeps its layout (it is parsed into nodes that remember how each
     value was written). Overlay operations are added as plain data, so the
     native-only parts stay out of the shared base contract while /openapi.yaml
-    and /doc describe the surface this server really has.
+    and /docs describe the surface this server really has.
     """
     merged = api_docs_yaml.parse_document(read_text(BASE_CONTRACT), BASE_CONTRACT)
     overlay = api_docs_yaml.to_js(api_docs_yaml.parse_document(
@@ -206,6 +228,7 @@ def merged_contract():
         put_entries(child_mapping(merged, 'components', 'schemas'), overlay_schemas,
                     'components.schemas')
 
+    apply_canonical_paths(child_mapping(merged, 'paths'))
     document = api_docs_yaml.to_js(merged)
     version = document.get('openapi')
     if not isinstance(version, str) or not version.startswith('3.') or not is_present(document.get('paths')):
@@ -217,7 +240,12 @@ def merged_contract():
 def validate_native_coverage(document):
     """Every /v1/ route bound in src/ must be in the contract. Routes under
     /v1/test-operations/ exist only in test builds and are exempt."""
-    documented = {route_key(method, route) for route, method, _ in operations_of(document)}
+    documented = set()
+    for route, method, _ in operations_of(document):
+        documented.add(route_key(method, route))
+        legacy = document['paths'][route].get('x-legacy-path')
+        if legacy:
+            documented.add(route_key(method, legacy))
     missing = []
     for directory, subdirectories, files in os.walk(os.path.join(ROOT, 'src')):
         subdirectories.sort()
@@ -228,7 +256,8 @@ def validate_native_coverage(document):
             with open(path, encoding='utf-8', errors='replace') as handle:
                 source = handle.read()
             for method, route in route_bindings(source):
-                if (route.startswith('/v1/') and not route.startswith('/v1/test-operations/')
+                is_api = route.startswith(('/v1/', '/api/v1/')) or route in ('/api', '/api/v1')
+                if (is_api and not route.startswith('/v1/test-operations/')
                         and route_key(method, route) not in documented):
                     missing.append(f'{method} {route} ({os.path.relpath(path, ROOT)})')
     if missing:
@@ -267,6 +296,18 @@ SEARCH_SCRIPT = (
     "var q=this.value.trim().toLowerCase();"
     "document.querySelectorAll('[data-search]').forEach(function(el){"
     "el.hidden=!!q&&!el.dataset.search.includes(q)})})")
+
+
+SERVICE_NAMES = {
+    'prices': 'Price discovery',
+    'news': 'News & media',
+    'ai': 'AI models',
+    'networks': 'Network catalog',
+    'wallet': 'Wallet & chain data',
+    'cross-chain': 'Cross-chain quotes',
+    'stocks': 'Tokenized stocks',
+    'dash-payments': 'Dash payments',
+}
 
 
 def tag_anchor(tag):
@@ -311,21 +352,25 @@ def render_operation(document, tag, route, method, operation):
 
 
 def render(document):
-    """Lay the contract out as one HTML page: operations grouped by their
-    first tag in the order tags first appear, then every schema."""
-    by_tag = {}
+    """Group operations by canonical service path and use tags for core routes."""
+    sections = {}
     for route, method, operation in operations_of(document):
+        service_id = route.split('/')[3] if route.startswith('/api/v1/') else ''
         tags = optional_list(operation.get('tags'), f'{method} {route}: tags')
         tag = tags[0] if tags and tags[0] is not None else 'Other'
         if not isinstance(tag, str):
             raise GenerationError(f'{method} {route}: tag must be text')
-        by_tag.setdefault(tag, []).append((route, method, operation))
+        if service_id in SERVICE_NAMES:
+            section = (f'service-{service_id}', SERVICE_NAMES[service_id])
+        else:
+            section = (tag_anchor(tag), tag)
+        sections.setdefault(section, []).append((route, method, operation))
 
     groups = '\n'.join(
-        f'<section id="{tag_anchor(tag)}"><h2>{escape(tag)} <small>{len(operations)}</small></h2>'
-        + '\n'.join(render_operation(document, tag, *operation) for operation in operations)
+        f'<section id="{anchor}"><h2>{escape(title)} <small>{len(operations)}</small></h2>'
+        + '\n'.join(render_operation(document, title, *operation) for operation in operations)
         + '</section>'
-        for tag, operations in by_tag.items())
+        for (anchor, title), operations in sections.items())
 
     components = document.get('components')
     schemas = (mapping(components, 'components').get('schemas') if components is not None
@@ -336,8 +381,8 @@ def render(document):
         f'<summary>{escape(name)}</summary><pre>{pretty(schema)}</pre></details>'
         for name, schema in schemas.items())
 
-    navigation = ''.join(f'<a href="#{tag_anchor(tag)}">{escape(tag)}</a>' for tag in by_tag)
-    operation_count = sum(len(operations) for operations in by_tag.values())
+    navigation = ''.join(f'<a href="#{anchor}">{escape(title)}</a>' for anchor, title in sections)
+    operation_count = sum(len(operations) for operations in sections.values())
     info = document['info']
     title = escape(info.get('title'))
     description = escape(info.get('description')).replace('\n', '<br>')
@@ -381,7 +426,7 @@ def generate():
     # disables that warning for this generated translation unit only.
     generated = (
         f'// Generated by scripts/generate_api_docs.py from {BASE_CONTRACT}\n'
-        f'// plus {NATIVE_OVERLAY}. Do not edit; run make generate-api-docs.\n'
+        f'// plus {NATIVE_OVERLAY} and {ROUTE_ALIASES}. Run make generate-api-docs.\n'
         '#include "api_docs_generated.h"\n'
         'namespace fortis::operations {\n'
         '\n'

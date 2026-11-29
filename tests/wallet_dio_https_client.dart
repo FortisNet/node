@@ -16,25 +16,27 @@ Future<void> main(List<String> args) async {
     headers: {'Accept': 'application/protobuf', if (token != null) 'Authorization': 'Bearer $token'});
   String? credential;
   try {
-    final challengeResponse = await dio.post<List<int>>('/v1/devices/challenge', options: options());
+    final challengeResponse = await dio.post<List<int>>('/api/v1/devices/challenge', options: options());
     if (challengeResponse.statusCode != 200) throw StateError('Dio challenge framing failed');
     final challenge = pb.AttestationChallengeResponse.fromBuffer(challengeResponse.data!).challenge;
     final request = pb.EnrollDeviceRequest(platform: 'ios', appVersion: 'dio-native-tls-test',
       attestation: pb.DeviceAttestation(provider: 'development', challenge: challenge));
-    final response = await dio.post<List<int>>('/v1/devices', data: request.writeToBuffer(), options: options());
+    final response = await dio.post<List<int>>('/api/v1/devices', data: request.writeToBuffer(), options: options());
     if (response.statusCode != 201) throw StateError('Dio enrollment failed: ${response.statusCode}');
     credential = pb.EnrollDeviceResponse.fromBuffer(response.data!).deviceToken;
-    final networks = await dio.get<List<int>>('/v1/networks', options: options(credential));
+    final networks = await dio.get<List<int>>('/api/v1/networks/catalog', options: options(credential));
     if (networks.statusCode != 200) throw StateError('Dio enrolled protobuf authentication failed');
-    final refused = await dio.get<List<int>>('/v1/prices?ids=bitcoin', options: options());
+    final legacyNetworks = await dio.get<List<int>>('/v1/networks', options: options(credential));
+    if (legacyNetworks.statusCode != 200) throw StateError('Legacy network alias failed');
+    final refused = await dio.get<List<int>>('/api/v1/prices/spot?ids=bitcoin', options: options());
     if (refused.statusCode != 401) throw StateError('Dio price authentication changed');
-    final revoked = await dio.post<List<int>>('/v1/devices/revoke', options: options(credential));
+    final revoked = await dio.post<List<int>>('/api/v1/devices/revoke', options: options(credential));
     if (revoked.statusCode != 204) throw StateError('Dio test credential revocation failed');
     credential = null;
     stdout.writeln('Wallet Dio + generated protobuf TLS enrollment/auth/revocation passed');
   } finally {
     if (credential != null) {
-      await dio.post<List<int>>('/v1/devices/revoke', options: options(credential));
+      await dio.post<List<int>>('/api/v1/devices/revoke', options: options(credential));
     }
     dio.close(force: true);
   }

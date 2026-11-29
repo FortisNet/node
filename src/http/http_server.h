@@ -296,8 +296,8 @@ bool ConditionalStructuredResponse(const HttpRequest& request,
 class HttpRouter {
  public:
   // Leave room for all service routes and optional diagnostics together.
-  // On 64-bit targets the fixed Route table uses 4.375 KiB.
-  static constexpr size_t kMaxRoutes = 112;
+  // On 64-bit targets the fixed Route table uses 6 KiB.
+  static constexpr size_t kMaxRoutes = 128;
   static constexpr size_t kMetricsOutputCapacity = 64 * 1024;
   // RenderPrometheus never needs more than this, even with every counter of
   // every registered route saturated: Add refuses a route that would exceed
@@ -331,6 +331,16 @@ class HttpRouter {
     }
   }
   size_t RouteCount() const { return route_count_; }
+  // Install before adding routes. Returned templates must have static lifetime.
+  void SetRouteAliasResolver(const char* (*resolver)(const char*)) { alias_resolver_ = resolver; }
+  struct RouteAlias {
+    const char* method;
+    const char* path;
+  };
+  RouteAlias RouteAliasAt(size_t index) const {
+    if (index >= route_count_) return {};
+    return {routes_[index].method, routes_[index].alias};
+  }
   // One more route template whose handlers run without the route state lock,
   // beside the audited list in Dispatch: for a handler that only enqueues
   // work and touches no KV, quota or route state. `path` must outlive the
@@ -359,6 +369,7 @@ class HttpRouter {
   struct Route {
     const char* method;
     const char* path;
+    const char* alias;
     // Exactly one of the two is set.
     HttpHandler handler;
     HttpRouteHandler raw_handler;
@@ -375,6 +386,7 @@ class HttpRouter {
   void RecordMetrics(size_t route_index, int status, uint64_t duration_us);
   Route routes_[kMaxRoutes]{};
   size_t route_count_ = 0;
+  const char* (*alias_resolver_)(const char*) = nullptr;
   ResponseHandoff* handoff_ = nullptr;
   const char* unlocked_path_ = nullptr;
   HttpCompletionHook completion_hook_ = nullptr;

@@ -265,6 +265,7 @@ int Application::Run(int argc, char** argv) {
 
   // Static storage (see g_public_router): keeps the boot stack shallow.
   http::HttpRouter& router = g_public_router;
+  router.SetRouteAliasResolver(operations::CanonicalApiRoute);
   std::unique_ptr<http::HttpResponseHandoff, HandoffStorageDeleter> response_handoff_guard(
       new (g_response_handoff_storage) http::HttpResponseHandoff());
   http::HttpResponseHandoff& response_handoff = *response_handoff_guard;
@@ -337,8 +338,12 @@ int Application::Run(int argc, char** argv) {
       !operations::RegisterCacheExplorerRoutes(router, planes.price_kv))
     return fail("Failed to register cache preview routes");
   // All plane routes register, or the process exits before any worker starts.
-  if (!composition.RegisterRoutes(router, response_handoff))
-    return fail("Failed to register the native price routes");
+  if (!composition.RegisterRoutes(router, response_handoff)) {
+    fortis::base::LogError("app", "Failed to register the service routes (%zu/%zu routes, %zu/%zu metrics bytes)",
+        router.RouteCount(), http::HttpRouter::kMaxRoutes,
+        router.PrometheusWorstCaseBytes(), http::HttpRouter::kMetricsRouteOutputBudget);
+    return fail(nullptr);
+  }
 
   uint32_t sweep_interval_ms = storage::KvExpirySweeper::kIntervalMs;
   fortis::base::Clock* sweep_clock = nullptr;

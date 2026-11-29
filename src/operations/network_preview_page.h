@@ -48,7 +48,13 @@ inline constexpr char kNetworkPreviewPage[] = R"FORTISHTML(<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <header><a href="/">← FortisNet Node</a><h1>Networks</h1><p>Browse the network catalogue and inspect details already held by this node.</p></header>
+  <header>
+    <a href="/">← FortisNet Node</a>
+    <h1>Network catalog</h1>
+    <p>The catalog lists supported blockchains, their native currencies, and the capabilities this node advertises for each chain. Select a network to see which queries it supports and inspect data the node has cached.</p>
+    <p>Service enabled.</p>
+    <p><a href="/docs#service-networks">API documentation</a> · <a href="/api/v1/networks">Service API</a></p>
+  </header>
   <main>
     <section class="sidebar" aria-label="Network catalogue">
       <div class="sidehead"><h2>Networks <span id="network-count" class="muted"></span></h2><input id="search" type="search" placeholder="Search network or family" aria-label="Search networks"></div>

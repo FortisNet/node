@@ -13,14 +13,14 @@ the interface is enabled. Check provider health separately.
 
 | Displayed service | Command ID | Startup setting | Example route |
 | --- | --- | --- | --- |
-| Price discovery | `prices` | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | `GET /v1/prices` |
-| News & media | `news` | `FORTIS_NATIVE_NEWS_CANARY` | `GET /v1/news` |
-| AI models | `ai` | `FORTIS_NATIVE_AI_CANARY` | `POST /v1/ai/conversations` |
-| Network catalog | `networks` | `FORTIS_NATIVE_NETWORK_CATALOG` | `GET /v1/networks` |
-| Wallet & chain data | `wallet` | `FORTIS_NATIVE_ADDRESS_CANARY` | `POST /v1/sync` |
-| Cross-chain quotes | `cross-chain` | `FORTIS_NATIVE_CROSS_CHAIN_CANARY` | `GET /v1/exchange/cross-chain/providers` |
-| Tokenized stocks | `stocks` | `FORTIS_NATIVE_ROBINHOOD_CANARY` | `GET /v1/networks/robinhood/stock-tokens` |
-| Dash payments | `dash-payments` | `FORTIS_NATIVE_DASHPAY_CANARY` | `GET /v1/dashpay/names/resolve` |
+| Price discovery | `prices` | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | `GET /api/v1/prices/spot` |
+| News & media | `news` | `FORTIS_NATIVE_NEWS_CANARY` | `GET /api/v1/news/articles` |
+| AI models | `ai` | `FORTIS_NATIVE_AI_CANARY` | `POST /api/v1/ai/conversations` |
+| Network catalog | `networks` | `FORTIS_NATIVE_NETWORK_CATALOG` | `GET /api/v1/networks/catalog` |
+| Wallet & chain data | `wallet` | `FORTIS_NATIVE_ADDRESS_CANARY` | `POST /api/v1/wallet/sync` |
+| Cross-chain quotes | `cross-chain` | `FORTIS_NATIVE_CROSS_CHAIN_CANARY` | `GET /api/v1/cross-chain/providers` |
+| Tokenized stocks | `stocks` | `FORTIS_NATIVE_ROBINHOOD_CANARY` | `GET /api/v1/stocks/networks/robinhood/tokens` |
+| Dash payments | `dash-payments` | `FORTIS_NATIVE_DASHPAY_CANARY` | `GET /api/v1/dash-payments/names/resolve` |
 
 All eight services default to enabled in the production executable. Each
 startup switch accepts `0` to disable the service or `1` to enable it.
@@ -47,8 +47,12 @@ an operator-provided secret still require it.
 
 Opening the page makes no provider call and reads no credential and no database row.
 The service report at `GET /node-services.json` returns a `services` array
-of objects with `name` and `enabled`. Node OS copies that list to
-`/node.json` and displays it on its status page and console.
+of objects with `id`, `name`, `enabled`, `api` and `page`. Node OS copies
+that list to `/node.json` and displays it on its status page and console.
+The versioned API directory and browser service pages stay available when
+a service is off. Each service page explains its capabilities and links
+to the corresponding API operations in `/docs#service-{service-id}`.
+[API paths and service discovery](api-paths.md)
 
 ## Future features
 

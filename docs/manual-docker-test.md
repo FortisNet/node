@@ -297,18 +297,22 @@ copied before the restart.
 With a fresh lab and no service overrides, the status page should show
 all eight services enabled. The node's own report is `/node-services.json`.
 Node OS uses it to populate the `services` array in `/node.json`.
+Open `https://127.0.0.1:18443/networks` in your browser to view the
+node's Network catalog service page.
 
 ```sh
 curl -fsS --cacert "$LAB/ca.pem" https://127.0.0.1:18443/node-services.json | python3 -m json.tool
+curl -fsS --cacert "$LAB/ca.pem" https://127.0.0.1:18443/api/v1/networks | python3 -m json.tool
 docker exec fortis-manual-os fortis service off networks
 curl -fsS --cacert "$LAB/ca.pem" https://127.0.0.1:18443/node.json | python3 -m json.tool
 curl -sS --cacert "$LAB/ca.pem" -o /dev/null -w 'Network catalog HTTP %{http_code}\n' \
-  https://127.0.0.1:18443/v1/networks
+  https://127.0.0.1:18443/api/v1/networks/catalog
 curl -fsS --cacert "$LAB/ca.pem" https://127.0.0.1:18443/healthz
 ```
 
 `Network catalog` should now have `"enabled": false`, its API should
-return 404, and health should still succeed. Restart the container and
+return 404, and health should still succeed. The service page stays
+available and `GET /api/v1/networks` now lists no operations. Restart the container and
 wait for health to succeed again. Check `/node.json` to confirm Network
 catalog is still off. Restore it and look for `"enabled": true`.
 

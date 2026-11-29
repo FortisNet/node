@@ -1389,9 +1389,14 @@ bool HttpRouter::AddRoute(const char* method, const char* path, HttpHandler hand
     const unsigned char c = static_cast<unsigned char>(*p);
     if (c < 0x21 || c >= 0x7f || c == '"' || c == '\\') return false;
   }
+  const char* alias = alias_resolver_ ? alias_resolver_(path) : nullptr;
+  if (alias && (strnlen(alias, 128) >= 128 || !valid_route_pattern(alias))) return false;
   for (size_t i = 0; i < route_count_; ++i) {
     const Route& route = routes_[i];
-    if (strcmp(route.method, method) == 0 && strcmp(route.path, path) == 0) return false;
+    if (strcmp(route.method, method) != 0) continue;
+    if (strcmp(route.path, path) == 0 || (route.alias && strcmp(route.alias, path) == 0) ||
+        (alias && (strcmp(route.path, alias) == 0 ||
+                   (route.alias && strcmp(route.alias, alias) == 0)))) return false;
   }
   if (route_count_ == kMaxRoutes) return false;
   // A route whose saturated samples would push the scrape past its budget is
@@ -1404,7 +1409,7 @@ bool HttpRouter::AddRoute(const char* method, const char* path, HttpHandler hand
   if (!route_bytes || registered_bytes > kMetricsRouteOutputBudget ||
       route_bytes > kMetricsRouteOutputBudget - registered_bytes) return false;
   metrics_worst_case_bytes_ = registered_bytes + route_bytes;
-  routes_[route_count_++] = {method, path, handler, raw_handler, context};
+  routes_[route_count_++] = {method, path, alias, handler, raw_handler, context};
   return true;
 }
 
@@ -1573,10 +1578,12 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
   HttpPathParam best_params[kHttpMaxPathParams]{};
   HttpPathParam candidate[kHttpMaxPathParams]{};
   size_t best_param_count = 0;
+  const bool canonical = strncmp(request.path, "/api/v1/", 8) == 0;
   for (size_t i = 0; i < route_count_; ++i) {
     const Route& route = routes_[i];
     size_t candidate_count = 0, specificity = 0;
-    if (!route_path_matches(route.path, request.path, candidate,
+    const char* pattern = canonical && route.alias ? route.alias : route.path;
+    if (!route_path_matches(pattern, request.path, candidate,
                             &candidate_count, &specificity)) continue;
     const int method_priority = strcmp(route.method, request.method) == 0 ? 2 :
                                 (head && strcmp(route.method, "GET") == 0) ? 1 : 0;

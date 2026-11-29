@@ -22,6 +22,50 @@ excludedSchemas:
   - SupportMessage
   - TicketThread
 paths:
+  /api:
+    get:
+      operationId: discoverApiVersions
+      summary: Discover API versions
+      description: Lists the supported API versions and the path to each version's service directory.
+      security: []
+      responses:
+        '200':
+          description: API version directory.
+  /api/v1:
+    get:
+      operationId: discoverApiServices
+      summary: Discover node services
+      description: Lists all eight service IDs, names, enabled states, API indexes and node pages.
+      security: []
+      responses:
+        '200':
+          description: API v1 service directory.
+  /api/v1/{service}:
+    get:
+      operationId: discoverApiService
+      summary: Discover a node service's operations
+      description: Lists registered operations for a service on this node. Disabled services advertise an empty operation list.
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - prices
+              - news
+              - ai
+              - networks
+              - wallet
+              - cross-chain
+              - stocks
+              - dash-payments
+      responses:
+        '200':
+          description: Service state and operation templates.
+        '404':
+          description: Unknown service ID.
   /error:
     get:
       tags: [System]
@@ -172,12 +216,25 @@ paths:
       responses:
         '202': { description: The saved message is pending retry. }
         '404': { description: No failed message is available to retry in this conversation. }
+  /docs:
+    get:
+      tags: [System]
+      operationId: apiDocumentationPage
+      summary: Browse the API reference by service
+      description: Public HTML reference with a section for each service and details for each API operation.
+      security: []
+      responses:
+        '200':
+          description: API reference HTML.
+          content:
+            text/html:
+              schema: { type: string }
   /doc:
     get:
       tags: [System]
       operationId: apiDocumentation
       summary: Interactive API reference (native C++ server)
-      description: Public HTML documentation generated from this OpenAPI specification. The native server also serves the same page at `/documentation` and the source at `/openapi.yaml`.
+      description: Public HTML documentation generated from this OpenAPI specification. The native server also serves the same page at `/docs` and `/documentation` and the source at `/openapi.yaml`.
       security: []
       responses:
         '200':

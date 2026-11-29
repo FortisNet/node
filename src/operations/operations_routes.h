@@ -19,7 +19,7 @@ namespace fortis::operations {
 class ErrorBoard;
 
 // Public, root-scoped operations routes (HTML in operations_pages.cpp):
-// GET /, /dashboard, /node-features.json, /ai, /assets/*, /doc, /documentation, /openapi.yaml,
+// GET /, /dashboard, /node-features.json, /ai, /assets/*, /docs, /doc, /documentation, /openapi.yaml,
 // /statusz, /status-history, /stats, /statsz, /benchmark, /errors and /errorsz.
 // GET routes also answer HEAD.
 // No bearer, no quota, no Origin refusal,
@@ -29,6 +29,7 @@ class ErrorBoard;
 // where it exists; its full contract is documented at handle_statusz.
 struct OperationsRouteContext {
   ApiTelemetry* telemetry = nullptr;
+  const http::HttpRouter* router = nullptr;
   // The model inventory GET /ai renders.
   const ai::AiServiceConfig* ai_config = nullptr;
   LandingCounts landing_counts{};
@@ -86,6 +87,8 @@ size_t RenderStatusDocument(uint64_t uptime_sec, const int64_t* rss, const int64
 
 // Public model inventory. Only model IDs and non-secret settings are rendered.
 size_t RenderAiPage(const ai::AiServiceConfig& config, char* output, size_t capacity);
+
+const char* CanonicalApiRoute(const char* legacy_path);
 
 bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* context);
 

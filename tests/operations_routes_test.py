@@ -91,6 +91,42 @@ def check_public_pages(port, pages):
     assert status == 200
     assert len(json.loads(services)["services"]) == 8
     assert all(entry["enabled"] for entry in json.loads(services)["services"])
+    status, _, versions = request(port, "/api")
+    assert status == 200 and json.loads(versions)["versions"] == [{"version": "v1", "path": "/api/v1"}]
+    status, _, directory = request(port, "/api/v1")
+    assert status == 200 and json.loads(directory) == {"version": "v1", **json.loads(services)}
+    assert request(port, "/api/v1/unknown")[0] == 404
+    status, docs_headers, docs = request(port, "/docs")
+    assert status == 200 and docs_headers["content-type"] == "text/html"
+    explanations = {
+        "prices": b"historical data used in wallet charts",
+        "news": b"groups coverage of the same story",
+        "ai": b"saves each message",
+        "networks": b"their native currencies",
+        "wallet": b"since its last successful sync",
+        "cross-chain": b"compare available routes",
+        "stocks": b"tokenized stocks on Robinhood Chain",
+        "dash-payments": b"look up a Dash payment name",
+    }
+    for service in json.loads(services)["services"]:
+        status, _, detail = request(port, service["api"])
+        assert status == 200 and all(json.loads(detail)[key] == value for key, value in service.items())
+        operations = json.loads(detail)["operations"]
+        assert operations, service
+        status, page_headers, page = request(port, service["page"])
+        assert status == 200 and page_headers["content-type"] == "text/html; charset=utf-8"
+        assert explanations[service["id"]] in page
+        assert b'Service enabled.' in page
+        assert b'href="' + service["api"].encode() + b'"' in page
+        anchor = f'service-{service["id"]}'.encode()
+        assert b'href="/docs#' + anchor + b'"' in page
+        marker = b'<section id="' + anchor + b'">'
+        assert docs.count(marker) == 1
+        section = docs.split(marker, 1)[1].split(b'</section>', 1)[0]
+        for operation in operations:
+            assert b'<code>' + operation["path"].encode() + b'</code>' in section, operation
+    prices = json.loads(request(port, "/api/v1/prices")[2])["operations"]
+    assert {"method": "GET", "path": "/api/v1/prices/networks/{network}/tokens/{tokenId}/page"} in prices
     for path, mime in [("node-hall.webp", "image/webp"), ("fortis-favicon.svg", "image/svg+xml"),
                        ("fortisnet-lockup.svg", "image/svg+xml"), ("social-preview.jpg", "image/jpeg")]:
         status, headers, asset = request(port, "/assets/" + path)
@@ -143,12 +179,11 @@ def check_public_pages(port, pages):
     assert status == 200 and json.loads(body) == {"tokens": []}
     assert request(port, "/tokens/data/ethereum?range=wrong")[0] == 400
 
-    # /doc is the public, generated API reference linked from the footer.
-    status, doc_headers, docs = request(port, "/doc")
-    assert status == 200 and doc_headers["content-type"] == "text/html"
+    # The older URLs still serve the same API reference.
+    assert request(port, "/doc")[2] == docs
     assert b"/v1/" in docs and len(docs) > 10000
     assert request(port, "/documentation")[2] == docs
-    status, head_headers, head_body = request(port, "/doc", method="HEAD")
+    status, head_headers, head_body = request(port, "/docs", method="HEAD")
     assert status == 200 and head_body == b"" and head_headers["content-length"] == str(len(docs))
 
     # The history is already on the server when the page opens, independent
@@ -412,6 +447,17 @@ def check_flood(port):
     assert sum(slot["requests"]["total"] for slot in history) == 9
 
 
+def check_route_aliases(port):
+    for canonical, legacy in (
+        ("/api/v1/networks/catalog", "/v1/networks"),
+        ("/api/v1/news/articles?limit=1", "/v1/news?limit=1"),
+        ("/api/v1/prices/spot?ids=bitcoin", "/v1/prices?ids=bitcoin"),
+        ("/api/v1/wallet/networks/ethereum/transactions/invalid", "/v1/networks/ethereum/tx/invalid"),
+    ):
+        new_status, _, new_body = request(port, canonical)
+        old_status, _, old_body = request(port, legacy)
+        assert new_status == old_status and new_body == old_body and new_status != 404, canonical
+
 def main(binary):
     pages = json.loads((FIXTURES / "operations_pages.json").read_text())
     normal = str(Path(binary).with_name("fortis_node"))
@@ -421,18 +467,29 @@ def main(binary):
         process, port = start(normal, root / "normal")
         try:
             check_public_pages(port, pages)
+            check_route_aliases(port)
         finally:
             stop(process)
         process, port = start(normal, root / "normal", arguments=("--disable-service", "networks",
-                                                                   "--disable-service", "prices"))
+                                                                   "--disable-service", "prices",
+                                                                   "--disable-service", "ai"))
         try:
             status, _, services = request(port, "/node-services.json")
             assert status == 200
             assert {entry["name"] for entry in json.loads(services)["services"] if not entry["enabled"]} == {
-                "Network catalog", "Price discovery"}
-            for path in ("/networks", "/v1/networks", "/tokens", "/v1/prices?ids=bitcoin"):
+                "Network catalog", "Price discovery", "AI models"}
+            for path in ("/v1/networks", "/api/v1/networks/catalog", "/tokens",
+                         "/v1/prices?ids=bitcoin", "/api/v1/prices/spot?ids=bitcoin"):
                 assert request(port, path)[0] == 404
-            assert request(port, "/v1/news")[0] == 401
+            for service in ("networks", "prices", "ai"):
+                status, _, page = request(port, "/" + service)
+                assert status == 200 and b"Service disabled" in page
+                assert f'href="/docs#service-{service}"'.encode() in page
+                status, _, detail = request(port, "/api/v1/" + service)
+                assert status == 200
+                assert json.loads(detail)["enabled"] is False
+                assert json.loads(detail)["operations"] == []
+            assert request(port, "/api/v1/news/articles")[0] == 401
             assert request(port, "/healthz")[0] == 200
         finally:
             stop(process)

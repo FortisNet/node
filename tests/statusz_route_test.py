@@ -191,11 +191,11 @@ def check_production(binary, pages):
         docs_status, docs_headers, docs_body = request(server.port, target="/documentation")
         assert docs_status == 200 and docs_headers["content-type"] == "text/html"
         assert b"FortisNet Intelligence API" in docs_body
-        assert b"/v1/prices/history" in docs_body and b"/v1/ai/conversations" in docs_body
+        assert b"/api/v1/prices/history" in docs_body and b"/api/v1/ai/conversations" in docs_body
         spec_status, spec_headers, spec_body = request(server.port, target="/openapi.yaml")
         assert spec_status == 200 and spec_headers["content-type"].startswith("application/yaml")
         assert spec_body.startswith(b"openapi: 3.0.3")
-        assert b"/v1/ai/conversations" in spec_body
+        assert b"/api/v1/ai/conversations" in spec_body
         status, headers, body = request(server.port)
         assert status == 200
         # The router's Server-Timing (one line; exchange refuses repeats).

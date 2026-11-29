@@ -41,23 +41,56 @@ using fortis::codec::history_batch::OutBuffer;
 
 namespace {
 
+constexpr char kApiV1[] = "/api/v1";
+constexpr char kAiServiceDetails[] =
+    "FortisWallet uses this service to start AI conversations, send messages, and read replies. "
+    "The node saves each message before the configured model prepares a reply in the background. "
+    "If a reply fails, the app can ask the node to retry it.";
+
 struct Service {
   bool enabled;
+  const char* id;
   const char* name;
   const char* description;
   const char* link;
+  const char* details;
 };
 
 std::array<Service, 8> service_entries(const NodeServices& services) {
   return {{
-      {services.prices, "Price discovery", "Prices, history, market candles and token discovery.", "/doc"},
-      {services.news, "News & media", "Publisher feeds, articles and reactions.", "/doc"},
-      {services.ai, "AI models", "Model-backed conversations with asynchronous replies.", "/ai"},
-      {services.networks, "Network catalog", "Supported networks and their declared capabilities.", "/networks"},
-      {services.addresses, "Wallet & chain data", "Balances, transfers, NFTs and transaction details.", "/doc"},
-      {services.cross_chain, "Cross-chain quotes", "Compare routes from configured swap providers.", "/doc"},
-      {services.stocks, "Tokenized stocks", "Configured stock and instrument interfaces.", "/doc"},
-      {services.payments, "Dash payments", "Payment resolution and proof interfaces.", "/doc"},
+      {services.prices, "prices", "Price discovery", "Prices, history, market candles and token discovery.",
+       "/prices",
+       "This service provides current prices and the historical data used in wallet charts. It also "
+       "helps you find and compare tokens, with market, liquidity, and holder data where available. "
+       "The node shares cached price data across requests and reports when an asset price is unavailable."},
+      {services.news, "news", "News & media", "Publisher feeds, articles and reactions.", "/news",
+       "The node gathers articles from public publisher feeds and groups coverage of the same story. "
+       "FortisWallet can browse the feed, load associated media, and see how mentioned assets moved "
+       "around a story's publication time."},
+      {services.ai, "ai", "AI models", "Model-backed conversations with asynchronous replies.", "/ai",
+       kAiServiceDetails},
+      {services.networks, "networks", "Network catalog", "Supported networks and their declared capabilities.",
+       "/networks",
+       "The catalog lists supported blockchains, their native currencies, and the capabilities this node "
+       "advertises for each chain. FortisWallet uses it to decide which queries to make, such as "
+       "looking up balances or transaction history."},
+      {services.addresses, "wallet", "Wallet & chain data", "Balances, transfers, NFTs and transaction details.",
+       "/wallet",
+       "FortisWallet uses this service to read balances, transfers, token holdings, and NFTs for an address, "
+       "look up transactions, and fetch network summaries. Available data varies by chain. "
+       "The sync operation lets the wallet pick up changes for watched accounts since its last successful sync."},
+      {services.cross_chain, "cross-chain", "Cross-chain quotes", "Compare routes from configured swap providers.",
+       "/cross-chain",
+       "The node lists configured swap providers and requests quotes for exchanging assets across "
+       "blockchains. Quotes help the wallet compare available routes, and a status lookup tracks a "
+       "transfer when the provider supports it."},
+      {services.stocks, "stocks", "Tokenized stocks", "Configured stock and instrument interfaces.", "/stocks",
+       "This service lists tokenized stocks on Robinhood Chain and looks up an instrument by its contract "
+       "address. It also exposes sponsored-trade capabilities and operations to prepare and submit "
+       "eligible trades and diagnose transactions."},
+      {services.payments, "dash-payments", "Dash payments", "Resolve Dash payment names.", "/dash-payments",
+       "FortisWallet uses this service to look up a Dash payment name and verify the recipient's "
+       "identity on Dash Platform. The wallet uses a DashPay contact channel to obtain payment details."},
   }};
 }
 
@@ -391,24 +424,153 @@ void handle_future_features(int client, const http::HttpRequest&, bool head, voi
   WriteHttpResponse(client, response, head);
 }
 
-void handle_node_services(int client, const http::HttpRequest&, bool head, void* opaque) {
+void send_discovery(int client, bool head, const OutBuffer& out) {
+  if (!out.ok) { send_internal(client, head); return; }
+  http::HttpResponse response{200, "OK", kJsonType, out.data, out.used};
+  response.cache_control = "no-store";
+  WriteHttpResponse(client, response, head);
+}
+
+void append_service(OutBuffer& out, const Service& service) {
+  out.Text("{\"name\":");
+  fortis::codec::history_batch::AppendJsonString(out, service.name, strlen(service.name));
+  out.Text(service.enabled ? ",\"enabled\":true" : ",\"enabled\":false");
+  out.Text(",\"id\":\"");
+  out.Text(service.id);
+  out.Text("\",\"page\":\"");
+  out.Text(service.link);
+  out.Text("\",\"api\":\"");
+  out.Text(kApiV1);
+  out.Text(service.link);
+  out.Byte('"');
+}
+
+void handle_node_services(int client, const http::HttpRequest& request, bool head, void* opaque) {
   const auto* context = static_cast<const OperationsRouteContext*>(opaque);
-  uint8_t bytes[1024];
+  uint8_t bytes[2048];
   OutBuffer out{bytes, sizeof(bytes)};
-  out.Text("{\"services\":[");
+  const bool versioned = strcmp(request.path, kApiV1) == 0;
+  out.Text(versioned ? "{\"version\":\"v1\",\"services\":[" : "{\"services\":[");
   bool comma = false;
   for (const auto& service : service_entries(context->services)) {
     if (comma) out.Byte(',');
     comma = true;
-    out.Text("{\"name\":");
-    fortis::codec::history_batch::AppendJsonString(out, service.name, strlen(service.name));
-    out.Text(service.enabled ? ",\"enabled\":true}" : ",\"enabled\":false}");
+    append_service(out, service);
+    out.Byte('}');
   }
   out.Text("]}");
-  if (!out.ok) { send_internal(client, head); return; }
-  http::HttpResponse response{200, "OK", kJsonType, bytes, out.used};
-  response.cache_control = "no-store";
-  WriteHttpResponse(client, response, head);
+  send_discovery(client, head, out);
+}
+
+void handle_api_versions(int client, const http::HttpRequest&, bool head, void*) {
+  uint8_t bytes[128];
+  OutBuffer out{bytes, sizeof(bytes)};
+  out.Text("{\"versions\":[{\"version\":\"v1\",\"path\":\"/api/v1\"}]}");
+  send_discovery(client, head, out);
+}
+
+bool in_service(const char* path, const Service& service) {
+  constexpr size_t prefix = sizeof(kApiV1) - 1;
+  const size_t length = strlen(service.link);
+  return path && strncmp(path, kApiV1, prefix) == 0 &&
+      strncmp(path + prefix, service.link, length) == 0 &&
+      path[prefix + length] == '/';
+}
+
+void append_route_template(OutBuffer& out, const char* path) {
+  bool capture = false;
+  for (const char* p = path; *p; ++p) {
+    if (*p == ':') {
+      out.Byte('{');
+      capture = true;
+      continue;
+    }
+    if (*p == '/' && capture) {
+      out.Byte('}');
+      capture = false;
+    }
+    out.Byte(*p);
+  }
+  if (capture) out.Byte('}');
+}
+
+void handle_service_api(int client, const http::HttpRequest& request, bool head, void* opaque) {
+  const auto* context = static_cast<const OperationsRouteContext*>(opaque);
+  for (const auto& service : service_entries(context->services)) {
+    if (strcmp(request.path + sizeof(kApiV1) - 1, service.link) != 0) continue;
+    uint8_t bytes[4096];
+    OutBuffer out{bytes, sizeof(bytes)};
+    append_service(out, service);
+    out.Text(",\"operations\":[");
+    bool comma = false;
+    for (size_t i = 0; service.enabled && i < context->router->RouteCount(); ++i) {
+      const auto route = context->router->RouteAliasAt(i);
+      if (!in_service(route.path, service)) continue;
+      if (comma) out.Byte(',');
+      comma = true;
+      out.Text("{\"method\":\"");
+      out.Text(route.method);
+      out.Text("\",\"path\":\"");
+      append_route_template(out, route.path);
+      out.Text("\"}");
+    }
+    out.Text("]}");
+    send_discovery(client, head, out);
+    return;
+  }
+  constexpr uint8_t missing[] = "{\"error\":\"NOT_FOUND\"}";
+  http::WriteHttpResponse(client, {404, "Not Found", kJsonType, missing, sizeof(missing) - 1}, head);
+}
+
+void append_service_links(OutBuffer& out, const char* id) {
+  out.Text("<p><a href=\"/docs#service-");
+  out.Text(id);
+  out.Text("\">API documentation</a> · <a href=\"");
+  out.Text(kApiV1);
+  out.Byte('/');
+  out.Text(id);
+  out.Text("\">Service API</a></p>");
+}
+
+void handle_service_page(int client, const http::HttpRequest& request, bool head, void* opaque) {
+  const auto* context = static_cast<const OperationsRouteContext*>(opaque);
+  for (const auto& service : service_entries(context->services)) {
+    if (strcmp(request.path, service.link) != 0) continue;
+    uint8_t bytes[4096];
+    OutBuffer out{bytes, sizeof(bytes)};
+    out.Text("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
+    html_text(out, service.name);
+    out.Text(" | FortisNet Node</title>"
+             "<style>body{margin:0;padding:2rem 1rem;font:16px/1.6 system-ui,sans-serif;"
+             "background:#0b1020;color:#e9edf7}main{max-width:720px;margin:auto}"
+             "a{color:#9ebfff}code{overflow-wrap:anywhere}</style></head>"
+             "<body><main><a href=\"/\">&larr; FortisNet Node</a><h1>");
+    html_text(out, service.name);
+    out.Text("</h1><p>");
+    html_text(out, service.details);
+    out.Text(service.enabled ? "</p><p>Service enabled.</p>" : "</p><p>Service disabled.</p>");
+    append_service_links(out, service.id);
+    if (service.enabled) {
+      out.Text("<h2>Operations</h2><ul>");
+      for (size_t i = 0; i < context->router->RouteCount(); ++i) {
+        const auto route = context->router->RouteAliasAt(i);
+        if (!in_service(route.path, service)) continue;
+        out.Text("<li><code>");
+        out.Text(route.method);
+        out.Byte(' ');
+        append_route_template(out, route.path);
+        out.Text("</code></li>");
+      }
+      out.Text("</ul>");
+    }
+    out.Text("</main></body></html>");
+    if (!out.ok) { send_internal(client, head); return; }
+    http::HttpResponse response{200, "OK", "text/html; charset=utf-8", bytes, out.used};
+    response.cache_control = "no-store";
+    WriteHttpResponse(client, response, head);
+    return;
+  }
 }
 
 void handle_dashboard(int client, const http::HttpRequest&, bool head, void* opaque) {
@@ -462,7 +624,7 @@ void handle_background(int client, const http::HttpRequest&, bool head, void*) {
   WriteHttpResponse(client, response, head);
 }
 
-// GET/HEAD /documentation and /openapi.yaml: generated, immutable, public
+// GET/HEAD /docs and /openapi.yaml: generated, immutable, public
 // reference. Both send embedded bytes; no filesystem or network access.
 void handle_documentation(int client, const http::HttpRequest&, bool head, void*) {
   http::HttpResponse response{200, "OK", kHtmlType,
@@ -737,7 +899,11 @@ LandingCounts LandingCountsFromCapabilities(const networks::NativeNetworkRegistr
 size_t RenderAiPage(const ai::AiServiceConfig& config, char* output, size_t capacity) {
   if (!output || !capacity) return 0;
   OutBuffer out{reinterpret_cast<uint8_t*>(output), capacity};
-  out.Text(R"FAI(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI models | FortisNet</title><style>body{font:16px system-ui,sans-serif;background:#0b1020;color:#e9edf7;margin:0;padding:3rem 1rem}main{max-width:920px;margin:auto}a{color:#8db5ff}h1{font-size:2rem}p{color:#b8c2d7}table{width:100%;border-collapse:collapse;background:#151d32;border-radius:12px;overflow:hidden}th,td{text-align:left;padding:1rem;border-bottom:1px solid #303a52}th{color:#b8c2d7}code{overflow-wrap:anywhere}footer{margin-top:2rem;color:#b8c2d7}@media(max-width:650px){table{display:block;overflow-x:auto}}</style></head><body><main><a href="/">&larr; FortisNet Node</a><h1>AI models</h1><p>Models configured on this Intelligence server. Availability also depends on the provider and conversation service.</p>)FAI");
+  out.Text(R"FAI(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI models | FortisNet</title><style>body{font:16px system-ui,sans-serif;background:#0b1020;color:#e9edf7;margin:0;padding:3rem 1rem}main{max-width:920px;margin:auto}a{color:#8db5ff}h1{font-size:2rem}p{color:#b8c2d7}table{width:100%;border-collapse:collapse;background:#151d32;border-radius:12px;overflow:hidden}th,td{text-align:left;padding:1rem;border-bottom:1px solid #303a52}th{color:#b8c2d7}code{overflow-wrap:anywhere}footer{margin-top:2rem;color:#b8c2d7}@media(max-width:650px){table{display:block;overflow-x:auto}}</style></head><body><main><a href="/">&larr; FortisNet Node</a><h1>AI models</h1><p>)FAI");
+  html_text(out, kAiServiceDetails);
+  out.Text("</p><p>Service enabled. Available models depend on this node's provider configuration.</p>");
+  append_service_links(out, "ai");
+  out.Text("<h2>Models configured on this node</h2>");
   if (config.ai_model_configured || config.openai_model_configured) {
     out.Text("<table><thead><tr><th>Provider</th><th>Model ID</th><th>Configuration</th><th>Mode</th></tr></thead><tbody>");
     if (config.ai_model_configured) {
@@ -1009,12 +1175,28 @@ size_t RenderStatusDocument(uint64_t uptime_sec, const int64_t* rss, const int64
   return out.ok ? out.used : 0;
 }
 
+const char* CanonicalApiRoute(const char* legacy_path) {
+#define FORTIS_API_ROUTE(legacy, canonical) if (strcmp(legacy_path, legacy) == 0) return canonical;
+#include "../../contracts/api_v1_routes.def"
+#undef FORTIS_API_ROUTE
+  return nullptr;
+}
+
 bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* context) {
   if (!context || !context->telemetry) return false;
   if (!context->started_monotonic_ms) context->started_monotonic_ms = StatusMonotonicMs();
+  context->router = &router;
+  for (const auto& service : service_entries(context->services)) {
+    if (service.enabled && (strcmp(service.id, "ai") == 0 || strcmp(service.id, "networks") == 0))
+      continue;  // These two services already have richer public pages.
+    if (!router.Add("GET", service.link, handle_service_page, context)) return false;
+  }
   // GET registrations answer HEAD through the router, as Fastify's
   // exposeHeadRoutes does for these root-scoped routes.
-  return router.Add("GET", "/", handle_home, context) &&
+  return router.Add("GET", "/api", handle_api_versions, context) &&
+         router.Add("GET", "/api/v1", handle_node_services, context) &&
+         router.Add("GET", "/api/v1/:service", handle_service_api, context) &&
+         router.Add("GET", "/", handle_home, context) &&
          router.Add("GET", "/dashboard", handle_dashboard, context) &&
          router.Add("GET", "/node-services.json", handle_node_services, context) &&
          router.Add("GET", "/node-features.json", handle_future_features, context) &&
@@ -1023,6 +1205,7 @@ bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* 
          router.Add("GET", "/assets/fortisnet-lockup.svg", handle_node_asset, context) &&
          router.Add("GET", "/assets/social-preview.jpg", handle_node_asset, context) &&
          (!context->services.ai || router.Add("GET", "/ai", handle_ai, context)) &&
+         router.Add("GET", "/docs", handle_documentation, context) &&
          router.Add("GET", "/doc", handle_documentation, context) &&
          router.Add("GET", "/documentation", handle_documentation, context) &&
          router.Add("GET", "/openapi.yaml", handle_openapi, context) &&

@@ -56,9 +56,9 @@ curl --fail http://127.0.0.1:8080/statusz
 ```
 
 Open `http://127.0.0.1:8080/` for the node's home page, `/dashboard` for
-live measurements and `/doc` for the API reference. All eight services are on
+live measurements and `/docs` for the API reference. All eight services are on
 by default. Read their current state at `/node-services.json`. A protected
-route such as `/v1/prices` returns 401 without a device credential.
+route such as `/api/v1/prices/spot` returns 401 without a device credential.
 
 Never commit `.env` files, provider keys, device credentials, stores or
 backups. Use a data directory of its own for development: a lock stops two
@@ -76,10 +76,25 @@ processes from opening the same store.
 | **Devices** | Enrollment, key rotation and revocation, with Apple and Android attestation |
 | **Operations** | Health, status, a public error board, a dashboard and metrics, all without third-party scripts |
 
+## API path convention
+
+Use `/api/v1/{service-id}/{resource}` for mobile and other API clients.
+Use lower-case, hyphen-separated names and plural collection names. For
+example, `POST /api/v1/ai/conversations/{id}/messages` adds a message.
+`GET /api` lists supported versions, `GET /api/v1` lists the node's
+services, and `GET /api/v1/ai` lists the operations enabled on this node.
+Open `/ai` in a browser to see what the AI service does and which models
+are configured. Each of the eight services has a page that links to its
+section in the API reference, such as `/docs#service-ai`. If a service
+is off, its API index and browser page remain available and calls to its
+operations return 404.
+Existing `/v1/…` paths continue as aliases. Breaking changes get a new
+major path. [Full API path rules and service directory](docs/api-paths.md)
+
 The API is described by [contracts/openapi.base.yaml](contracts/openapi.base.yaml),
 [openapi.native.yaml](openapi.native.yaml) and the schemas in
 [proto/schema/](proto/schema). The node serves the compiled reference at
-`/doc`.
+`/docs`.
 
 ## Architecture
 
@@ -281,6 +296,7 @@ are secrets.
 | [docs/native-https.md](docs/native-https.md) | The node's own HTTPS |
 | [docs/native-runtime.md](docs/native-runtime.md) | Release builds and what the node expects from its host |
 | [docs/manual-docker-test.md](docs/manual-docker-test.md) | Run Node OS locally, install a node built from source, and check it over HTTPS |
+| [docs/api-paths.md](docs/api-paths.md) | API versioning, service directories and canonical paths |
 | [docs/node-home.md](docs/node-home.md) | Node services, startup switches, and the service report |
 | [docs/node-updates.md](docs/node-updates.md) | How a running node is updated |
 | [docs/error-reporting.md](docs/error-reporting.md) | What the public error board shows, and what it never shows |
