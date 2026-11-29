@@ -22,6 +22,7 @@
 #include "provider_text.h"
 
 #include <mbedtls/platform_util.h>
+#include <psa/crypto.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -49,6 +50,23 @@ constexpr uint64_t kOpenQuota = 20;
 constexpr uint64_t kMessageQuota = 120;
 constexpr size_t kRequestArenaBytes = 16 * 1024 * 1024;
 constexpr size_t kWorkArenaBytes = 64 * 1024 * 1024;
+
+bool load_local_owner_key(storage::KvStore& kv, unsigned char (&key)[32]) {
+  constexpr char storage_key[] = "node/internal/ai-owner-key";
+  size_t size = 0;
+  const auto status = kv.GetStatus(storage_key, 0, key, sizeof(key), &size);
+  if (status == storage::KvReadStatus::Found) return size == sizeof(key);
+  if (status != storage::KvReadStatus::Missing) return false;
+  // Existing conversation owners must retain the configured key they were written with.
+  bool existing_owner = false;
+  if (!kv.Scan("ai/owner/", nullptr, 1, 0, [&](const char*, const void*, size_t) {
+        existing_owner = true;
+        return true;
+      }) || existing_owner || psa_generate_random(key, sizeof(key)) != PSA_SUCCESS)
+    return false;
+  const storage::KvMutation mutation{storage_key, key, sizeof(key), 0, false};
+  return kv.Write(&mutation, 1);
+}
 
 uint64_t monotonic_ms() {
   timespec now{};
@@ -1031,7 +1049,7 @@ AiConversationService::AiConversationService(AiConversationService&&) noexcept =
 base::Result<AiConversationService> AiConversationService::Create(
     const AiServiceConfig& config, AiServiceDeps deps, const AiServiceSeams* seams) try {
   auto& kv = deps.kv;
-  if (!config.support_auth_secret_configured || !ai::OutboundPatternsReady())
+  if (!ai::OutboundPatternsReady())
     return base::Status(base::StatusCode::kInvalidArgument, "AI configuration");
   Impl* impl = fortis::base::New<Impl>();
   if (!impl) return base::Status(base::StatusCode::kResourceExhausted, "AI allocation");
@@ -1044,8 +1062,15 @@ base::Result<AiConversationService> AiConversationService::Create(
     impl->have_seams = true;
   }
   fortis::base::IdSource* test_ids = impl->have_seams ? impl->seams.new_id : nullptr;
-  if (!impl->stored.Start(&kv, config.support_auth_secret, config.support_auth_secret_length, &impl->Clock(),
-                         test_ids)) {
+  unsigned char local_key[32]{};
+  const bool has_key = config.support_auth_secret_configured || load_local_owner_key(kv, local_key);
+  const bool started = has_key &&
+      impl->stored.Start(&kv, config.support_auth_secret_configured ? config.support_auth_secret
+                                                                   : reinterpret_cast<const char*>(local_key),
+                         config.support_auth_secret_configured ? config.support_auth_secret_length : sizeof(local_key),
+                         &impl->Clock(), test_ids);
+  mbedtls_platform_zeroize(local_key, sizeof(local_key));
+  if (!started) {
     return base::Status(base::StatusCode::kUnavailable, "AI initialization");
   }
   if (!impl->generator.ConfigureAnthropic() || !impl->store.ResetRunningJobs()) {

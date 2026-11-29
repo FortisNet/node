@@ -295,9 +295,9 @@ bool ConditionalStructuredResponse(const HttpRequest& request,
 
 class HttpRouter {
  public:
-  // 96 slots cover the current 62 production routes plus probes and leave
-  // bounded headroom. On 64-bit targets the fixed Route table uses 3.75 KiB.
-  static constexpr size_t kMaxRoutes = 96;
+  // Leave room for all service routes and optional diagnostics together.
+  // On 64-bit targets the fixed Route table uses 4.375 KiB.
+  static constexpr size_t kMaxRoutes = 112;
   static constexpr size_t kMetricsOutputCapacity = 64 * 1024;
   // RenderPrometheus never needs more than this, even with every counter of
   // every registered route saturated: Add refuses a route that would exceed

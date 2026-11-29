@@ -158,10 +158,10 @@ void wire_operations(operations::OperationsRouteContext& operations, operations:
                      uint64_t process_started_ms) {
   operations.telemetry = &telemetry;
   operations.ai_config = &g_module_configs.ai;
-  operations.services = {config.native_price_route_canary, config.native_news_canary,
-                         config.native_address_canary, config.native_ai_canary,
-                         config.native_cross_chain_canary, config.native_robinhood_canary,
-                         config.native_dashpay_canary};
+  operations.services = {planes.price.has_value(), planes.news.has_value(),
+                         planes.address.has_value(), planes.ai.has_value(),
+                         planes.cross_chain.has_value(), planes.robinhood.has_value(),
+                         planes.dashpay.has_value(), config.network_catalog_enabled};
   if (auto* view = planes.price ? planes.price->snapshot_view() : nullptr) {
     operations.price_snapshot_context = view;
     operations.sample_price_snapshot = [](void* context, int64_t now) {
@@ -316,13 +316,13 @@ int Application::Run(int argc, char** argv) {
       network_registry, landing_capabilities, landing_networks);
   if (!RegisterOperationsRoutes(router, &operations_context) ||
       !operations::RegisterReleaseRoutes(router, config.release_status_dir) ||
-      !operations::RegisterTokenPricesRoutes(router, planes.price_kv) ||
+      (operations_context.services.prices && !operations::RegisterTokenPricesRoutes(router, planes.price_kv)) ||
       !RegisterCrashReportRoute(router, &crash_report_context))
     return fail("Failed to register the operations routes");
   if (!hooks.RegisterOperationsRoutes(router, planes)) return fail(nullptr);
   // The catalog states what this process serves: every owner below either
   // started (and registers its routes, or the process exits) or is absent.
-  if (!RegisterNetworksRoute(router, &network_route_context))
+  if (config.network_catalog_enabled && !RegisterNetworksRoute(router, &network_route_context))
     return fail("Failed to register networks route");
   if (!app::RegisterProbeRoutes(router, &g_module_configs.probes, &g_module_configs.devices,
                                 &metrics_context, hooks)) {
@@ -333,7 +333,7 @@ int Application::Run(int argc, char** argv) {
   if (config.diagnostic_probes_enabled)
     fortis::base::LogWarn("app", "Diagnostic probes enabled (FORTIS_ENABLE_DIAGNOSTIC_PROBES=1); "
                     "keep this listener private");
-  if (!operations::RegisterNetworkPreviewRoutes(router, &network_registry) ||
+  if ((config.network_catalog_enabled && !operations::RegisterNetworkPreviewRoutes(router, &network_registry)) ||
       !operations::RegisterCacheExplorerRoutes(router, planes.price_kv))
     return fail("Failed to register cache preview routes");
   // All plane routes register, or the process exits before any worker starts.

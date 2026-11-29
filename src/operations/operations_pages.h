@@ -15,6 +15,7 @@ struct NodeServices {
   bool cross_chain = false;
   bool stocks = false;
   bool payments = false;
+  bool networks = true;
 };
 
 extern const char kNodeHomeBeforeServices[];

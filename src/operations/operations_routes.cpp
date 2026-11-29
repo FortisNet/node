@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include "ownership.h"
 #include <atomic>
+#include <array>
 #include "exception_boundary.h"
 #include "operations_routes.h"
 #include "ai_config.h"
@@ -39,6 +40,26 @@ using fortis::codec::history_batch::AppendInteger;
 using fortis::codec::history_batch::OutBuffer;
 
 namespace {
+
+struct Service {
+  bool enabled;
+  const char* name;
+  const char* description;
+  const char* link;
+};
+
+std::array<Service, 8> service_entries(const NodeServices& services) {
+  return {{
+      {services.prices, "Price discovery", "Prices, history, market candles and token discovery.", "/doc"},
+      {services.news, "News & media", "Publisher feeds, articles and reactions.", "/doc"},
+      {services.ai, "AI models", "Model-backed conversations with asynchronous replies.", "/ai"},
+      {services.networks, "Network catalog", "Supported networks and their declared capabilities.", "/networks"},
+      {services.addresses, "Wallet & chain data", "Balances, transfers, NFTs and transaction details.", "/doc"},
+      {services.cross_chain, "Cross-chain quotes", "Compare routes from configured swap providers.", "/doc"},
+      {services.stocks, "Tokenized stocks", "Configured stock and instrument interfaces.", "/doc"},
+      {services.payments, "Dash payments", "Payment resolution and proof interfaces.", "/doc"},
+  }};
+}
 
 constexpr char kJsonType[] = "application/json; charset=utf-8";
 constexpr char kHtmlType[] = "text/html";
@@ -367,6 +388,26 @@ void handle_future_features(int client, const http::HttpRequest&, bool head, voi
       reinterpret_cast<const uint8_t*>(kNodeFutureFeaturesJson), strlen(kNodeFutureFeaturesJson)};
   response.cache_control = kPageCache;
   response.static_body = true;
+  WriteHttpResponse(client, response, head);
+}
+
+void handle_node_services(int client, const http::HttpRequest&, bool head, void* opaque) {
+  const auto* context = static_cast<const OperationsRouteContext*>(opaque);
+  uint8_t bytes[1024];
+  OutBuffer out{bytes, sizeof(bytes)};
+  out.Text("{\"services\":[");
+  bool comma = false;
+  for (const auto& service : service_entries(context->services)) {
+    if (comma) out.Byte(',');
+    comma = true;
+    out.Text("{\"name\":");
+    fortis::codec::history_batch::AppendJsonString(out, service.name, strlen(service.name));
+    out.Text(service.enabled ? ",\"enabled\":true}" : ",\"enabled\":false}");
+  }
+  out.Text("]}");
+  if (!out.ok) { send_internal(client, head); return; }
+  http::HttpResponse response{200, "OK", kJsonType, bytes, out.used};
+  response.cache_control = "no-store";
   WriteHttpResponse(client, response, head);
 }
 
@@ -726,30 +767,17 @@ size_t RenderNodeHome(const NodeServices& services, char* output, size_t capacit
     append_text(output, capacity, &used, text, strlen(text), &ok);
   };
   append(kNodeHomeBeforeServices);
-  struct Service {
-    bool enabled;
-    const char* name;
-    const char* description;
-    const char* link;
-  };
-  const Service entries[] = {
-      {services.prices, "Price discovery", "Prices, history, market candles and token discovery.", "/doc"},
-      {services.news, "News &amp; media", "Publisher feeds, articles and reactions.", "/doc"},
-      {services.ai, "AI models", "Model-backed conversations with asynchronous replies.", "/ai"},
-      {true, "Network catalog", "Supported networks and their declared capabilities.", "/networks"},
-      {services.addresses, "Wallet &amp; chain data", "Balances, transfers, NFTs and transaction details.", "/doc"},
-      {services.cross_chain, "Cross-chain quotes", "Compare routes from configured swap providers.", "/doc"},
-      {services.stocks, "Tokenized stocks", "Configured stock and instrument interfaces.", "/doc"},
-      {services.payments, "Dash payments", "Payment resolution and proof interfaces.", "/doc"},
-  };
-  for (const auto& entry : entries) {
+  for (const auto& entry : service_entries(services)) {
     append(entry.enabled ? R"(<li class="on">)" : R"(<li class="off">)");
     append(R"(<span class="check" aria-hidden="true">)");
     append(entry.enabled ? "✓" : "—");
     append(R"(</span><div><strong><a href=")");
     append(entry.link);
     append(R"(">)");
-    append(entry.name);
+    for (const char* character = entry.name; *character; ++character) {
+      if (*character == '&') append("&amp;");
+      else append_text(output, capacity, &used, character, 1, &ok);
+    }
     append("</a></strong><p>");
     append(entry.description);
     append(R"(</p></div><span class="state">)");
@@ -988,12 +1016,13 @@ bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* 
   // exposeHeadRoutes does for these root-scoped routes.
   return router.Add("GET", "/", handle_home, context) &&
          router.Add("GET", "/dashboard", handle_dashboard, context) &&
+         router.Add("GET", "/node-services.json", handle_node_services, context) &&
          router.Add("GET", "/node-features.json", handle_future_features, context) &&
          router.Add("GET", "/assets/node-hall.webp", handle_node_asset, context) &&
          router.Add("GET", "/assets/fortis-favicon.svg", handle_node_asset, context) &&
          router.Add("GET", "/assets/fortisnet-lockup.svg", handle_node_asset, context) &&
          router.Add("GET", "/assets/social-preview.jpg", handle_node_asset, context) &&
-         router.Add("GET", "/ai", handle_ai, context) &&
+         (!context->services.ai || router.Add("GET", "/ai", handle_ai, context)) &&
          router.Add("GET", "/doc", handle_documentation, context) &&
          router.Add("GET", "/documentation", handle_documentation, context) &&
          router.Add("GET", "/openapi.yaml", handle_openapi, context) &&

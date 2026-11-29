@@ -29,6 +29,13 @@ dist/native-releases/1.0.0/aarch64/
 
 A version is 1 to 64 characters from `a-z A-Z 0-9 . _ -`. The build refuses to overwrite an existing release.
 
+Use `commit-SHA` as the version when an operator will select the build by
+Git commit. Build from a clean checkout of a commit reachable from
+`FortisNet/node`'s `main`, then submit both architecture bundles to the
+signing workflow. The signed `source_commit` must match the full SHA.
+The workflow and the operator command are documented in
+[Node OS commit releases](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#install-a-build-by-git-commit).
+
 The build runs in a container made from [Dockerfile.native-build](../Dockerfile.native-build) with a pinned Alpine image, musl 1.2.6 and GCC 15.2.0. It copies the sources into a separate volume, so release objects never mix with development objects. It compiles with `-Os`, C++23, link-time optimization and dead-section removal, and links statically.
 
 Before it writes a release, the build:
@@ -93,7 +100,8 @@ The node is one process. It needs no root privileges, no Linux capabilities and 
 | Data directory | `FORTIS_KV_DIR`: a writable directory on durable storage. The node takes an exclusive lock on it. Never start two nodes on one directory |
 | Port | One argument, `fortis-node [port]`, or `PORT`. Default 8788. Alternatively `FORTIS_LISTEN_FDS=PORT=FD,...` names listeners that the host has already opened; the node then binds nothing |
 | Health | `FORTIS_HEALTH_PORT`: optional separate port that serves only `/healthz`. Publish it on loopback only |
-| CA bundle | `FORTIS_CA_BUNDLE_PATH`: PEM file used to verify providers. Required by every service that calls a provider. The node reads it at startup; restart the node after replacing the file |
+| CA bundle | `FORTIS_CA_BUNDLE_PATH`: PEM file used to verify providers. The executable can use the system bundle when this is unset. Restart the node after replacing the file |
+| Service controls | All eight services default to on. Use the startup settings or `--disable-service ID` before the port. See [service IDs and routes](node-home.md#service-list) |
 | HTTPS | `FORTIS_HTTPS_CERT_DIR` and related variables ([native-https.md](native-https.md#configuration)) |
 | Secrets | Provider keys as environment variables or as private key files, for example `FORTIS_COINGECKO_API_KEY_FILE` and `ANTHROPIC_API_KEY_PATH`. Never build them into an image |
 | Release and health reports | `FORTIS_RELEASE_STATUS_DIR` (default `/deployment`): optional read-only directory written by the host ([node-updates.md](node-updates.md)) |

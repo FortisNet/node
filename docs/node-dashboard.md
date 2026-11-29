@@ -46,7 +46,7 @@ The node keeps 480 one-minute slots in memory, which is eight hours. History sta
 - Histogram bounds are 5, 10, 25, 50, 100, 250, 500, 1,000, 2,500 and 5,000 ms. The overflow bucket reports the observed maximum.
 - Tables show the average, p50, p95, p99, maximum, refusals, errors and sample counts.
 
-Telemetry tables are bounded. The router holds at most 96 routes, fewer than the telemetry template table. If the sparse per-minute table fills up, the node reports the number of dropped samples as `omittedRouteSamples`. Route and group totals then undercount, platform totals do not, and the page shows a warning. An empty latency aggregate has zero values in the JSON; the browser shows "no measurement" when the request count is zero.
+Telemetry tables are bounded. The router holds at most 112 routes, fewer than the telemetry template table. If the sparse per-minute table fills up, the node reports the number of dropped samples as `omittedRouteSamples`. Route and group totals then undercount, platform totals do not, and the page shows a warning. An empty latency aggregate has zero values in the JSON; the browser shows "no measurement" when the request count is zero.
 
 ## Cost
 

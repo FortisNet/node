@@ -110,7 +110,7 @@ int main() try {
   const Entry news[] = {{"FORTIS_NATIVE_NEWS_CANARY", "1"},
                         {"FORTIS_CA_BUNDLE_PATH", "/data/ca-bundle.pem"}};
   assert(load(news, 2, &config, error));
-  assert(config.native_news_canary && !config.native_price_route_canary);
+  assert(config.native_news_canary && config.native_price_route_canary);
   for (const char* disabled : {"0", ""}) {
     const Entry off[] = {{"FORTIS_NATIVE_NEWS_CANARY", disabled}};
     assert(load(off, 1, &config, error) && !config.native_news_canary);

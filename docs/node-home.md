@@ -8,22 +8,47 @@ On a managed host the page at `/` can come from the host instead. If the directo
 
 ## Service list
 
-The list is derived from the startup configuration. It is not a fixed claim.
+The node reports which service routes it registered. A check mark means
+the interface is enabled. Check provider health separately.
 
-| Displayed service | Startup switch |
-| --- | --- |
-| Price discovery, including token discovery | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` |
-| News and media | `FORTIS_NATIVE_NEWS_CANARY` |
-| AI conversations | `FORTIS_NATIVE_AI_CANARY` |
-| Network catalog | Always registered |
-| Wallet and chain data | `FORTIS_NATIVE_ADDRESS_CANARY` |
-| Cross-chain quotes | `FORTIS_NATIVE_CROSS_CHAIN_CANARY` |
-| Tokenized stocks | `FORTIS_NATIVE_ROBINHOOD_CANARY` |
-| Dash payments | `FORTIS_NATIVE_DASHPAY_CANARY` |
+| Displayed service | Command ID | Startup setting | Example route |
+| --- | --- | --- | --- |
+| Price discovery | `prices` | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | `GET /v1/prices` |
+| News & media | `news` | `FORTIS_NATIVE_NEWS_CANARY` | `GET /v1/news` |
+| AI models | `ai` | `FORTIS_NATIVE_AI_CANARY` | `POST /v1/ai/conversations` |
+| Network catalog | `networks` | `FORTIS_NATIVE_NETWORK_CATALOG` | `GET /v1/networks` |
+| Wallet & chain data | `wallet` | `FORTIS_NATIVE_ADDRESS_CANARY` | `POST /v1/sync` |
+| Cross-chain quotes | `cross-chain` | `FORTIS_NATIVE_CROSS_CHAIN_CANARY` | `GET /v1/exchange/cross-chain/providers` |
+| Tokenized stocks | `stocks` | `FORTIS_NATIVE_ROBINHOOD_CANARY` | `GET /v1/networks/robinhood/stock-tokens` |
+| Dash payments | `dash-payments` | `FORTIS_NATIVE_DASHPAY_CANARY` | `GET /v1/dashpay/names/resolve` |
 
-A check mark means that the interface is enabled. It does not mean that its providers are healthy or that its results are complete. A disabled service stays on the page, marked **Not enabled**. The page also explains that the API requires device authorization and depends on provider quotas.
+All eight services default to enabled in the production executable. Each
+startup switch accepts `0` to disable the service or `1` to enable it.
+For a standalone node, pass startup options before the port:
+
+```sh
+fortis-node --disable-service ai --disable-service stocks 8788
+```
+
+Keep standalone flags in the startup command to apply them on later runs.
+Use `--enable-service ID` to override a service set to `0` in the environment.
+Run `fortis-node --help` for the IDs. For a managed node, run
+`fortis service off ai` or `fortis service on ai` on Node OS. The command
+saves the setting, restarts a running node when necessary and checks the
+resulting service report.
+
+Routes belonging to a disabled service return 404. Health, device enrollment,
+and the service report remain available. Device authorization and provider
+requirements still apply to enabled APIs. The executable uses the system CA
+bundle when an explicit outbound bundle is absent. AI uses a durable
+owner key from node storage on a fresh installation unless an operator
+configures a support signing secret. Existing AI conversations that used
+an operator-provided secret still require it.
 
 Opening the page makes no provider call and reads no credential and no database row.
+The service report at `GET /node-services.json` returns a `services` array
+of objects with `name` and `enabled`. Node OS copies that list to
+`/node.json` and displays it on its status page and console.
 
 ## Future features
 
@@ -56,5 +81,6 @@ The Open Graph and Twitter tags in `assets/node-home.html` contain a fixed canon
 
 ## Verification
 
-- `operations_pages_test` renders all 128 combinations of the seven service switches, with exact-fit, short and null buffers, and compares the embedded assets byte for byte.
+- `operations_pages_test` exercises 128 service combinations, including exact-fit, short and null buffers, and compares the embedded assets byte for byte.
+- `tests/operations_routes_test.py` checks the all-on startup and verifies that disabling Price discovery and Network catalog removes their routes while health remains available.
 - `tests/operations_routes_test.py` checks the public routes on the real program: methods, query handling, security headers, JSON, asset bytes, MIME types and `HEAD`.

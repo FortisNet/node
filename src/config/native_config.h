@@ -53,9 +53,10 @@ struct NativeConfig : ProviderRuntimeConfig {
   char tls_probe_ca[1024]{};
   // FORTIS_NATIVE_PRICE_ROUTE_CANARY=1 registers the native GET /v1/prices,
   // GET and POST /v1/prices/history and GET /v1/prices/ohlc routes and
-  // requires FORTIS_CA_BUNDLE_PATH. Unset, blank or 0
-  // leaves them all absent. This is not a public production switch.
+  // requires FORTIS_CA_BUNDLE_PATH. Unset defaults on with a CA bundle.
+  // Blank or 0 leaves these routes absent.
   bool native_price_route_canary = false;
+  bool network_catalog_enabled = true;
   bool kv_group_commit = false;
   // FORTIS_KV_DURABILITY=commit-slots opts the KV store into the commit-slot
   // experiment and migrates a rollback-marker log on its first open; the

@@ -42,14 +42,14 @@ def request(port, path, method="GET", headers=None, body=b""):
     return int(status_line.split()[1]), parsed, payload
 
 
-def start(binary, kv, extra=None):
+def start(binary, kv, extra=None, arguments=()):
     kv.mkdir(parents=True, exist_ok=True)
     port = free_port()
     env = os.environ.copy()
     env["FORTIS_KV_DIR"] = str(kv)
     env.pop("FORTIS_ENABLE_TEST_OPERATIONS", None)
     env.update(extra or {})
-    process = subprocess.Popen([binary, str(port)], env=env, stdout=subprocess.PIPE,
+    process = subprocess.Popen([binary, *arguments, str(port)], env=env, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE)
     for _ in range(200):
         if process.poll() is not None:
@@ -81,12 +81,16 @@ def check_public_pages(port, pages):
     status, home_headers, home = request(port, "/")
     assert status == 200 and b"One node." in home and b"What this node provides" in home
     assert b'href="/dashboard"' in home and b'property="og:image"' in home
-    assert b'not a live health check' in home and b'Not enabled' in home
+    assert b'not a live health check' in home
     status, headers, catalog = request(port, "/node-features.json")
     expected = Path(__file__).resolve().parents[1] / "contracts/node-future-features.json"
     assert status == 200 and catalog == expected.read_bytes()
     assert headers["content-type"] == "application/json; charset=utf-8"
     assert json.loads(catalog)["status"] == "possible"
+    status, _, services = request(port, "/node-services.json")
+    assert status == 200
+    assert len(json.loads(services)["services"]) == 8
+    assert all(entry["enabled"] for entry in json.loads(services)["services"])
     for path, mime in [("node-hall.webp", "image/webp"), ("fortis-favicon.svg", "image/svg+xml"),
                        ("fortisnet-lockup.svg", "image/svg+xml"), ("social-preview.jpg", "image/jpeg")]:
         status, headers, asset = request(port, "/assets/" + path)
@@ -95,7 +99,7 @@ def check_public_pages(port, pages):
         assert headers["cache-control"] == "public, max-age=86400"
         status, headers, body = request(port, "/assets/" + path, method="HEAD")
         assert status == 200 and not body and int(headers["content-length"]) == len(asset)
-    for path, body in [("/", home), ("/node-features.json", catalog)]:
+    for path, body in [("/", home), ("/node-features.json", catalog), ("/node-services.json", services)]:
         status, headers, payload = request(port, path, method="HEAD")
         assert status == 200 and not payload and int(headers["content-length"]) == len(body)
         assert request(port, path + "?x=1")[2] == body
@@ -419,7 +423,23 @@ def main(binary):
             check_public_pages(port, pages)
         finally:
             stop(process)
-        process, port = start(binary, root / "telemetry", {"FORTIS_ENABLE_TEST_OPERATIONS": "1"})
+        process, port = start(normal, root / "normal", arguments=("--disable-service", "networks",
+                                                                   "--disable-service", "prices"))
+        try:
+            status, _, services = request(port, "/node-services.json")
+            assert status == 200
+            assert {entry["name"] for entry in json.loads(services)["services"] if not entry["enabled"]} == {
+                "Network catalog", "Price discovery"}
+            for path in ("/networks", "/v1/networks", "/tokens", "/v1/prices?ids=bitcoin"):
+                assert request(port, path)[0] == 404
+            assert request(port, "/v1/news")[0] == 401
+            assert request(port, "/healthz")[0] == 200
+        finally:
+            stop(process)
+        ca_bundle = next(Path(path) for path in ("/etc/ssl/certs/ca-certificates.crt",
+                                                 "/etc/ssl/cert.pem") if Path(path).is_file())
+        process, port = start(binary, root / "telemetry", {
+            "FORTIS_ENABLE_TEST_OPERATIONS": "1", "FORTIS_CA_BUNDLE_PATH": str(ca_bundle)})
         try:
             status = statusz(port)
             database = status["database"]
@@ -444,12 +464,13 @@ def main(binary):
         # series rows from prices-v1/, where they are seeded; the main store
         # has none.
         # The price canary needs a parseable CA bundle; no provider is called.
-        ca_bundle = next(Path(path) for path in ("/etc/ssl/certs/ca-certificates.crt",
-                                                 "/etc/ssl/cert.pem") if Path(path).is_file())
         process, port = start(binary, root / "split", {
-            "FORTIS_ENABLE_TEST_OPERATIONS": "1", "FORTIS_NATIVE_PRICE_ROUTE_CANARY": "1",
+            "FORTIS_ENABLE_TEST_OPERATIONS": "1",
             "FORTIS_SPLIT_PRICE_STORE": "1", "FORTIS_CA_BUNDLE_PATH": str(ca_bundle)})
         try:
+            status, _, services = request(port, "/node-services.json")
+            assert status == 200
+            assert {entry["name"]: entry["enabled"] for entry in json.loads(services)["services"]}["Price discovery"]
             assert (root / "split" / "prices-v1").is_dir()
             status, _, body = request(port, "/tokens/data")
             assert status == 200 and json.loads(body)["tokens"][0]["id"] == "ethereum", body

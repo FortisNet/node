@@ -518,9 +518,10 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
   }
 
-  // The canary owners must start with a verified trust store: there is no
-  // system-trust fallback, so reject the opt-in before any route is bound.
+  // Enable price discovery by default when the host supplies a CA bundle.
   const char* price_canary = lookup(context, "FORTIS_NATIVE_PRICE_ROUTE_CANARY");
+  const bool prices_disabled = price_canary && (!*price_canary || strcmp(price_canary, "0") == 0);
+  config->native_price_route_canary = !price_canary && config->ca_bundle_configured;
   if (price_canary && *price_canary && strcmp(price_canary, "0") != 0) {
     if (strcmp(price_canary, "1") != 0) {
       set_error(error, error_capacity,
@@ -534,21 +535,28 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
     config->native_price_route_canary = true;
   }
+  if (const char* catalog = lookup(context, "FORTIS_NATIVE_NETWORK_CATALOG")) {
+    if (strcmp(catalog, "0") != 0 && strcmp(catalog, "1") != 0) {
+      set_error(error, error_capacity, "Invalid environment: FORTIS_NATIVE_NETWORK_CATALOG must be 0 or 1");
+      return false;
+    }
+    config->network_catalog_enabled = strcmp(catalog, "1") == 0;
+  }
   const char* snapshot = lookup(context, "FORTIS_PRICE_SNAPSHOT_ENABLED");
   if (snapshot && *snapshot && strcmp(snapshot, "0") != 0) {
-    if (strcmp(snapshot, "1") != 0 || !config->native_price_route_canary) {
+    if (strcmp(snapshot, "1") != 0 || (!config->native_price_route_canary && !prices_disabled)) {
       set_error(error, error_capacity, "FORTIS_PRICE_SNAPSHOT_ENABLED requires 0 or 1 and the native price canary");
       return false;
     }
-    config->price_snapshot_enabled = true;
+    config->price_snapshot_enabled = !prices_disabled;
   }
   const char* split_prices = lookup(context, "FORTIS_SPLIT_PRICE_STORE");
   if (split_prices && strcmp(split_prices, "0") != 0) {
-    if (strcmp(split_prices, "1") != 0 || !config->native_price_route_canary) {
+    if (strcmp(split_prices, "1") != 0 || (!config->native_price_route_canary && !prices_disabled)) {
       set_error(error, error_capacity, "FORTIS_SPLIT_PRICE_STORE requires 0 or 1 and the native price canary");
       return false;
     }
-    config->split_price_store = true;
+    config->split_price_store = !prices_disabled;
   }
   const char* news_canary = lookup(context, "FORTIS_NATIVE_NEWS_CANARY");
   if (news_canary && *news_canary && strcmp(news_canary, "0") != 0) {
@@ -626,9 +634,11 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
   auto load_support_secret = [&](const char* canary) -> bool {
     if (config->support_auth_secret_configured) return true;
     const char* secret = lookup(context, "SUPPORT_AUTH_SECRET");
+    const char* path = lookup(context, "FORTIS_SUPPORT_AUTH_SECRET_FILE");
+    if ((!secret || !*secret) && (!path || !*path))
+      return true;  // The AI store provisions a durable per-node secret.
     char file_secret[sizeof(config->support_auth_secret)]{};
     if (!secret || !*secret) {
-      const char* path = lookup(context, "FORTIS_SUPPORT_AUTH_SECRET_FILE");
       if (path && *path) {
         FILE* file = fopen(path, "rb");
         if (file) {

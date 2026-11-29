@@ -56,10 +56,9 @@ curl --fail http://127.0.0.1:8080/statusz
 ```
 
 Open `http://127.0.0.1:8080/` for the node's home page, `/dashboard` for
-live measurements and `/doc` for the API reference. The price, AI and other
-service routes are switched on by their own settings
-([Configuration](#configuration)); once on, a protected route such as
-`/v1/prices` answers 401 without a device credential.
+live measurements and `/doc` for the API reference. All eight services are on
+by default. Read their current state at `/node-services.json`. A protected
+route such as `/v1/prices` returns 401 without a device credential.
 
 Never commit `.env` files, provider keys, device credentials, stores or
 backups. Use a data directory of its own for development: a lock stops two
@@ -236,6 +235,12 @@ handed to Node OS to be signed and published
 [docs/native-runtime.md](docs/native-runtime.md) describes the release
 build and what the node expects from its host.
 
+To make a build selectable by commit on Node OS, build from a clean commit
+on `main` with `VERSION="commit-$(git rev-parse HEAD)"` and send it through
+the signing workflow. The signed manifest records the full source commit.
+On Node OS, use `fortis update-commit SHA`, or enter `commit:SHA` under
+**Actions → Update** in the console. [Commit release instructions](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#install-a-build-by-git-commit)
+
 ## Configuration
 
 Settings are environment variables, validated at start in
@@ -247,12 +252,19 @@ important:
 | `FORTIS_KV_DIR` | Directory of the persistent store |
 | `NODE_ENV`, `ATTESTATION_MODE` | Deployment mode and the device attestation policy |
 | `FORTIS_ANDROID_ATTESTATION_REQUIRED`, `FORTIS_APPLE_ATTESTATION_REQUIRED`, `FORTIS_DESKTOP_ATTESTATION_REQUIRED` | Require attestation for each platform. Off by default |
-| `FORTIS_NATIVE_PRICE_ROUTE_CANARY=1` | Enable the price and discovery routes |
+| `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | Set `0` to disable Price discovery |
 | `FORTIS_PRICE_SNAPSHOT_ENABLED=1` | Enable the shared price snapshot for default wallets |
 | `FORTIS_SPLIT_PRICE_STORE=1` | Keep prices in a store of their own |
 | `FORTIS_CA_BUNDLE_PATH` | Trusted certificate authorities for upstream calls |
 | `FORTIS_COINGECKO_API_KEY_FILE`, `COINGECKO_TIER` | Price provider credential file and tier |
-| `FORTIS_NATIVE_AI_CANARY=1` | Enable AI conversations, with their own settings |
+| `FORTIS_NATIVE_AI_CANARY` | Set `0` to disable AI models and conversation routes |
+
+For a standalone node, add `--disable-service ID` before the port in the
+startup command. For example, `./build/fortis_node --disable-service ai 8080`
+starts the node with AI off. On Node OS, run `fortis service off ai` or
+`fortis service on ai`. Node OS saves the setting, restarts a running node
+if needed, and publishes the node's report in `/node.json`. Disabled routes
+return 404. [Service IDs, settings, and routes](docs/node-home.md#service-list)
 
 Use `/healthz` for process health, `/statusz` for a summary and `/errors`
 for public failures. Provider key files, and any backup that contains them,
@@ -268,6 +280,8 @@ are secrets.
 | [docs/verification.md](docs/verification.md) | The gate, stage by stage |
 | [docs/native-https.md](docs/native-https.md) | The node's own HTTPS |
 | [docs/native-runtime.md](docs/native-runtime.md) | Release builds and what the node expects from its host |
+| [docs/manual-docker-test.md](docs/manual-docker-test.md) | Run Node OS locally, install a node built from source, and check it over HTTPS |
+| [docs/node-home.md](docs/node-home.md) | Node services, startup switches, and the service report |
 | [docs/node-updates.md](docs/node-updates.md) | How a running node is updated |
 | [docs/error-reporting.md](docs/error-reporting.md) | What the public error board shows, and what it never shows |
 | [docs/compat-decisions.md](docs/compat-decisions.md) | Compatibility decisions the API keeps |

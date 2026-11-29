@@ -209,7 +209,7 @@ the real recovery and atomicity semantics.
 | Kind | Mechanism |
 |---|---|
 | Synchronous visitor or matcher | `fortis::base::FunctionRef<Sig>` (`src/base/function_ref.h`): a non-owning callable reference, two words, no allocation. Examples: `KvVisitor`, `KvRecordVisitor`. A `FunctionRef` must not be stored or returned; it is not assignable |
-| Route handler | `HttpRouter::Add<&T::Method>(method, path, target)` binds a member function with type checking. The route table row stays a function pointer and a context, so the table keeps its fixed size (96 routes) |
+| Route handler | `HttpRouter::Add<&T::Method>(method, path, target)` binds a member function with type checking. The route table row stays a function pointer and a context, so the table keeps its fixed size (112 routes) |
 | Thread entry | `fortis::base::Thread::Start(callable, stack_bytes)`. The capture is stored inline in the thread object and must be small and trivially destructible |
 | Function handed to C (`pthread_once`, comparators, TLS callbacks) | `fortis::base::FatalCallback<Fn>` (`src/base/exception_boundary.h`), a `noexcept` frame |
 | Callback registered once at composition | An interface. `std::function` is not used |

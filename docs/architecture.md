@@ -92,7 +92,7 @@ The listening sockets are either bound by the node or passed in already open by 
 - Accepted work waits in a ring of 256 entries (`kPendingConnectionCapacity`). When the ring is full the node answers `503` without parsing.
 - Four worker threads (`kHttpWorkerCount`) take entries in order. An entry that has waited one second or longer gets a `503` with `Retry-After: 1` before parsing.
 - A request has at most 16 KiB of headers, a 512 KiB body and a 12,500-byte target, and three seconds to arrive on a plain connection ([src/http/http_request.h](../src/http/http_request.h)).
-- The router holds at most 96 routes. Registration fails at startup if a route cannot be added.
+- The router holds at most 112 routes. Registration fails at startup if a route cannot be added.
 
 ### 4.3 The route lock
 
