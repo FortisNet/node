@@ -170,8 +170,8 @@ void HandleFirewall(int client, const http::HttpRequest& request, bool head, voi
     Reply(client, head, 503, "application/json; charset=utf-8", absent, sizeof(absent) - 1);
     return;
   }
-  Reply(client, head, 200, html ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
-        body.data(), body.size());
+  Reply(client, head, 200, html ? "text/html; charset=utf-8" : "application/json; charset=utf-8", body.data(),
+        body.size());
 }
 }  // namespace
 bool CopyHostPage(const char* name, std::string* out) {
