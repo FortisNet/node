@@ -1,8 +1,7 @@
 # Sign a node release with the release key, and publish it in the node repository.
 #
 # Started by scripts/submit-node-release.sh, which uploads an unsigned node
-# release as the draft release "node-VERSION" and then runs this workflow.
-# (A version that itself starts with "node-" is not given the prefix twice.)
+# release as a draft tagged with its version and then runs this workflow.
 #
 #   check   no secrets: is the draft what its manifests say it is?
 #   sign    waits for a reviewer's approval (environment "release-signing"),
@@ -15,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The node release version (the draft release is node-VERSION)
+        description: The exact draft release tag (for example 0.0.2)
         required: true
         type: string
 permissions:
@@ -29,6 +28,7 @@ env:
   REPOSITORY: ${{ github.repository }}
 jobs:
   check:
+    if: github.repository == 'FortisNet/node' && github.ref == 'refs/heads/main'
     name: Check the draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -41,23 +41,30 @@ jobs:
       - name: Download and check the unsigned release
         id: check
         run: |
-          case "$VERSION" in ''|*[!a-zA-Z0-9._-]*|.|..) echo 'Invalid version' >&2; exit 2 ;; esac
-          tag=node-${VERSION#node-}
+          if [[ "$VERSION" =~ ^commit-([0-9a-f]{40})$ ]]; then
+            commit=${BASH_REMATCH[1]}
+            source_ref=$commit
+          elif [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && ${#VERSION} -le 64 ]]; then
+            source_ref=refs/tags/$VERSION
+          else
+            echo 'Use a bare MAJOR.MINOR.PATCH version or commit-<full SHA>.' >&2
+            exit 2
+          fi
+          source="$RUNNER_TEMP/node-main.git"
+          git init --bare "$source"
+          git --git-dir="$source" fetch --no-tags "https://github.com/$REPOSITORY.git" main:refs/heads/main
+          if [[ "$source_ref" == refs/tags/* ]]; then
+            git --git-dir="$source" fetch --no-tags "https://github.com/$REPOSITORY.git" "$source_ref"
+            commit=$(git --git-dir="$source" rev-parse --verify 'FETCH_HEAD^{commit}')
+          fi
+          git --git-dir="$source" merge-base --is-ancestor "$commit" refs/heads/main ||
+            { echo 'The source commit is not present on main.' >&2; exit 1; }
+          tag=$VERSION
           [ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = true ] ||
             { echo "$tag is not a draft: a published node release is never signed again." >&2; exit 1; }
           mkdir draft
           gh release download "$tag" --repo "$REPOSITORY" --dir draft
           field() { sed -n "s/^$1=//p" "$2"; }
-          commit=
-          if [[ "$VERSION" == commit-* ]]; then
-            commit=${VERSION#commit-}
-            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid full Git commit SHA.' >&2; exit 1; }
-            source="$RUNNER_TEMP/node-main.git"
-            git init --bare "$source"
-            git --git-dir="$source" fetch --no-tags https://github.com/FortisNet/node.git main:refs/heads/main
-            git --git-dir="$source" merge-base --is-ancestor "$commit" refs/heads/main ||
-              { echo 'The source commit is not present on FortisNet/node main.' >&2; exit 1; }
-          fi
           {
             echo "## Node release \`$VERSION\`, waiting to be signed"
             echo
@@ -70,7 +77,7 @@ jobs:
             [ -f "$program" ] && [ -f "$manifest" ] || { echo "The draft lacks the $architecture files." >&2; exit 1; }
             [ ! -e "$manifest.sig" ] || { echo 'The draft already holds a signature.' >&2; exit 1; }
             [ "$(wc -c < "$manifest")" -le 1024 ] || { echo 'Manifest too large.' >&2; exit 1; }
-            if [ -n "$commit" ] && [ "$(field source_commit "$manifest")" != "$commit" ]; then
+            if [ "$(field source_commit "$manifest")" != "$commit" ]; then
               echo "The $architecture manifest names a different source commit." >&2
               exit 1
             fi
@@ -116,7 +123,7 @@ jobs:
         run: |
           mkdir sign
           for architecture in x86_64 aarch64; do
-            gh release download "node-${VERSION#node-}" --repo "$REPOSITORY" --dir sign --pattern "fortis-node-$architecture.manifest"
+            gh release download "$VERSION" --repo "$REPOSITORY" --dir sign --pattern "fortis-node-$architecture.manifest"
           done
           [ "$(sha256sum sign/fortis-node-x86_64.manifest | cut -d ' ' -f 1)" = "$MANIFEST_X86_64" ]
           [ "$(sha256sum sign/fortis-node-aarch64.manifest | cut -d ' ' -f 1)" = "$MANIFEST_AARCH64" ]
@@ -139,7 +146,7 @@ jobs:
           done
       - name: Add the signatures and publish the release
         run: |
-          tag=node-${VERSION#node-}
+          tag=$VERSION
           gh release upload "$tag" --repo "$REPOSITORY" \
             sign/fortis-node-x86_64.manifest.sig sign/fortis-node-aarch64.manifest.sig
           gh release edit "$tag" --repo "$REPOSITORY" --draft=false --latest=false

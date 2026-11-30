@@ -29,11 +29,20 @@ repository is for people who want to read, build or change the node itself.
 | **FortisNet/node** (this one) | The node program: the API, storage, providers, authentication |
 | [FortisNet/node-os](https://github.com/FortisNet/node-os) | The system around it: images, the orchestrator that installs and updates the node, certificates, and verification of signed node releases |
 
-A release of the node is a single static executable for x86-64 and one for
-ARM64, each with a manifest that names its hash. Node OS signs the manifest,
-puts the release into its images and verifies it again on every host before
-running it. [docs/node-updates.md](docs/node-updates.md) describes the
-node's side of that.
+A release of the node is a static executable for each of x86-64 and ARM64,
+with a manifest that names its hash. The protected signing workflow in
+this repository signs each manifest. Node OS verifies the release when
+building an image and again before installing it on a host.
+[Node updates](docs/node-updates.md)
+
+**Release ownership.** Publish standalone node binaries, their manifests
+and signatures, and the signed `node-channel-stable` and
+`node-channel-edge` indexes only in
+[FortisNet/node Releases](https://github.com/FortisNet/node/releases).
+For example, node version `0.0.2` is tagged `0.0.2` here.
+`FortisNet/node-os` publishes Node OS images and orchestrator packages.
+Those images may bundle a verified node from this repository.
+[Publication rules and verification](docs/releasing-node.md#where-releases-belong)
 
 ## Quick start
 
@@ -257,24 +266,34 @@ must be true. `make lean-verify` is a quicker subset for small changes.
 [docs/verification.md](docs/verification.md) has the details, and
 [docs/sanitizers.md](docs/sanitizers.md) the sanitizer builds.
 
-Contributors run the verification gate locally. The hosted release workflows
-check and sign submitted packages and channel indexes after review.
-
 ## Building a release
 
+In `FortisNet/node`, push an annotated version tag for a commit on `main`.
+Use a bare tag such as `0.0.2`.
+
 ```sh
-make native-release VERSION=0.0.1     # builds x86-64 and ARM64 into dist/native-releases/0.0.1/
+git fetch origin main --tags
+git tag -a 0.0.2 origin/main -m "FortisNet Node 0.0.2"
+git push origin refs/tags/0.0.2
 ```
 
-`VERSION=0.0.1` sets the version in the build manifest. Node OS discovers
-it automatically after the signed GitHub release `node-0.0.1` is listed in
-the signed `stable` channel. [Build, sign and publish 0.0.1](docs/releasing-node.md)
+GitHub Actions verifies and builds for x86-64 and ARM64, uploads the two
+executables and manifests to a draft release, and starts the signing
+workflow on `main`. A reviewer approves signing and publication. A second
+reviewed workflow publishes the signed channel index that Node OS reads for
+automatic updates. Publish standalone node assets in `FortisNet/node`.
 
-A release can only be built from files with a passing gate report. It is
-signed and published by the protected release workflow in this repository.
-[Release guide](docs/releasing-node.md)
-[docs/native-runtime.md](docs/native-runtime.md) describes the release
-build and what the node expects from its host.
+The [`release/` directory](release/) holds the
+[release verification public key](release/release-public.pem). Both signing
+workflows check that the existing private key in the GitHub environment
+secret `release-signing` → `RELEASE_SIGNING_KEY` matches that public key.
+Node OS images carry the same public key to verify downloads. Keep the
+private key in the environment secret and its offline backup.
+
+For a local build, run `make lean-verify` and
+`make native-release VERSION=0.0.2`. See the
+[release guide](docs/releasing-node.md) for key setup, approval, download
+verification, and image pinning.
 
 New release manifests request host interface 2 for private readiness before
 public activation. For a host that still offers interface 1, build with

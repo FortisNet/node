@@ -8,7 +8,7 @@
 #                  writes them. Any signature in it is ignored.
 #
 # It uploads the two programs and their manifests as the draft release
-# "node-VERSION" of this repository, which only maintainers can see, and
+# "VERSION" of this repository, which only maintainers can see, and
 # starts the "Sign node release" workflow. That workflow checks the draft,
 # waits for a reviewer to approve the signing, signs the manifests with the
 # release key and publishes the release. A channel publication is a separate step.
@@ -46,13 +46,26 @@ for architecture in x86_64 aarch64; do
   cp "$folder/manifest" "$staging/fortis-node-$architecture.manifest"
 done
 
-# "node-VERSION"; a version that already starts with "node-" keeps its one prefix.
-tag=node-${version#node-}
+# A numbered release uses the existing Git tag; a manual commit build
+# creates its tag when the signed draft is published.
+if printf '%s\n' "$version" | grep -Eq '^commit-[0-9a-f]{40}$'; then
+  [ "$version" = "commit-$revision" ] || { echo 'Commit version and source commit differ.' >&2; exit 1; }
+  set -- --target "$revision"
+elif printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+  [ "${#version}" -le 64 ] || { echo 'Version too long.' >&2; exit 2; }
+  [ "$(gh api "repos/$repository/commits/refs/tags/$version" --jq .sha)" = "$revision" ] ||
+    { echo "The Git tag $version must point to $revision." >&2; exit 1; }
+  set -- --verify-tag
+else
+  echo 'Use a bare MAJOR.MINOR.PATCH version or commit-<full SHA>.' >&2
+  exit 2
+fi
+tag=$version
 if gh release view "$tag" --repo "$repository" >/dev/null 2>&1; then
   echo "$tag already exists. A node release is never replaced; build the next version." >&2
   exit 1
 fi
-gh release create "$tag" --repo "$repository" --target "$revision" --draft --latest=false \
+gh release create "$tag" --repo "$repository" "$@" --draft --latest=false \
   --title "FortisNet node $version" \
   --notes "The FortisNet node, release $version, for x86-64 and ARM64. Each manifest is signed with the release key whose public half is \`release/release-public.pem\` in this repository. The images are built with it; you do not need to download it yourself." \
   "$staging"/*

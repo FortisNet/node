@@ -1,0 +1,97 @@
+name: Build tagged node release
+on:
+  push:
+    tags: ['[0-9]*']
+permissions:
+  contents: read
+concurrency:
+  group: build-tagged-node-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.repository == 'FortisNet/node' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag and source commit
+        id: source
+        run: |
+          version=$GITHUB_REF_NAME
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ${#version} -gt 64 ]]; then
+            echo 'Use a bare MAJOR.MINOR.PATCH tag, for example 0.0.2.' >&2
+            exit 1
+          fi
+          commit=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$commit" origin/main ||
+            { echo 'Tag a commit already on FortisNet/node main.' >&2; exit 1; }
+          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: source
+    strategy:
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-latest
+          - architecture: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      ARCH: ${{ matrix.architecture }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - name: Verify and build a static node
+        run: |
+          make lean-verify
+          ./scripts/build-native-release.sh "$VERSION" "$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-${{ matrix.architecture }}
+          path: |
+            dist/native-releases/${{ needs.source.outputs.version }}/${{ matrix.architecture }}/fortis-node
+            dist/native-releases/${{ needs.source.outputs.version }}/${{ matrix.architecture }}/manifest
+          if-no-files-found: error
+          overwrite: true
+
+  draft:
+    needs: [source, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-x86_64
+          path: draft/x86_64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-aarch64
+          path: draft/aarch64
+      - name: Stage the draft and request signing on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.source.outputs.version }}
+        run: |
+          for arch in x86_64 aarch64; do
+            grep -Fx "version=$VERSION" "draft/$arch/manifest"
+          done
+          ./scripts/submit-node-release.sh draft
