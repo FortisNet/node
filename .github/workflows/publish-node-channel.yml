@@ -1,0 +1,125 @@
+name: Publish signed node channel
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published node version (for example 0.0.1)
+        required: true
+        type: string
+      channel:
+        description: Update channel
+        default: stable
+        type: choice
+        options:
+          - stable
+          - edge
+permissions:
+  contents: read
+concurrency:
+  group: node-channel-${{ inputs.channel }}
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPOSITORY: ${{ github.repository }}
+  CHANNEL: ${{ inputs.channel }}
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      existing: ${{ steps.index.outputs.existing }}
+      digest_x86_64: ${{ steps.index.outputs.digest_x86_64 }}
+      digest_aarch64: ${{ steps.index.outputs.digest_aarch64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify published files and prepare both indexes
+        id: index
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          case "$VERSION" in ''|*[!a-zA-Z0-9._-]*|.|..|commit-*) exit 2 ;; esac
+          tag=node-${VERSION#node-}
+          [ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = false ]
+          mkdir release-assets previous
+          gh release download "$tag" --repo "$REPOSITORY" --dir release-assets --pattern 'fortis-node-*'
+          channel_tag=node-channel-$CHANNEL
+          if gh api "repos/$REPOSITORY/releases/tags/$channel_tag" --silent 2> lookup-error; then
+            gh release download "$channel_tag" --repo "$REPOSITORY" --dir previous --pattern 'index-*'
+            echo 'existing=true' >> "$GITHUB_OUTPUT"
+          else
+            grep -q 'HTTP 404' lookup-error || { cat lookup-error >&2; exit 1; }
+            echo 'existing=false' >> "$GITHUB_OUTPUT"
+          fi
+          for arch in x86_64 aarch64; do
+            asset=release-assets/fortis-node-$arch
+            openssl dgst -sha256 -verify release/release-public.pem -signature "$asset.manifest.sig" "$asset.manifest"
+            if [ -f previous/index-"$arch" ] || [ -f previous/index-"$arch".sig ]; then
+              openssl dgst -sha256 -verify release/release-public.pem -signature "previous/index-$arch.sig" "previous/index-$arch"
+            elif [ -n "$(ls -A previous)" ]; then
+              echo "Existing channel is incomplete for $arch." >&2
+              exit 1
+            fi
+          done
+          python3 scripts/prepare_release_channel.py "$VERSION" "$CHANNEL" release-assets previous indexes
+          for arch in x86_64 aarch64; do
+            echo "digest_$arch=$(sha256sum "indexes/index-$arch" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            printf '### %s\n\n```text\n' "$arch" >> "$GITHUB_STEP_SUMMARY"
+            cat "indexes/index-$arch" >> "$GITHUB_STEP_SUMMARY"
+            printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-channel-indexes
+          path: indexes/index-*
+          if-no-files-found: error
+  sign:
+    name: Sign and publish channel
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-signing
+    permissions:
+      contents: write
+    env:
+      EXISTING: ${{ needs.prepare.outputs.existing }}
+      DIGEST_X86_64: ${{ needs.prepare.outputs.digest_x86_64 }}
+      DIGEST_AARCH64: ${{ needs.prepare.outputs.digest_aarch64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: release/release-public.pem
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-channel-indexes
+          path: indexes
+      - name: Sign the reviewed index bytes
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ "$(sha256sum indexes/index-x86_64 | cut -d ' ' -f 1)" = "$DIGEST_X86_64" ]
+          [ "$(sha256sum indexes/index-aarch64 | cut -d ' ' -f 1)" = "$DIGEST_AARCH64" ]
+          [ -n "$RELEASE_SIGNING_KEY" ]
+          umask 077
+          key=$(mktemp -p "$RUNNER_TEMP")
+          trap 'shred -u "$key" 2>/dev/null || rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          [ "$(openssl pkey -in "$key" -pubout -outform DER | sha256sum)" = "$(openssl pkey -pubin -in release/release-public.pem -outform DER | sha256sum)" ]
+          for arch in x86_64 aarch64; do
+            index=indexes/index-$arch
+            openssl dgst -sha256 -sign "$key" -out "$index.sig" "$index"
+            openssl dgst -sha256 -verify release/release-public.pem -signature "$index.sig" "$index"
+          done
+      - name: Publish channel assets
+        run: |
+          tag=node-channel-$CHANNEL
+          if [ "$EXISTING" = true ]; then
+            gh release upload "$tag" --repo "$REPOSITORY" --clobber indexes/index-*
+          else
+            gh release create "$tag" --repo "$REPOSITORY" --draft --latest=false --prerelease \
+              --title "FortisNet Node $CHANNEL channel" --notes "Signed update indexes for Node OS." indexes/index-*
+            gh release edit "$tag" --repo "$REPOSITORY" --draft=false --latest=false
+          fi

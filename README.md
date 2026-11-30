@@ -27,7 +27,7 @@ repository is for people who want to read, build or change the node itself.
 | Repository | What it is |
 | --- | --- |
 | **FortisNet/node** (this one) | The node program: the API, storage, providers, authentication |
-| [FortisNet/node-os](https://github.com/FortisNet/node-os) | The system around it: images, the orchestrator that installs and updates the node, certificates, signed releases |
+| [FortisNet/node-os](https://github.com/FortisNet/node-os) | The system around it: images, the orchestrator that installs and updates the node, certificates, and verification of signed node releases |
 
 A release of the node is a single static executable for x86-64 and one for
 ARM64, each with a manifest that names its hash. Node OS signs the manifest,
@@ -257,8 +257,8 @@ must be true. `make lean-verify` is a quicker subset for small changes.
 [docs/verification.md](docs/verification.md) has the details, and
 [docs/sanitizers.md](docs/sanitizers.md) the sanitizer builds.
 
-This repository has no hosted pipeline of its own: the gate is run by the
-person making a change, and its report is what a reviewer asks for.
+Contributors run the verification gate locally. The hosted release workflows
+check and sign submitted packages and channel indexes after review.
 
 ## Building a release
 
@@ -271,8 +271,8 @@ it automatically after the signed GitHub release `node-0.0.1` is listed in
 the signed `stable` channel. [Build, sign and publish 0.0.1](docs/releasing-node.md)
 
 A release can only be built from files with a passing gate report. It is
-handed to Node OS to be signed and published
-([how](https://github.com/FortisNet/node-os/blob/main/docs/releasing.md#the-node-release-inside-the-images)).
+signed and published by the protected release workflow in this repository.
+[Release guide](docs/releasing-node.md)
 [docs/native-runtime.md](docs/native-runtime.md) describes the release
 build and what the node expects from its host.
 
@@ -355,7 +355,7 @@ Provider key files, and any backup that contains them, are secrets.
 
 ## Release and deployment status
 
-Node OS publishes the signed node artifact with its source commit and
+This repository publishes the signed node artifact with its source commit and
 digest. See [building a release](#building-a-release) for the verification
 gate and commit-based updates. Check the running host's `/node.json` for
 the selected release and `/api/v1` for its enabled services. An enabled

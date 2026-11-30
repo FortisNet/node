@@ -71,82 +71,58 @@ planning a rollout. [Update handover](node-updates.md#update-handover)
 
 ## 2. Submit the files for signing
 
-With the `node` and `node-os` checkouts next to one another, run these
-commands from `node-os`. The GitHub CLI needs permission to create a
-draft release and start the signing workflow.
+From the root of the `node` checkout, run the following. The GitHub CLI
+needs permission to create a draft release and start the signing workflow.
 
 ```sh
 gh auth status
-./tools/submit-node-release.sh ../node/dist/native-releases/0.0.1
+./scripts/submit-node-release.sh dist/native-releases/0.0.1
 ```
 
 The script uploads the two programs and manifests to a draft named
-`node-0.0.1` in `FortisNet/node-os`. It starts the **Sign node release**
+`node-0.0.1` in `FortisNet/node`. It starts the **Sign node release**
 workflow. In GitHub Actions, a release reviewer checks the version,
 architectures, sizes and fingerprints, then approves the protected
 signing job. That job signs each manifest and publishes the binaries,
 manifests and signatures. The build and upload commands do not require
 access to the private signing key.
 
-The workflow also proposes a pull request to bundle `0.0.1` into future
-Node OS images. Merging that pull request changes the copy that comes
-with a newly built image. Existing hosts discover releases through the
-signed channel list in the next step.
-[Signing and image pinning](https://github.com/FortisNet/node-os/blob/main/docs/releasing.md#the-node-release-inside-the-images)
+To bundle this version into future Node OS images, a maintainer runs
+`./tools/pin-node-release.sh 0.0.1` from the separate `node-os` checkout
+and opens a pull request for the generated image pin.
+[Node OS image pinning](https://github.com/FortisNet/node-os/blob/main/docs/releasing.md#putting-a-node-release-into-the-images)
 
 ## 3. Put 0.0.1 in the stable channel
 
-The **Sign node release** workflow publishes `node-0.0.1` and proposes
-the image pin. Channel publication is a separate job an authorized
-release maintainer performs with the release signing key.
+The binary release holds the program, signed manifests and their
+signatures. The channel indexes tell Node OS which versions it can
+download. Publishing the channel is a separate step.
 
-1. Download both architectures' published files from `node-0.0.1`.
-   For each architecture, put the three files in its own folder
-   using the local names `fortis-node`, `manifest` and `manifest.sig`.
-   Check the manifest signature against Node OS's
-   `image/release-public.pem` before using it.
-2. On the trusted signing machine, start from a local copy of the latest
-   published stable indexes and signatures, if the channel already
-   exists. Put those files in `$STORE_FOLDER/node-channel-stable/`
-   under their original names and verify the signatures. Start with an
-   empty store folder for the first publication only. If an existing
-   channel cannot be downloaded or verified, resolve that before
-   signing a replacement.
-3. From the `node-os` checkout, add the release for each architecture.
-   In this example `SIGNED_RELEASE` points to the folder from step 1,
-   `STORE_FOLDER` names the working copy of the store, and `SIGNING_KEY`
-   points to the private key file on the trusted machine.
+1. In **Actions** on `FortisNet/node`, open **Publish signed node channel**.
+   Choose version `0.0.1` and channel `stable`. With GitHub CLI you can run:
 
    ```sh
-   for arch in x86_64 aarch64; do
-     openssl dgst -sha256 -verify image/release-public.pem \
-       -signature "$SIGNED_RELEASE/$arch/manifest.sig" "$SIGNED_RELEASE/$arch/manifest" || exit 1
-     python3 tools/publish_release.py --layout flat --channel stable \
-       "$STORE_FOLDER" "$SIGNED_RELEASE/$arch" "$SIGNING_KEY" || exit 1
-   done
+   gh workflow run publish-node-channel.yml --repo FortisNet/node --ref main \
+     -f version=0.0.1 -f channel=stable
    ```
 
-   The publisher checks the binary fingerprint, increments the index
-   sequence for that architecture, and signs the new index. Check that
-   both indexes list `0.0.1` and that their signatures verify.
+2. The workflow verifies the published programs and their manifests
+   against the release key. It reads any existing signed indexes and
+   prepares a new index for each architecture with a higher sequence.
+   A reviewer checks the job summary and approves the protected
+   `release-signing` job.
+3. The signing job publishes `index-x86_64`, `index-x86_64.sig`,
+   `index-aarch64`, and `index-aarch64.sig` on the
+   `node-channel-stable` release in `FortisNet/node`. The indexes expire
+   after 30 days. Run the workflow again before they expire, even if
+   the channel still points to the same release.
 
-   ```sh
-   for arch in x86_64 aarch64; do
-     index="$STORE_FOLDER/node-channel-stable/index-$arch"
-     openssl dgst -sha256 -verify image/release-public.pem \
-       -signature "$index.sig" "$index" || exit 1
-   done
-   ```
-
-4. Publish `index-x86_64`, `index-x86_64.sig`, `index-aarch64` and
-   `index-aarch64.sig` as assets of the GitHub release tagged
-   `node-channel-stable` in `FortisNet/node-os`. For the first
-   publication, create it as a draft, upload all four assets, then publish
-   it. For later releases, update those four assets of the same channel.
-   Leave the versioned releases available and unchanged. The channel
-   index expires, so refresh it before the expiry even when the release
-   stays the same.
-   [Channel layout, sequence and expiry](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#the-release-list)
+Both signing workflows use the `RELEASE_SIGNING_KEY` secret in the
+`release-signing` environment in `FortisNet/node`. The maintainer
+provisions it from the offline copy of the existing release key.
+Its public half must match this repository's
+`release/release-public.pem` and Node OS's trusted public key.
+[Channel format](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#the-release-list)
 
 ## 4. See what Node OS does
 
