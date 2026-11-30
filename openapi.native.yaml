@@ -216,12 +216,73 @@ paths:
       responses:
         '202': { description: The saved message is pending retry. }
         '404': { description: No failed message is available to retry in this conversation. }
+  /networks/data:
+    get:
+      tags: [Capabilities]
+      operationId: readNetworkPreviewCatalog
+      x-fortis-service: networks
+      summary: Read the public network preview catalog
+      description: Public JSON used by the network browser. This read uses the node's prepared catalog and does not call providers.
+      security: []
+      responses:
+        '200':
+          description: Network and price capabilities.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [networks, prices]
+                properties:
+                  networks:
+                    type: array
+                    items: { $ref: '#/components/schemas/NetworkCapability' }
+                  prices: { type: object, additionalProperties: true }
+        '503': { description: The network catalog is unavailable. }
+  /networks/data/{id}:
+    get:
+      tags: [Capabilities]
+      operationId: readNetworkPreviewCache
+      x-fortis-service: networks
+      summary: Inspect a cached network snapshot
+      description: Reads cached network overview and native asset price data. Opening this endpoint does not refresh the cache or call a provider.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Network ID from the public preview catalog.
+          schema: { type: string, example: eth-mainnet }
+      responses:
+        '200':
+          description: Local cache state and cached data. Timestamps are Unix milliseconds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, key, state, asOf, freshUntil, staleUntil, body, nativePrice]
+                properties:
+                  id: { type: string }
+                  key: { type: string }
+                  state: { type: string, enum: [missing, fresh, stale, error, expired] }
+                  asOf: { type: integer, format: int64 }
+                  freshUntil: { type: integer, format: int64 }
+                  staleUntil: { type: integer, format: int64 }
+                  body: { type: string, nullable: true, description: Cached overview as JSON text. }
+                  nativePrice:
+                    type: object
+                    nullable: true
+                    required: [price, asOf]
+                    properties:
+                      price: { type: number }
+                      asOf: { type: integer, format: int64 }
+        '404': { description: The network ID is unknown. }
+        '503': { description: The local cache could not be read. }
   /docs:
     get:
       tags: [System]
       operationId: apiDocumentationPage
       summary: Browse the API reference by service
-      description: Public HTML reference with a section for each service and details for each API operation.
+      description: Public API reference grouped by service, with schemas and a browser runner for public reads.
       security: []
       responses:
         '200':

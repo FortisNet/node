@@ -52,7 +52,54 @@ that list to `/node.json` and displays it on its status page and console.
 The versioned API directory and browser service pages stay available when
 a service is off. Each service page explains its capabilities and links
 to the corresponding API operations in `/docs#service-{service-id}`.
+The **Available API** sidebar pairs live route discovery with the same
+generated OpenAPI contract used by `/docs`. Both pages use the same
+browser runner for public reads.
 [API paths and service discovery](api-paths.md)
+
+## Service traffic
+
+Every service page includes a traffic chart. It opens on the latest eight
+hours and can zoom from 24 hours to 15 minutes. Pick **All service traffic**
+or one registered method and path. Select a bar or expand the bucket table
+to read the counts, individual HTTP error codes, average request and
+response body sizes, duration, and reported cache activity. The **Chart**
+selector switches the bars between these metrics for the same time window.
+
+Each bucket is five minutes. Its timestamp is a Unix millisecond value
+aligned to the UTC clock. The page displays it in your local timezone.
+The current bucket is still filling. **Older** and **Newer** move through
+the last 72 hours. History lives only in node memory and starts empty on
+restart. A quiet bucket or time before the process started can show zero.
+
+The router combines legacy aliases and dynamic paths under their canonical
+route template. For example, two article IDs count toward one news route.
+HEAD requests count toward their matching registration, with zero response
+body bytes. Sizes count body data only, and duration runs from the start
+of request dispatch through the node's completion. Requests that never match
+a route, and traffic answered by Node OS during maintenance, do not enter
+these charts. The history contains no actual path parameters, query strings,
+credentials, or body content.
+
+Cache hits, misses and rows describe the data reported by instrumented
+handlers, including spot and historical prices, news cache reads and network
+previews. The cached-row count totals items served during the selected window,
+such as price points, stored payloads or snapshots. An item served twice counts
+twice. Where the node has no observation, the summary shows **Unreported**.
+The Node OS [maintenance cache](https://github.com/FortisNet/node-os/blob/main/docs/maintenance-cache.md)
+has its own counters.
+
+The same data is available at `GET /api/v1/{service}/traffic`. For example,
+`/api/v1/news/traffic?minutes=15` returns three recent buckets. Use a route
+ID from that response to filter further. Each registered route gets at most
+864 slots, allocated on its first request. In total the rings are bounded to
+12 MiB. Each bucket retains up to eight
+distinct HTTP error codes and counts additional codes under **Other**. The
+total error count includes every recorded 4xx and 5xx response.
+
+On narrow screens, **Available API** jumps to the expandable operation list.
+The API dialog keeps its Close button visible while its schemas and response
+scroll. Wide traffic tables scroll inside the chart panel.
 
 ## Future features
 

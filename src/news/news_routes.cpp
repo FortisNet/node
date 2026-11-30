@@ -434,6 +434,7 @@ void handle_feed(int client, const http::HttpRequest& request, bool head, void* 
       stale = entry.state == discovery::DiscoveryCacheState::kStale;
     }
   }
+  const bool cached = payload != nullptr;
   if (!payload) {
     OutBuffer out{workspace->json_out, sizeof(workspace->json_out)};
     if (!build_feed(route, query, now, &arena, out)) {
@@ -449,6 +450,10 @@ void handle_feed(int client, const http::HttpRequest& request, bool head, void* 
   }
   http::HttpResponse response = conditional(request, "news", payload, length, feed_proto, workspace,
                                       &arena, kFeedCache);
+  if (!query.has_from && (response.status == 200 || response.status == 304)) {
+    response.cache_result = cached ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
+    response.cached_rows = cached ? 1 : 0;
+  }
   response.rate_limit_cost = policy.rate_limit_cost;
   response.rate_limit_remaining = policy.rate_limit_remaining;
   WriteHttpResponse(client, response, head);
@@ -544,6 +549,7 @@ void handle_item(int client, const http::HttpRequest& request, bool head, void* 
       stale = entry.state == discovery::DiscoveryCacheState::kStale;
     }
   }
+  const bool cached = payload != nullptr;
   if (!payload) {
     OutBuffer out{workspace->json_out, sizeof(workspace->json_out)};
     if (!build_detail(route, id, now, &arena, out)) {
@@ -564,6 +570,10 @@ void handle_item(int client, const http::HttpRequest& request, bool head, void* 
   } else {
     response = conditional(request, "news-item", payload, length, detail_proto, workspace, &arena,
                            kItemCache);
+  }
+  if (response.status < 500) {
+    response.cache_result = cached ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
+    response.cached_rows = cached ? 1 : 0;
   }
   response.rate_limit_cost = policy.rate_limit_cost;
   response.rate_limit_remaining = policy.rate_limit_remaining;

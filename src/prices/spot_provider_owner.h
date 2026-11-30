@@ -80,6 +80,7 @@ struct SpotProviderOwnerResult {
   const char* content_type = nullptr;
   const uint8_t* body = nullptr;
   size_t body_length = 0;
+  uint32_t cached_rows = 0;
 };
 
 // Saturating process-lifetime counters for provider batches whose atomic

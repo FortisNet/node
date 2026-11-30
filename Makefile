@@ -293,10 +293,10 @@ build/resource_snapshot_test: tests/resource_snapshot_test.cpp build/resource_sn
 # Opt-in measurement; timing is evidence, never a correctness threshold.
 test-prereqs: build/mexc_price_test build/price_fallback_warmer_test build/defillama_price_test build/kraken_price_test build/api_telemetry_benchmark
 
-build/api_telemetry_benchmark: tests/api_telemetry_benchmark.cpp build/api_telemetry.o build/price_history_batch_codec.o build/proto_wire.o
+build/api_telemetry_benchmark: tests/api_telemetry_benchmark.cpp build/api_telemetry.o build/service_traffic.o build/price_history_batch_codec.o build/proto_wire.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(filter %.cpp %.o,$^) -o $@
 
-build/api_telemetry_test: tests/api_telemetry_test.cpp build/api_telemetry.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o
+build/api_telemetry_test: tests/api_telemetry_test.cpp build/api_telemetry.o build/service_traffic.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(LINK_INPUTS) -o $@
 build/crash_report_codec_test: tests/crash_report_codec_test.cpp build/crash_report_codec.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
@@ -1440,7 +1440,12 @@ test-current-contracts: test-prereqs
 	python3 tests/price_spot_mixed_integration_route_test.py build/fortis_node_price_route_test
 	python3 tests/price_ohlc_back_pressure_test.py build/fortis_node_history_route_test
 
-.PHONY: verify lean-verify cppcheck verify-tool-tests
+.PHONY: verify lean-verify cppcheck verify-tool-tests dev-check
+
+AREA ?= docs
+PORT ?= 0
+dev-check:
+	python3 scripts/dev_check.py "$(AREA)" --port "$(PORT)"
 verify:
 	python3 scripts/verify.py
 # Clang build plus lint only; writes build-verify/report-lean.json.

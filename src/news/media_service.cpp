@@ -937,6 +937,8 @@ void MediaRuntime::Serve(int client, const http::HttpRequest& request, bool head
     buffer_storage.reset();
     if (cached) {
       http::HttpResponse response{200, "OK", record.content_type, bytes, record.length};
+      response.cache_result = http::HttpCacheResult::Hit;
+      response.cached_rows = 1;
       response.cache_control = kImageCache;
       response.extra_headers = kImageHeaders;
       WriteHttpResponse(client, response, head);
