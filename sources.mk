@@ -144,6 +144,7 @@ FORTIS_SOURCES += src/operations/metrics_auth.cpp
 FORTIS_SOURCES += src/operations/error_board.cpp
 FORTIS_SOURCES += src/operations/error_board_route.cpp
 FORTIS_SOURCES += src/operations/api_telemetry.cpp
+FORTIS_SOURCES += src/operations/service_traffic.cpp
 FORTIS_SOURCES += src/operations/resource_snapshot.cpp
 FORTIS_SOURCES += src/operations/operations_pages.cpp
 FORTIS_SOURCES += src/operations/operations_routes.cpp

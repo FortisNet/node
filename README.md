@@ -265,6 +265,11 @@ with both compilers, the checks against the answers pinned in `tests/corpus`
 and the HTTP and TLS replays. The result is
 `build-verify/report.json`: every stage must pass and `inputs_unchanged`
 must be true. `make lean-verify` is a quicker subset for small changes.
+
+For a focused developer check, use `make dev-check AREA=docs`, `AREA=routes`,
+or `AREA=runtime`. To review a page in your browser, use
+`make dev-check AREA=preview`. The Docker preview starts with an empty data
+directory and prints a local URL. [Developer checks](docs/verification.md#focused-developer-checks)
 [docs/verification.md](docs/verification.md) has the details, and
 [docs/sanitizers.md](docs/sanitizers.md) the sanitizer builds.
 

@@ -214,7 +214,8 @@
         "operations/token_prices_route.h",
         "operations/release_routes.h",
         "operations/sandbox_control.h",
-        "operations/sandbox_socket.h"
+        "operations/sandbox_socket.h",
+        "operations/service_traffic.h"
       ],
       "private": [
         "operations/benchmark_reports.inc",

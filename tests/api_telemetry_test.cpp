@@ -841,6 +841,45 @@ void check_status_concurrency() {
   assert(telemetry.revision() == 16000);
 }
 
+void check_service_traffic() {
+  using fortis::operations::ServiceTraffic;
+  using fortis::http::HttpCacheResult;
+  ServiceTraffic history;
+  constexpr int64_t first = 1200;
+  constexpr int64_t interval = ServiceTraffic::kBucketMs;
+  fortis::http::HttpCompletionTag tag{};
+  tag.route_index = 4;
+  tag.request_bytes = 2;
+  tag.response_bytes = 12;
+  tag.cache_result = HttpCacheResult::Hit;
+  tag.cached_rows = 3;
+  history.Record(tag, 200, 4.5, first * interval);
+  tag.route_index = 8;
+  tag.cache_result = HttpCacheResult::Unknown;
+  tag.cached_rows = 0;
+  history.Record(tag, 429, 1, first * interval + interval - 1);
+  history.Record(tag, 503, 2, (first + 1) * interval);
+  const size_t routes[] = {4, 8};
+  ServiceTraffic::Bucket buckets[2]{};
+  history.Read(routes, 2, first + 1, buckets, 2);
+  assert(buckets[0].Requests() == 2 && buckets[0].ok == 1 && buckets[0].errors == 1);
+  assert(buckets[0].codes[0] == 429 && buckets[0].code_counts[0] == 1);
+  assert(buckets[0].request_bytes == 4 && buckets[0].response_bytes == 24 && buckets[0].duration_us == 5500);
+  assert(buckets[0].cache_hits == 1 && buckets[0].cache_misses == 0 && buckets[0].cached_rows == 3);
+  assert(buckets[1].errors == 1 && buckets[1].codes[0] == 503);
+
+  tag.route_index = 4;
+  const int64_t last = first + static_cast<int64_t>(ServiceTraffic::kRetention);
+  history.Record(tag, 304, 1, last * interval);
+  history.Read(routes, 1, first, buckets, 1);
+  assert(buckets[0].Requests() == 0);
+  history.Read(routes, 1, last, buckets, 1);
+  assert(buckets[0].other == 1 && buckets[0].Requests() == 1);
+  for (int code = 400; code < 410; ++code) history.Record(tag, code, 0, last * interval);
+  history.Read(routes, 1, last, buckets, 1);
+  assert(buckets[0].errors == 10 && buckets[0].other_errors == 2);
+}
+
 int RunTelemetryTests(int argc, char** argv) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s operations_telemetry.json\n", argv[0]);
@@ -910,6 +949,7 @@ int RunTelemetryTests(int argc, char** argv) {
   check_group_coverage_bounds();
   check_concurrency();
   check_compact_history();
+  check_service_traffic();
   check_full_history_serialization();
   check_status_cold_and_unstarted();
   check_status_window_boundaries();

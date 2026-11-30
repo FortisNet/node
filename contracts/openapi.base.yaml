@@ -13,8 +13,8 @@ info:
 
     All `/v1` operations except enrollment and media require a short-lived device
     bearer token. Obtain it through the attestation challenge and device enrollment
-    flow. This browser documentation is read-only; use a native client or `curl` for
-    authenticated requests. Production enrollment requires Apple App Attest or Play
+    flow. The browser explorer can send public read requests. Use a native
+    client or `curl` for authenticated requests. Production enrollment requires Apple App Attest or Play
     Integrity; development enrollment is private-network only.
 
     Cache-aware responses expose `cache.hit` and `cache.timestamp`. A response may
@@ -64,6 +64,73 @@ tags:
 security:
   - deviceBearer: []
 paths:
+  /api/v1/{service}/traffic:
+    get:
+      tags: [System]
+      operationId: serviceTraffic
+      summary: Five-minute traffic statistics for one service
+      description: Public aggregates from registered routes on this node. Up to 72 hours live in memory and reset on restart. A route ID is valid only for the service and process that supplied it. The current bucket is partial. Cache observations cover instrumented routes.
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [prices, news, ai, networks, wallet, cross-chain, stocks, dash-payments]
+        - name: minutes
+          in: query
+          schema: { type: integer, minimum: 15, maximum: 1440, multipleOf: 5, default: 480 }
+        - name: offset
+          in: query
+          description: Minutes before the current bucket. The offset and requested width together cannot exceed 4320 minutes.
+          schema: { type: integer, minimum: 0, maximum: 4305, multipleOf: 5, default: 0 }
+        - name: route
+          in: query
+          description: Optional numeric ID from the response's routes list. Omit to aggregate the service.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Route selectors and five-minute buckets ordered oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bucketMinutes, retentionHours, routes, buckets]
+                properties:
+                  bucketMinutes: { type: integer, example: 5 }
+                  retentionHours: { type: integer, example: 72 }
+                  routes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        method: { type: string }
+                        path: { type: string }
+                  buckets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startMs: { type: integer, format: int64 }
+                        ok: { type: integer, description: 2xx responses }
+                        error: { type: integer, description: 4xx and 5xx responses }
+                        other: { type: integer }
+                        errorCodes:
+                          type: object
+                          additionalProperties: { type: integer }
+                        otherErrorCodes: { type: integer }
+                        requestBodyBytes: { type: number }
+                        responseBodyBytes: { type: number }
+                        durationUs: { type: number }
+                        cacheHits: { type: integer }
+                        cacheMisses: { type: integer }
+                        cachedRowsServed: { type: number }
+        '400':
+          description: The time window or route ID parameter is invalid.
+        '404':
+          description: The service or requested route does not exist.
   /:
     get:
       tags: [System]

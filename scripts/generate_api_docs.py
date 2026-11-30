@@ -7,9 +7,8 @@ Inputs
                                adds, and the ones it does not implement
 
 Output
-  src/operations/api_docs_generated.cpp, which holds two C++ string
-  constants compiled into the server: a self-contained, read-only HTML
-  reference, and the merged contract as YAML.
+  src/operations/api_docs_generated.cpp, which embeds the HTML reference, merged YAML, and the shared browser explorer
+  assets and data.
 
 Before writing anything the merged contract is checked against the code:
 every /v1/ route that a source file under src/ binds on the router must be
@@ -25,6 +24,7 @@ reads and writes the YAML, and the helpers below format values the way the
 page has always shown them (JavaScript's JSON and string conventions).
 """
 
+import json
 import os
 import re
 import sys
@@ -287,15 +287,18 @@ STYLE = (
     '.put,.patch{background:#80baf1}.meta{font-size:.8rem;color:#9da6b5!important}'
     '.summary{font-weight:700;color:#f0f1f6!important}input{width:100%;padding:.7rem;'
     'background:#20242d;color:#fff;border:1px solid #444c58;border-radius:6px}a{color:#bc9fff}'
-    '@media(max-width:700px){body{display:block}aside{position:relative;height:auto}'
-    'main{padding:1rem}} ')
+    '@media(max-width:700px){body{display:block}aside{position:static;height:auto;padding:1rem;'
+    'border-right:0;border-bottom:1px solid #30343d}nav{display:flex;flex-wrap:wrap;gap:.25rem .75rem}'
+    'main{padding:1rem}input{font-size:16px;min-height:44px}} ')
 
-# Filters the operations and schemas by the text typed into the search box.
-SEARCH_SCRIPT = (
-    "document.getElementById('search').addEventListener('input',function(){"
-    "var q=this.value.trim().toLowerCase();"
-    "document.querySelectorAll('[data-search]').forEach(function(el){"
-    "el.hidden=!!q&&!el.dataset.search.includes(q)})})")
+EXPLORER_ASSETS = (
+    ('/assets/node-ui.js', 'text/javascript; charset=utf-8', 'assets/node-ui.js'),
+    ('/assets/api-explorer.css', 'text/css; charset=utf-8', 'assets/api-explorer.css'),
+    ('/assets/api-explorer.js', 'text/javascript; charset=utf-8', 'assets/api-explorer.js'),
+    ('/assets/api-explorer.json', 'application/json; charset=utf-8', None),
+    ('/assets/service-traffic.css', 'text/css; charset=utf-8', 'assets/service-traffic.css'),
+    ('/assets/service-traffic.js', 'text/javascript; charset=utf-8', 'assets/service-traffic.js'),
+)
 
 
 SERVICE_NAMES = {
@@ -324,38 +327,97 @@ def security_text(security):
                      for alternative in alternatives)
 
 
-def render_operation(document, tag, route, method, operation):
-    operation_id = escape(operation['operationId'] if operation.get('operationId') is not None
-                          else f'{method}-{route}')
+def operation_id(route, method, operation):
+    return text_of(operation.get('operationId')) or f'{method}-{route}'
+
+
+def explorer_model(document):
+    """Use the same merged contract and operation IDs as the HTML reference."""
+    components = document.get('components') or {}
+
+    def parameter_value(parameter):
+        reference = parameter.get('$ref', '')
+        if reference.startswith('#/components/parameters/'):
+            return components.get('parameters', {}).get(reference.rsplit('/', 1)[-1], parameter)
+        return parameter
+
+    operations = {}
+    for route, method, operation in operations_of(document):
+        key = operation_id(route, method, operation)
+        if key in operations:
+            raise GenerationError(f'duplicate operation ID {key}')
+        path_parameters = document['paths'][route].get('parameters') or []
+        merged_parameters = {}
+        for parameter in [*path_parameters, *(operation.get('parameters') or [])]:
+            parameter = parameter_value(parameter)
+            identity = (parameter.get('in'), parameter.get('name')) if 'name' in parameter else parameter.get('$ref')
+            merged_parameters[identity] = parameter
+        parameters = list(merged_parameters.values())
+        security = operation.get('security')
+        if security is None:
+            security = document.get('security')
+        public = not security or {} in security
+        body = operation.get('requestBody')
+        canonical_service = route.split('/')[3] if route.startswith('/api/v1/') else ''
+        preview_service = operation.get('x-fortis-service')
+        if preview_service and (preview_service not in SERVICE_NAMES or canonical_service or not public
+                                or method != 'get'):
+            raise GenerationError(f'{method} {route}: invalid public service preview')
+        service = preview_service or (canonical_service if canonical_service in SERVICE_NAMES else None)
+        operations[key] = {
+            'service': service,
+            'preview': bool(preview_service),
+            'path': route,
+            'method': method.upper(),
+            'summary': operation.get('summary'),
+            'description': operation.get('description'),
+            'parameters': parameters,
+            'requestBody': body,
+            'responses': operation.get('responses') or {},
+            'security': 'public' if public else security_text(security),
+            'runnable': public and method in ('get', 'head') and not body
+                        and all(p.get('in') in ('path', 'query')
+                                and (p.get('schema') or {}).get('type') in
+                                ('string', 'integer', 'number', 'boolean') for p in parameters),
+        }
+    return {'operations': operations, 'components': {
+        name: components[name] for name in ('schemas', 'responses', 'requestBodies', 'parameters') if name in components
+    }}
+
+
+def render_operation(tag, route, method, operation, explorer):
+    operation_key = operation_id(route, method, operation)
+    entry = explorer['operations'][operation_key]
+    key = escape(operation_key)
     summary = text_of(operation.get('summary'))
     details = []
-    if optional_list(operation.get('parameters'), f'{method} {route}: parameters'):
+    if entry['parameters']:
         details.append('<details><summary>Parameters</summary>'
-                       f'<pre>{pretty(operation["parameters"])}</pre></details>')
+                       f'<pre>{pretty(entry["parameters"])}</pre></details>')
     if is_present(operation.get('requestBody')):
         details.append('<details><summary>Request body</summary>'
                        f'<pre>{pretty(operation["requestBody"])}</pre></details>')
     if is_present(operation.get('responses')):
         details.append('<details><summary>Responses</summary>'
                        f'<pre>{pretty(operation["responses"])}</pre></details>')
-    security = operation['security'] if operation.get('security') is not None \
-        else document.get('security')
+    try_button = ('<button class="api-button" type="button" data-api-try hidden>Try request</button>'
+                  if entry['runnable'] else '')
     search = escape(f'{tag} {method} {route} {summary}'.lower())
     description = escape(operation.get('description')).replace('\n', '<br>')
     return (
-        f'<article id="{operation_id}" data-search="{search}">\n'
+        f'<article id="{key}" data-search="{search}">\n'
         f'<h3><span class="method {method}">{escape(method.upper())}</span>'
         f'<code>{escape(route)}</code></h3>\n'
         f'<p class="summary">{escape(summary)}</p><p>{description}</p>\n'
-        f'<p class="meta">Operation: <code>{operation_id}</code> · Security: '
-        f'{escape(security_text(security))}</p>{"".join(details)}</article>')
+        f'<p class="meta">Operation: <code>{key}</code> · Security: '
+        f'{escape(entry["security"])}</p>{"".join(details)}{try_button}</article>')
 
 
-def render(document):
+def render(document, explorer):
     """Group operations by canonical service path and use tags for core routes."""
     sections = {}
     for route, method, operation in operations_of(document):
-        service_id = route.split('/')[3] if route.startswith('/api/v1/') else ''
+        service_id = explorer['operations'][operation_id(route, method, operation)]['service']
         tags = optional_list(operation.get('tags'), f'{method} {route}: tags')
         tag = tags[0] if tags and tags[0] is not None else 'Other'
         if not isinstance(tag, str):
@@ -368,7 +430,7 @@ def render(document):
 
     groups = '\n'.join(
         f'<section id="{anchor}"><h2>{escape(title)} <small>{len(operations)}</small></h2>'
-        + '\n'.join(render_operation(document, title, *operation) for operation in operations)
+        + '\n'.join(render_operation(title, *operation, explorer) for operation in operations)
         + '</section>'
         for (anchor, title), operations in sections.items())
 
@@ -390,16 +452,17 @@ def render(document):
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{title} — API Reference</title>\n'
-        f'<style>{STYLE}</style></head><body>\n'
+        f'<style>{STYLE}</style><link rel="stylesheet" href="/assets/api-explorer.css">'
+        '<script type="module" src="/assets/api-explorer.js"></script></head><body data-api-docs>\n'
         f'<aside><strong>FortisNet API</strong><p>{operation_count} operations · '
         f'{len(schemas)} schemas</p><input id="search" type="search" '
         'placeholder="Filter operations" aria-label="Filter operations">'
         '<a href="/">← Home</a><a href="/openapi.yaml" download>Download OpenAPI YAML</a><hr>'
-        f'{navigation}<a href="#schemas">Schemas</a></aside>\n'
+        f'<nav aria-label="API reference sections">{navigation}<a href="#schemas">Schemas</a></nav></aside>\n'
         f'<main><h1>{title}</h1><p>Version {escape(info.get("version"))} · OpenAPI '
-        f'{escape(document["openapi"])} · Read-only reference</p><p>{description}</p>{groups}'
+        f'{escape(document["openapi"])} · API reference</p><p>{description}</p>{groups}'
         f'<section id="schemas"><h2>Schemas</h2>{schema_cards}</section></main>\n'
-        f'<script>{SEARCH_SCRIPT}</script></body></html>')
+        '</body></html>')
 
 
 # --------------------------------------------------------------------------
@@ -420,7 +483,13 @@ def generate():
     operations it documents."""
     document, yaml_text = merged_contract()
     validate_native_coverage(document)
-    html = render(document)
+    explorer = explorer_model(document)
+    html = render(document, explorer)
+    assets = []
+    for index, (path, content_type, source) in enumerate(EXPLORER_ASSETS):
+        content = read_text(source) if source else json.dumps(explorer, ensure_ascii=False, separators=(',', ':'))
+        name = f'explorer_asset_{index}'
+        assets.append((path, content_type, name, raw_string_literal(content, 'FORTIS_EXPLORER')))
     # The contract is about 200 KiB, so these literals intentionally exceed
     # the minimum literal length the C++ standard guarantees. The build
     # disables that warning for this generated translation unit only.
@@ -434,8 +503,12 @@ def generate():
         'const size_t kApiDocsHtmlLength = sizeof(kApiDocsHtml) - 1;\n'
         f'const char kApiDocsYaml[] = {raw_string_literal(yaml_text, YAML_DELIMITER)};\n'
         'const size_t kApiDocsYamlLength = sizeof(kApiDocsYaml) - 1;\n'
-        '\n'
-        '}  // namespace fortis::operations\n')
+        + '\n' + ''.join(f'constexpr char {name}[] = {literal};\n' for _, _, name, literal in assets)
+        + '\nconst ApiExplorerAsset kApiExplorerAssets[] = {\n'
+        + ''.join(f'    {{"{path}", "{kind}", {name}, sizeof({name}) - 1}},\n'
+                  for path, kind, name, _ in assets)
+        + '};\nconst size_t kApiExplorerAssetCount = sizeof(kApiExplorerAssets) / sizeof(kApiExplorerAssets[0]);\n'
+        + '\n}  // namespace fortis::operations\n')
     return generated, sum(1 for _ in operations_of(document))
 
 

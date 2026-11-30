@@ -5,6 +5,21 @@ from source, sign its release with a local test key and tell Node OS to
 install it. The test passes when the same Node OS container serves the
 release you built over HTTPS.
 
+## Choose the test for your change
+
+- To check a page or API explorer change quickly, use `make dev-check AREA=preview`.
+  It starts only a fresh development node in Docker and prints its loopback URL.
+  For a full Node OS lab with one command per operation, use the
+  [quick Docker lab](https://github.com/FortisNet/node-os/blob/main/docs/manual-node-debug-test.md#quick-docker-lab).
+- To test the **signed update workflow**, follow the numbered steps on this page.
+  They create a local signing key and exercise signature verification as part of installation.
+- To try **your own code in Docker** without a test signing key, use `fortis update --unsigned`
+  on a Node OS lab with its administrator opt-in enabled. The Node OS guide walks through
+  building the Linux executable and manifest, copying them with `docker cp` or `scp`, logging in
+  with SSH, and checking that HTTPS serves the expected version and fingerprint. In a checkout,
+  open `node-os/docs/manual-node-debug-test.md` from the parent directory of the two repositories.
+  [Manual node debug test](https://github.com/FortisNet/node-os/blob/main/docs/manual-node-debug-test.md)
+
 An **image** is the files Docker uses to start a **container**, which is a
 running instance of that image. In this test, Docker runs Node OS. Inside it,
 the **orchestrator** is the program that verifies the release and uses
