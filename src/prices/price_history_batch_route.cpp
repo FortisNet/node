@@ -496,7 +496,7 @@ void output_order(BatchSlot& slot) {
 
 // Builds the 200 response in response_body. Returns false on an internal
 // encoding failure (the size policy should make this unreachable).
-bool encode_batch(BatchSlot& slot, size_t* length) {
+bool encode_batch(BatchSlot& slot, size_t* length, bool* hit, uint32_t* cached_rows) {
   OutBuffer out{response_body, sizeof(response_body)};
   const char* interval = slot.hourly ? "1h" : "1d";
   bool all_cached = true, any_cached = false, has_latest = false;
@@ -541,6 +541,7 @@ bool encode_batch(BatchSlot& slot, size_t* length) {
     if (failure) {
       all_cached = false;
     } else {
+      *cached_rows += static_cast<uint32_t>(view.cached);
       if (!view.hit) all_cached = false;
       if (view.hit || view.has_timestamp) any_cached = true;
       if (view.has_timestamp && (!has_latest || view.timestamp > latest)) {
@@ -583,6 +584,7 @@ bool encode_batch(BatchSlot& slot, size_t* length) {
     out.Text(",\"partial\":"); out.Text(partial ? "true" : "false"); out.Text("}}");
   }
   *length = out.used;
+  *hit = all_cached;
   return out.ok;
 }
 
@@ -590,12 +592,16 @@ http::HttpResponse batch_response(BatchSlot& slot, bool encode) {
   http::HttpResponse response = http::JsonResponse(503, "Service Unavailable", kUpstreamUnavailable);
   if (encode) {
     size_t length = 0;
-    if (encode_batch(slot, &length)) {
+    bool hit = false;
+    uint32_t cached_rows = 0;
+    if (encode_batch(slot, &length, &hit, &cached_rows)) {
       response = http::HttpResponse{200, "OK",
           slot.protobuf ? "application/protobuf" : "application/json; charset=utf-8",
           response_body, length};
       // TypeScript sets Vary only from sendProtobufOrJson, on the 200.
       response.vary_accept = true;
+      response.cache_result = hit ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
+      response.cached_rows = cached_rows;
     } else {
       response = http::JsonResponse(500, "Internal Server Error", "{\"error\":\"INTERNAL\"}");
     }

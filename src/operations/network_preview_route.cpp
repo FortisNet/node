@@ -91,6 +91,8 @@ void handle_cache(int client, const http::HttpRequest& request, bool head, void*
   discovery::DiscoveryCache cache(kv, scratch, kCacheScratchBytes, nullptr);
   const int64_t now = now_ms();
   const discovery::DiscoveryCacheEntry entry = cache.Read(key, now);
+  const bool cached_snapshot = (entry.state == discovery::DiscoveryCacheState::kFresh ||
+                                entry.state == discovery::DiscoveryCacheState::kStale) && entry.body;
   const char* state = "missing";
   if (entry.state == discovery::DiscoveryCacheState::kFresh) state = "fresh";
   else if (entry.state == discovery::DiscoveryCacheState::kStale) state = "stale";
@@ -104,23 +106,25 @@ void handle_cache(int client, const http::HttpRequest& request, bool head, void*
   out.Text(",\"freshUntil\":"); AppendInteger(out, entry.fresh_until_ms);
   out.Text(",\"staleUntil\":"); AppendInteger(out, entry.stale_until_ms);
   out.Text(",\"body\":");
-  if ((entry.state == discovery::DiscoveryCacheState::kFresh ||
-       entry.state == discovery::DiscoveryCacheState::kStale) && entry.body)
+  if (cached_snapshot)
     AppendJsonString(out, reinterpret_cast<const char*>(entry.body), entry.body_length);
   else out.Text("null");
   out.Text(",\"nativePrice\":");
   fortis::prices::PriceSeriesSpot price{};
   fortis::prices::PriceSeriesStore series(*kv);
-  if (selected->native_coingecko_id &&
+  const bool cached_price = selected->native_coingecko_id &&
       series.GetSpot("usd", selected->native_coingecko_id, now, &price) ==
-          fortis::prices::PriceSeriesReadStatus::kFound) {
+          fortis::prices::PriceSeriesReadStatus::kFound;
+  if (cached_price) {
     out.Text("{\"price\":"); AppendNumber(out, price.price);
     out.Text(",\"asOf\":"); AppendInteger(out, price.as_of_ms);
     out.Byte('}');
   } else out.Text("null");
   out.Byte('}');
   if (out.ok) {
-    const http::HttpResponse response{200, "OK", "application/json; charset=utf-8", body, out.used};
+    http::HttpResponse response{200, "OK", "application/json; charset=utf-8", body, out.used};
+    response.cached_rows = static_cast<uint32_t>(cached_snapshot) + static_cast<uint32_t>(cached_price);
+    response.cache_result = response.cached_rows ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
     WriteHttpResponse(client, response, head);
   } else {
     error(client, head, 503, "Service Unavailable", "{\"error\":\"CACHE_RESPONSE_TOO_LARGE\"}");

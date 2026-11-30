@@ -5,6 +5,7 @@
 #include "ownership.h"
 #include <atomic>
 #include <array>
+#include <string_view>
 #include "exception_boundary.h"
 #include "operations_routes.h"
 #include "ai_config.h"
@@ -33,6 +34,7 @@
 #include "api_docs_generated.h"
 #include "landing_background.h"
 #include "price_history_batch_codec.h"
+#include "query_string.h"
 
 namespace fortis::operations {
 
@@ -496,6 +498,99 @@ void append_route_template(OutBuffer& out, const char* path) {
   if (capture) out.Byte('}');
 }
 
+void append_traffic_bucket(OutBuffer& out, const ServiceTraffic::Bucket& bucket, int64_t epoch) {
+  using fortis::codec::history_batch::AppendNumber;
+  out.Text("{\"startMs\":"); AppendInteger(out, epoch * ServiceTraffic::kBucketMs);
+  out.Text(",\"ok\":"); AppendInteger(out, bucket.ok);
+  out.Text(",\"error\":"); AppendInteger(out, bucket.errors);
+  out.Text(",\"other\":"); AppendInteger(out, bucket.other);
+  out.Text(",\"cacheHits\":"); AppendInteger(out, bucket.cache_hits);
+  out.Text(",\"cacheMisses\":"); AppendInteger(out, bucket.cache_misses);
+  out.Text(",\"cachedRowsServed\":"); AppendNumber(out, static_cast<double>(bucket.cached_rows));
+  out.Text(",\"requestBodyBytes\":"); AppendNumber(out, static_cast<double>(bucket.request_bytes));
+  out.Text(",\"responseBodyBytes\":"); AppendNumber(out, static_cast<double>(bucket.response_bytes));
+  out.Text(",\"durationUs\":"); AppendNumber(out, static_cast<double>(bucket.duration_us));
+  out.Text(",\"otherErrorCodes\":"); AppendInteger(out, bucket.other_errors);
+  out.Text(",\"errorCodes\":{");
+  for (size_t i = 0; i < bucket.codes.size() && bucket.codes[i]; ++i) {
+    if (i) out.Byte(',');
+    out.Byte('"'); AppendInteger(out, bucket.codes[i]); out.Text("\":");
+    AppendInteger(out, bucket.code_counts[i]);
+  }
+  out.Text("}}");
+}
+
+void handle_service_traffic(int client, const http::HttpRequest& request, bool head, void* opaque) {
+  const auto* context = static_cast<const OperationsRouteContext*>(opaque);
+  const char* id = HttpPathParamValue(request, "service");
+  const auto services = service_entries(context->services);
+  const Service* service = nullptr;
+  for (const auto& entry : services)
+    if (id && strcmp(id, entry.id) == 0) service = &entry;
+  if (!service) {
+    WriteHttpResponse(client, http::JsonResponse(404, "Not Found", "{\"error\":\"NOT_FOUND\"}"), head);
+    return;
+  }
+  const auto query = http::query_string::Query::FromTarget(request.raw_target);
+  const auto read = [&](const char* name, uint64_t maximum, uint64_t* value) {
+    http::query_string::Component field;
+    bool present = false;
+    return query.Single(name, &field, &present) && (!present || field.Unsigned(maximum, value));
+  };
+  uint64_t minutes = 480, offset = 0, route_choice = http::HttpRouter::kMaxRoutes;
+  constexpr uint64_t retention_minutes = ServiceTraffic::kRetention * 5;
+  if (!query.Valid() || !read("minutes", ServiceTraffic::kMaxWindow * 5, &minutes) ||
+      minutes < 15 || minutes % 5 || !read("offset", retention_minutes - minutes, &offset) ||
+      offset % 5 || !read("route", http::HttpRouter::kMaxRoutes - 1, &route_choice)) {
+    WriteHttpResponse(client, http::JsonResponse(400, "Bad Request", "{\"error\":\"INVALID_TRAFFIC_QUERY\"}"), head);
+    return;
+  }
+  // The returned IDs are local to this process. Validate membership before
+  // allowing a single-route query to read any history.
+  std::array<size_t, http::HttpRouter::kMaxRoutes> routes{};
+  size_t route_count = 0;
+  constexpr size_t capacity = 160 * 1024;
+  auto body = base::AllocateStorage<uint8_t[]>(capacity);
+  const size_t count = static_cast<size_t>(minutes / 5);
+  auto buckets = base::AllocateStorage<ServiceTraffic::Bucket[]>(count * sizeof(ServiceTraffic::Bucket));
+  if (!body || !buckets) { send_internal(client, head); return; }
+  OutBuffer out{body.get(), capacity};
+  out.Text("{\"bucketMinutes\":5,\"retentionHours\":72,\"routes\":[");
+  const std::string_view page(service->link);
+  for (size_t i = 0; i < context->router->RouteCount(); ++i) {
+    const auto route = context->router->RouteTemplateAt(i);
+    const std::string_view path(route.path);
+    if (!in_service(route.path, *service) && path != page &&
+        !(path.starts_with(page) && path.size() > page.size() && path[page.size()] == '/')) continue;
+    if (route_count) out.Byte(',');
+    routes[route_count++] = i;
+    out.Text("{\"id\":"); AppendInteger(out, static_cast<int64_t>(i));
+    out.Text(",\"method\":\""); out.Text(route.method);
+    out.Text("\",\"path\":\""); append_route_template(out, route.path); out.Text("\"}");
+  }
+  if (route_choice != http::HttpRouter::kMaxRoutes) {
+    bool found = false;
+    for (size_t i = 0; i < route_count; ++i) found |= routes[i] == route_choice;
+    if (!found) {
+      WriteHttpResponse(client, http::JsonResponse(404, "Not Found", "{\"error\":\"TRAFFIC_ROUTE_NOT_FOUND\"}"), head);
+      return;
+    }
+    routes[0] = static_cast<size_t>(route_choice);
+    route_count = 1;
+  }
+  const int64_t end = now_of(context) / ServiceTraffic::kBucketMs - static_cast<int64_t>(offset / 5);
+  const int64_t start = end - static_cast<int64_t>(count) + 1;
+  context->telemetry->traffic().Read(routes.data(), route_count, end, buckets.get(), count);
+  out.Text("],\"buckets\":[");
+  for (size_t i = 0; i < count; ++i) {
+    if (i) out.Byte(',');
+    append_traffic_bucket(out, buckets[i], start + static_cast<int64_t>(i));
+  }
+  out.Text("]}");
+  if (!out.ok) { send_internal(client, head); return; }
+  http::WriteHttpResponse(client, {200, "OK", kJsonType, body.get(), out.used}, head);
+}
+
 void handle_service_api(int client, const http::HttpRequest& request, bool head, void* opaque) {
   const auto* context = static_cast<const OperationsRouteContext*>(opaque);
   for (const auto& service : service_entries(context->services)) {
@@ -531,7 +626,42 @@ void append_service_links(OutBuffer& out, const char* id) {
   out.Text(kApiV1);
   out.Byte('/');
   out.Text(id);
-  out.Text("\">Service API</a></p>");
+  out.Text("\">Service API</a> · <a href=\"#service-api-explorer\" data-open-api>Available API</a></p>");
+}
+
+constexpr char kApiExplorerHead[] =
+    "<link rel=\"stylesheet\" href=\"/assets/api-explorer.css\">"
+    "<script type=\"module\" src=\"/assets/api-explorer.js\"></script>"
+    "<link rel=\"stylesheet\" href=\"/assets/service-traffic.css\">"
+    "<script type=\"module\" src=\"/assets/service-traffic.js\"></script>";
+
+void begin_service_page(OutBuffer& out, const char* title, const char* additional_style = "") {
+  out.Text("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+           "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
+  html_text(out, title);
+  out.Text(" | FortisNet Node</title>");
+  out.Text(additional_style);
+  out.Text(kApiExplorerHead);
+  out.Text("</head><body class=\"api-service-page\"><div class=\"api-service-grid\">"
+           "<main class=\"api-service-content\"><a href=\"/\">&larr; FortisNet Node</a><h1>");
+  html_text(out, title);
+  out.Text("</h1>");
+}
+
+void append_service_traffic(OutBuffer& out, const char* id) {
+  out.Text("<section data-service-traffic=\"");
+  out.Text(id);
+  out.Text("\"><h2>Service traffic</h2><noscript>Enable JavaScript to view traffic history.</noscript></section>");
+}
+
+void end_service_page(OutBuffer& out, const char* id) {
+  out.Text("</main><aside id=\"service-api-explorer\" class=\"api-service-panel\" "
+           "aria-label=\"Available API\" data-api-service=\"");
+  out.Text(id);
+  out.Text("\"><details class=\"api-service-menu\" open><summary>Available API</summary>"
+           "<div><p data-api-status role=\"status\">Loading operations…</p>"
+           "<noscript><p>Enable JavaScript to use the API explorer.</p></noscript>"
+           "</div></details></aside></div></body></html>");
 }
 
 void handle_service_page(int client, const http::HttpRequest& request, bool head, void* opaque) {
@@ -540,33 +670,13 @@ void handle_service_page(int client, const http::HttpRequest& request, bool head
     if (strcmp(request.path, service.link) != 0) continue;
     uint8_t bytes[4096];
     OutBuffer out{bytes, sizeof(bytes)};
-    out.Text("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
-    html_text(out, service.name);
-    out.Text(" | FortisNet Node</title>"
-             "<style>body{margin:0;padding:2rem 1rem;font:16px/1.6 system-ui,sans-serif;"
-             "background:#0b1020;color:#e9edf7}main{max-width:720px;margin:auto}"
-             "a{color:#9ebfff}code{overflow-wrap:anywhere}</style></head>"
-             "<body><main><a href=\"/\">&larr; FortisNet Node</a><h1>");
-    html_text(out, service.name);
-    out.Text("</h1><p>");
+    begin_service_page(out, service.name);
+    out.Text("<p>");
     html_text(out, service.details);
     out.Text(service.enabled ? "</p><p>Service enabled.</p>" : "</p><p>Service disabled.</p>");
     append_service_links(out, service.id);
-    if (service.enabled) {
-      out.Text("<h2>Operations</h2><ul>");
-      for (size_t i = 0; i < context->router->RouteCount(); ++i) {
-        const auto route = context->router->RouteAliasAt(i);
-        if (!in_service(route.path, service)) continue;
-        out.Text("<li><code>");
-        out.Text(route.method);
-        out.Byte(' ');
-        append_route_template(out, route.path);
-        out.Text("</code></li>");
-      }
-      out.Text("</ul>");
-    }
-    out.Text("</main></body></html>");
+    append_service_traffic(out, service.id);
+    end_service_page(out, service.id);
     if (!out.ok) { send_internal(client, head); return; }
     http::HttpResponse response{200, "OK", "text/html; charset=utf-8", bytes, out.used};
     response.cache_control = "no-store";
@@ -628,20 +738,29 @@ void handle_background(int client, const http::HttpRequest&, bool head, void*) {
 
 // GET/HEAD /docs and /openapi.yaml: generated, immutable, public
 // reference. Both send embedded bytes; no filesystem or network access.
-void handle_documentation(int client, const http::HttpRequest&, bool head, void*) {
-  http::HttpResponse response{200, "OK", kHtmlType,
-      reinterpret_cast<const uint8_t*>(kApiDocsHtml), kApiDocsHtmlLength};
+void send_api_docs_asset(int client, bool head, const char* type, const char* body, size_t length) {
+  http::HttpResponse response{200, "OK", type, reinterpret_cast<const uint8_t*>(body), length};
   response.cache_control = kPageCache;
   response.static_body = true;
   WriteHttpResponse(client, response, head);
 }
 
+void handle_documentation(int client, const http::HttpRequest&, bool head, void*) {
+  send_api_docs_asset(client, head, kHtmlType, kApiDocsHtml, kApiDocsHtmlLength);
+}
+
 void handle_openapi(int client, const http::HttpRequest&, bool head, void*) {
-  http::HttpResponse response{200, "OK", "application/yaml; charset=utf-8",
-      reinterpret_cast<const uint8_t*>(kApiDocsYaml), kApiDocsYamlLength};
-  response.cache_control = kPageCache;
-  response.static_body = true;
-  WriteHttpResponse(client, response, head);
+  send_api_docs_asset(client, head, "application/yaml; charset=utf-8", kApiDocsYaml, kApiDocsYamlLength);
+}
+
+void handle_api_explorer_asset(int client, const http::HttpRequest& request, bool head, void*) {
+  for (size_t i = 0; i < kApiExplorerAssetCount; ++i) {
+    const auto& asset = kApiExplorerAssets[i];
+    if (strcmp(request.path, asset.path) != 0) continue;
+    send_api_docs_asset(client, head, asset.content_type, asset.body, asset.length);
+    return;
+  }
+  send_internal(client, head);
 }
 
 void handle_errors_page(int client, const http::HttpRequest&, bool head, void*) {
@@ -901,13 +1020,19 @@ LandingCounts LandingCountsFromCapabilities(const networks::NativeNetworkRegistr
 size_t RenderAiPage(const ai::AiServiceConfig& config, char* output, size_t capacity) {
   if (!output || !capacity) return 0;
   OutBuffer out{reinterpret_cast<uint8_t*>(output), capacity};
-  out.Text(R"FAI(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI models | FortisNet</title><style>body{font:16px system-ui,sans-serif;background:#0b1020;color:#e9edf7;margin:0;padding:3rem 1rem}main{max-width:920px;margin:auto}a{color:#8db5ff}h1{font-size:2rem}p{color:#b8c2d7}table{width:100%;border-collapse:collapse;background:#151d32;border-radius:12px;overflow:hidden}th,td{text-align:left;padding:1rem;border-bottom:1px solid #303a52}th{color:#b8c2d7}code{overflow-wrap:anywhere}footer{margin-top:2rem;color:#b8c2d7}@media(max-width:650px){table{display:block;overflow-x:auto}}</style></head><body><main><a href="/">&larr; FortisNet Node</a><h1>AI models</h1><p>)FAI");
+  begin_service_page(out, "AI models",
+      "<style>.ai-models{overflow:auto;border-radius:.75rem;background:#151d32}"
+      ".ai-models table{width:100%;border-collapse:collapse}"
+      ".ai-models th,.ai-models td{text-align:left;padding:clamp(.5rem,2vw,1rem);"
+      "border-bottom:1px solid #303a52}.ai-models th{color:#b8c2d7}</style>");
+  out.Text("<p>");
   html_text(out, kAiServiceDetails);
   out.Text("</p><p>Service enabled. Available models depend on this node's provider configuration.</p>");
   append_service_links(out, "ai");
   out.Text("<h2>Models configured on this node</h2>");
   if (config.ai_model_configured || config.openai_model_configured) {
-    out.Text("<table><thead><tr><th>Provider</th><th>Model ID</th><th>Configuration</th><th>Mode</th></tr></thead><tbody>");
+    out.Text("<div class=\"ai-models\"><table><thead><tr><th>Provider</th><th>Model ID</th>"
+             "<th>Configuration</th><th>Mode</th></tr></thead><tbody>");
     if (config.ai_model_configured) {
       const bool ready = config.native_ai_canary && config.ai_provider_configured &&
           strcmp(config.ai_provider, "anthropic") == 0 && config.anthropic_api_key_path_configured;
@@ -919,11 +1044,13 @@ size_t RenderAiPage(const ai::AiServiceConfig& config, char* output, size_t capa
                    config.native_ai_canary && config.openai_api_key_configured ? "Configured" : "Incomplete",
                    "Legacy reply path");
     }
-    out.Text("</tbody></table>");
+    out.Text("</tbody></table></div>");
   } else {
     out.Text("<p>No AI models are configured on this server.</p>");
   }
-  out.Text("<footer><a href=\"/ai/stats\">View AI statistics</a></footer></main></body></html>");
+  append_service_traffic(out, "ai");
+  out.Text("<footer><a href=\"/ai/stats\">View AI statistics</a></footer>");
+  end_service_page(out, "ai");
   return out.ok ? out.used : 0;
 }
 
@@ -1193,11 +1320,14 @@ bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* 
       continue;  // These two services already have richer public pages.
     if (!router.Add("GET", service.link, handle_service_page, context)) return false;
   }
+  for (size_t i = 0; i < kApiExplorerAssetCount; ++i)
+    if (!router.Add("GET", kApiExplorerAssets[i].path, handle_api_explorer_asset)) return false;
   // GET registrations answer HEAD through the router, as Fastify's
   // exposeHeadRoutes does for these root-scoped routes.
   return router.Add("GET", "/api", handle_api_versions, context) &&
          router.Add("GET", "/api/v1", handle_node_services, context) &&
          router.Add("GET", "/api/v1/:service", handle_service_api, context) &&
+         router.Add("GET", "/api/v1/:service/traffic", handle_service_traffic, context) &&
          router.Add("GET", "/", handle_home, context) &&
          router.Add("GET", "/dashboard", handle_dashboard, context) &&
          router.Add("GET", "/node-services.json", handle_node_services, context) &&

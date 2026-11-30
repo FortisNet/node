@@ -29,6 +29,8 @@ enum class HttpAdmission : uint8_t {
   AcceptResourceExhaustion, SnapshotAuthorityBusy, ConnectionQueueExpired, Count
 };
 
+enum class HttpCacheResult : uint8_t { Unknown, Hit, Miss };
+
 struct HttpResponse {
   int status = 200;
   const char* reason = "OK";
@@ -59,6 +61,8 @@ struct HttpResponse {
   HttpAdmission admission = HttpAdmission::None;
   unsigned write_timeout_ms = 3000;
   double owner_ms = 0;
+  HttpCacheResult cache_result = HttpCacheResult::Unknown;
+  uint32_t cached_rows = 0;
 };
 
 // Called once per finished response of a matched route other than /metrics,
@@ -83,6 +87,11 @@ struct HttpCompletionTag {
   void* details_context = nullptr;
   int audit_fd = -1;
   char audit_peer[48]{};
+  size_t route_index = SIZE_MAX;
+  size_t request_bytes = 0;
+  size_t response_bytes = 0;
+  HttpCacheResult cache_result = HttpCacheResult::Unknown;
+  uint32_t cached_rows = 0;
 };
 
 // Valid only inside a route handler: notes the device a protected route
@@ -343,6 +352,11 @@ class HttpRouter {
   RouteAlias RouteAliasAt(size_t index) const {
     if (index >= route_count_) return {};
     return {routes_[index].method, routes_[index].alias};
+  }
+  RouteAlias RouteTemplateAt(size_t index) const {
+    if (index >= route_count_) return {};
+    const auto& route = routes_[index];
+    return {route.method, route.alias ? route.alias : route.path};
   }
   // One more route template whose handlers run without the route state lock,
   // beside the audited list in Dispatch: for a handler that only enqueues

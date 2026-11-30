@@ -92,6 +92,8 @@ void owner_complete(void* opaque, const SpotProviderOwnerResult& result) {
   switch (result.status) {
     case SpotProviderOwnerResultStatus::kComplete:
       response = {200, "OK", result.content_type, result.body, result.body_length};
+      response.cached_rows = result.cached_rows;
+      response.cache_result = result.cached_rows ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
       if (result.content_type && strcmp(result.content_type, "application/json") == 0)
         response.content_type = "application/json; charset=utf-8";
       response.vary_accept = true; response.rate_limit_cost = 1;
@@ -246,6 +248,9 @@ bool serve_cached(PriceSpotRouteContext& route, int client, bool head,
   const char* type = format == SpotProviderOwnerFormat::kProtobuf
       ? "application/protobuf" : "application/json; charset=utf-8";
   http::HttpResponse response{200, "OK", type, buffer, used};
+  for (size_t i = 0; i < result->price_count; ++i)
+    if (result->prices[i].cache_hit) ++response.cached_rows;
+  response.cache_result = response.cached_rows ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
   response.vary_accept = true;
   response.write_timeout_ms = 100;
   response.rate_limit_cost = policy.rate_limit_cost;

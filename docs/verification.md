@@ -28,13 +28,43 @@ and the unit and integration suites. A passing report with unchanged inputs
 from either command qualifies `make native-release`. Run the full gate when a
 change needs its tests or analyzers.
 
+## Focused developer checks
+
+For everyday changes, choose a small check before running the release gate.
+These commands use the same Docker tool image and reuse previously compiled
+Clang objects. Release packaging still uses a report from the full or lean gate.
+
+| Command | Use it for |
+| --- | --- |
+| `make dev-check AREA=docs` | Generator checks for OpenAPI, docs routes, the home page and assets. |
+| `make dev-check AREA=routes` | The operations page and API integration tests. |
+| `make dev-check AREA=runtime` | HTTP reply handling and incoming HTTPS, including asynchronous handoff. |
+| `make dev-check AREA=preview PORT=18788` | A disposable Docker node at a local HTTP URL. Omit `PORT` to use a free port. Press Ctrl-C to stop. |
+| `make dev-check AREA=browser` | The headless Chrome smoke. Install Chrome and Node.js 22 or newer locally, or set `CHROME_BIN` to the Chrome executable. |
+
+The direct HTTP preview is useful for UI review. It starts with an empty
+database and disables external DNS lookups. For node installation, the
+sandbox, and signed updates, use the
+Node OS [Docker lab](https://github.com/FortisNet/node-os/blob/main/docs/manual-node-debug-test.md#quick-docker-lab).
+
 ## Pull request lint
 
-Every pull request opened, reopened, or updated against `main` runs the
+Every pull request opened, reopened, or updated against `main` or `develop` runs the
 **Docker lint** check. GitHub checks out the proposed merge with `main`
 and runs the strict lint stage in the same Docker tool image used by
 `make verify`. The job checks the whole source tree and runs the tool,
 generated-file, and boundary checks listed below.
+
+The **Mobile browser smoke** job checks the service and reference dialogs
+at 320 pixels, focus restoration after Escape, the 15-minute traffic view,
+and a real public read through the API explorer.
+
+PRs that change the host interface, native packaging or API contract also
+run **Node OS compatibility**. This builds the candidate and installs it on
+the published Node OS image using a temporary signing key confined to the
+lab. The job reports the tested image digest and both source commits. When
+the executable differs from the bundled version, it also tests automatic
+rollback, retained writes, and the next signed update check.
 
 To reproduce it on your own checkout, start Docker and run:
 

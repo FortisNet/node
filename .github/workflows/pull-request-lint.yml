@@ -1,7 +1,7 @@
 name: Pull request lint
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -21,3 +21,18 @@ jobs:
           persist-credentials: false
       - name: Run the Docker verification lint stage
         run: python3 scripts/verify.py --stage lint
+
+  browser:
+    name: Mobile browser smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check browser tools
+        run: |
+          google-chrome --version
+          node -e 'if (typeof WebSocket !== "function") process.exit(1)'
+      - name: Check the service pages and API explorer in Chrome
+        run: make dev-check AREA=browser

@@ -9,6 +9,7 @@
 #include "clock.h"
 #include "price_history_batch_codec.h"
 #include "http_server.h"
+#include "service_traffic.h"
 
 namespace fortis::operations {
 
@@ -88,6 +89,7 @@ class ApiTelemetry {
   void Record(const char* route, int status, const char* device_id,
               double duration_ms, int64_t now_ms, const http::HttpCompletionTag* detail = nullptr);
   uint64_t revision();
+  ServiceTraffic& traffic() { return traffic_; }
   // Bounded process-local statistics. Admission totals reset on restart.
   void NoteAdmission(http::HttpAdmission reason);
   size_t RenderRequestStats(int64_t now_ms, char* output, size_t capacity);
@@ -167,6 +169,7 @@ class ApiTelemetry {
   std::unique_ptr<Window, base::StorageDeleter> scratch_;
   std::unique_ptr<uint64_t[], base::StorageDeleter> clients_;
   fortis::base::Clock* clock_ = nullptr;
+  ServiceTraffic traffic_;
   fortis::base::Mutex mutex_;
 };
 

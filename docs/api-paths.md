@@ -35,6 +35,28 @@ section of the generated API reference at `/docs#service-{service-id}`.
 The reference lists the interfaces a node can expose. Its machine-readable
 contract is available at `/openapi.yaml`.
 
+## Try an API request in the browser
+
+On a service page such as `/networks` or `/prices`, open an operation in
+**Available API** on the right. On a narrow screen the list stacks above
+the service content. Expand the request parameters, request body (if
+applicable), or responses to read the contract. Referenced OpenAPI
+components are available in the same dialog. The list uses the node's
+live service directory, so a disabled service displays its status
+instead of offering unavailable routes.
+
+In `/docs`, use **Try request** on a public read. For example, choose
+**Read the public network preview catalog** on `/networks`, then click
+**Send request**. The dialog shows the HTTP status and response body.
+To inspect one network's cached snapshot, use the other preview operation
+and enter a catalog ID such as `eth-mainnet`.
+
+The runner sends only same-origin, public `GET` and `HEAD` requests
+with supported parameters. It omits credentials, rejects redirects, and
+limits the response preview to 128 KiB. Protected operations still show
+their schemas. Use a native client with the required credentials for
+protected reads and operations that change data.
+
 ## Service directory
 
 The paths in the last column are relative to the service's API index.

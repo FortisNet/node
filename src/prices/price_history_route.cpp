@@ -644,7 +644,10 @@ void complete_history(RequestSlot* slot) {
     complete_slot(slot, http::JsonResponse(500, "Internal Server Error", "{\"error\":\"INTERNAL\"}"));
     return;
   }
-  complete_slot(slot, http::HttpResponse{200, "OK", content_type, body, length});
+  http::HttpResponse response{200, "OK", content_type, body, length};
+  response.cache_result = view.hit ? http::HttpCacheResult::Hit : http::HttpCacheResult::Miss;
+  response.cached_rows = static_cast<uint32_t>(view.cached);
+  complete_slot(slot, response);
 }
 
 enum class GapSubmit : uint8_t { kAccepted, kDone, kShutdown };
@@ -977,6 +980,8 @@ void handle_history(int client, const http::HttpRequest& request, bool head, voi
     return;
   }
   http::HttpResponse response{200, "OK", content_type, body, length};
+  response.cache_result = http::HttpCacheResult::Hit;
+  response.cached_rows = static_cast<uint32_t>(count);
   response.vary_accept = true;
   response.rate_limit_cost = policy.rate_limit_cost;
   response.rate_limit_remaining = policy.rate_limit_remaining;
@@ -1009,6 +1014,8 @@ void send_ohlc(int client, const http::HttpRequest& request, bool head,
     return;
   }
   http::HttpResponse response{200, "OK", content_type, body, length};
+  response.cache_result = http::HttpCacheResult::Hit;
+  response.cached_rows = static_cast<uint32_t>(count);
   response.vary_accept = true;
   response.rate_limit_cost = policy.rate_limit_cost;
   response.rate_limit_remaining = policy.rate_limit_remaining;

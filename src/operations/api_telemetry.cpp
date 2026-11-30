@@ -263,12 +263,14 @@ void ApiTelemetry::OnHttpDetails(void* context, const http::HttpCompletionTag& t
     telemetry->NoteAdmission(tag.admission);
     return;
   }
-  if (!TracksRoute(tag.route)) return;
   timespec now{};
   if (!telemetry->clock_ && clock_gettime(CLOCK_REALTIME, &now) != 0) return;
   const int64_t ms = telemetry->clock_ ? telemetry->clock_->NowMs()
       : static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
-  telemetry->Record(tag.route, status, tag.device_id, duration_ms, ms, &tag);
+  if (strcmp(tag.route, "/api/v1/:service/traffic") != 0)
+    telemetry->traffic().Record(tag, status, duration_ms, ms);
+  if (TracksRoute(tag.route))
+    telemetry->Record(tag.route, status, tag.device_id, duration_ms, ms, &tag);
 }
 
 int ApiTelemetry::Intern(const char* route) {
