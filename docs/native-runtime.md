@@ -166,6 +166,11 @@ the replacement key.
 
 Node OS sets the delegation flag and retains operator controls. A host block
 prevents a device from re-enrolling. In the application, distinguish a missing
-or expired lease, an operator refusal, and an unavailable helper. WireGuard
+or expired lease, an operator refusal, and an unavailable helper. A request
+waits up to 750 ms for the helper. After a request times out, the node
+answers `503 WIREGUARD_UNAVAILABLE` at once for the next two seconds and then
+lets one request try the helper again, so a stalled helper holds at most one
+HTTP worker at a time. An enrollment that timed out may still have been
+applied. Repeat it with the same key to read the lease. WireGuard
 connection timeouts alone do not distinguish those outcomes.
 [WireGuard host setup and limits](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md)

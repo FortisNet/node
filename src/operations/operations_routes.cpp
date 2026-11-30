@@ -53,8 +53,31 @@ namespace {
 #if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
 constexpr char kWireGuardSocket[] = "/run/fortis-wireguard/control.sock";
 
+// A request waits up to kWireGuardReplyMs for the host helper, on one of the
+// few HTTP workers. When the helper accepts a request and does not answer
+// (it is stopped, or busy for seconds), the next requests would each hold a
+// worker that long. After one such timeout, requests fail at once for
+// kWireGuardPauseMs, then a single request tries the helper again.
+constexpr int kWireGuardReplyMs = 750;
+constexpr int64_t kWireGuardPauseMs = 2000;
+std::atomic<int64_t> wireguard_retry_at_ms{0};
+
+int64_t monotonic_ms() {
+  timespec now{};
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+  // Never zero: zero means that the helper answered last time.
+  return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000 + 1;
+}
+
 std::string_view request_wireguard(const char* operation, const char* device, std::string_view value,
                                    char* reply, size_t capacity) {
+  int64_t retry_at = wireguard_retry_at_ms.load();
+  if (retry_at) {
+    const int64_t now = monotonic_ms();
+    // The exchange lets one caller through when the pause ends. The others
+    // keep failing fast until that caller has its answer.
+    if (now < retry_at || !wireguard_retry_at_ms.compare_exchange_strong(retry_at, now + kWireGuardPauseMs)) return {};
+  }
   const int socket_fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
   if (socket_fd < 0) return {};
   sockaddr_un address{};
@@ -68,8 +91,12 @@ std::string_view request_wireguard(const char* operation, const char* device, st
       connect(socket_fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 &&
       send(socket_fd, command, static_cast<size_t>(length), MSG_NOSIGNAL) == length) {
     pollfd ready{socket_fd, POLLIN, 0};
-    if (poll(&ready, 1, 750) > 0 && (ready.revents & POLLIN))
+    if (poll(&ready, 1, kWireGuardReplyMs) > 0 && (ready.revents & POLLIN))
       received = recv(socket_fd, reply, capacity, MSG_TRUNC);
+    // An absent socket or a refused connection fails at once and needs no pause.
+    wireguard_retry_at_ms.store(received > 0 ? 0 : monotonic_ms() + kWireGuardPauseMs);
+  } else {
+    wireguard_retry_at_ms.store(0);
   }
   close(socket_fd);
   return received > 0 && static_cast<size_t>(received) < capacity
