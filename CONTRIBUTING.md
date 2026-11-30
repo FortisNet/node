@@ -24,11 +24,13 @@ unit test with both compilers, the checks against the answers pinned in
 `tests/corpus` and the HTTP and TLS replays. It writes
 `build-verify/report.json`. A change is ready for review when every stage
 passes and `inputs_unchanged` is true. `make lean-verify` is a quicker
-subset while you work. [docs/verification.md](docs/verification.md) explains
+subset while you work. [docs/VERIFICATION.md](docs/VERIFICATION.md) explains
 each stage.
 
 In the pull request, record the commit that passed the local gate. A
-reviewer may run it again.
+reviewer may run it again. Pull requests into `main` also run **Docker
+lint** against the proposed merge.
+[CI lint and local reproduction](docs/VERIFICATION.md#pull-request-lint)
 
 - Do not silence a finding to get through. Fix it, or explain in the pull
   request why the tool is wrong, next to the narrowest possible suppression.
