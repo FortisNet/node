@@ -430,6 +430,11 @@ int Application::Run(int argc, char** argv) {
         router.PrometheusWorstCaseBytes(), http::HttpRouter::kMetricsRouteOutputBudget);
     return fail(nullptr);
   }
+  // The table is fixed. tests/incoming_https_test.py reads this line to keep
+  // free entries in the fullest configuration.
+  fortis::base::LogInfo("app", "HTTP routes: registered=%zu capacity=%zu metrics_bytes=%zu metrics_budget=%zu",
+      router.RouteCount(), http::HttpRouter::kMaxRoutes,
+      router.PrometheusWorstCaseBytes(), http::HttpRouter::kMetricsRouteOutputBudget);
 
   uint32_t sweep_interval_ms = storage::KvExpirySweeper::kIntervalMs;
   fortis::base::Clock* sweep_clock = nullptr;

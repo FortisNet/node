@@ -11,6 +11,15 @@ namespace fortis::operations {
 
 // One fixed ring per route that has served a request. Route IDs are allocated
 // by the router at registration, never from a URL or from user input.
+//
+// Memory: a ring is kRetention slots of 112 bytes, 96,768 bytes, allocated on
+// the route's first recorded request and kept until the process exits. The
+// rings in use are therefore bounded by the routes that are registered, not
+// by the table: 13,063,680 bytes (12.5 MiB) if each of the 135 routes of the
+// fullest configuration has served a request. The static_assert below bounds
+// a full route table instead, 192 rings or 18,579,456 bytes, so that a larger
+// table or a larger slot has to restate the figure here and in
+// docs/resource-budgets.md.
 class ServiceTraffic {
  public:
   static constexpr int64_t kBucketMs = 5 * 60 * 1000;
@@ -38,7 +47,9 @@ class ServiceTraffic {
     int64_t epoch = -1;
     Bucket totals{};
   };
-  static_assert(sizeof(Slot) * kRetention * http::HttpRouter::kMaxRoutes <= 12 * 1024 * 1024);
+  static_assert(sizeof(Slot) == 112, "the ring size stated above and in docs/resource-budgets.md");
+  static_assert(sizeof(Slot) * kRetention * http::HttpRouter::kMaxRoutes <= 18 * 1024 * 1024,
+                "one traffic ring for every entry of the route table must stay within 18 MiB");
   std::array<std::unique_ptr<Slot[], base::StorageDeleter>, http::HttpRouter::kMaxRoutes> routes_{};
   base::Mutex mutex_;
 };

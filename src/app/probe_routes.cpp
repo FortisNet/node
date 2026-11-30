@@ -13,6 +13,7 @@
 #include "kv_runtime.h"
 #include "kv_store.h"
 #include "metrics_auth.h"
+#include "ownership.h"
 #include "price_history_batch_codec.h"
 #include "protobuf_probe.h"
 #include "storage_probe.h"
@@ -129,19 +130,21 @@ static_assert(http::HttpRouter::kMetricsRouteOutputBudget + storage::kKvCompacti
 //
 // Effects. Read-only. It never opens the KV store (RuntimeKvStoreIfOpen),
 // never touches the database or a provider, and allocates nothing beyond the
-// router's response capture. Reading compaction stats takes the KV store
+// body buffer and the router's response capture. Reading compaction stats takes the KV store
 // mutex briefly, so a scrape can wait behind a long KV critical section.
 // Every /metrics response — 200, 401, 404 and HEAD — is excluded from the
 // route counters and from the API telemetry completion hook (Dispatch), as
 // TypeScript registers the route outside its telemetry plugin; a scrape
 // never counts itself.
 //
-// Bounds. The body is built in one kMetricsOutputCapacity (64 KiB) stack
-// buffer. The router refuses at registration any route that would make a
-// saturated table exceed kMetricsRouteOutputBudget (48 KiB), and the static
-// asserts above reserve room for both appended gauge sets, so the size check
-// below is defensive: a formatting failure answers 500 {"error":"INTERNAL"}
-// rather than a truncated exposition. A missing route context also answers
+// Bounds. The body is built in one kMetricsOutputCapacity (128 KiB) buffer
+// that is allocated for the scrape and freed with it; it is too large for a
+// worker's stack frame (docs/resource-budgets.md). The router refuses at
+// registration any route that would make a saturated table exceed
+// kMetricsRouteOutputBudget (96 KiB), and the static asserts above reserve
+// room for both appended gauge sets, so the size check below is defensive: a
+// formatting failure, like a failed allocation of the buffer, answers 500
+// {"error":"INTERNAL"} rather than a truncated exposition. A missing route context also answers
 // 500 (a wiring bug, unreachable in the shipped registration).
 //
 // Intentional differences from TypeScript. The metric families are native,
@@ -182,25 +185,31 @@ void handle_metrics(int client, const http::HttpRequest& request, bool head, voi
     WriteHttpResponse(client, unauthorized, head);
     return;
   }
-  char body[http::HttpRouter::kMetricsOutputCapacity];
+  constexpr size_t capacity = http::HttpRouter::kMetricsOutputCapacity;
+  const auto storage = base::AllocateStorage<char[]>(capacity);
+  if (!storage) {
+    respond(client, 500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", head);
+    return;
+  }
+  char* const body = storage.get();
   // Guest images built with CONFIG_LIBUKALLOC_IFSTATS append fixed allocator
-  // gauges inside the same 64 KiB bound; host builds collect nothing and
+  // gauges inside the same 128 KiB bound; host builds collect nothing and
   // keep the route-only output and capacity.
   FortisGuestAllocatorStats allocator{};
   const bool has_allocator = operations::CollectGuestAllocatorSample(&allocator);
   // Compaction counters follow the routes once the process store is open
   // (a scrape never opens it).
   fortis::storage::KvStore* kv = fortis::storage::RuntimeKvStoreIfOpen();
-  const size_t route_capacity = sizeof(body) - storage::kKvCompactionMetricsMaxBytes -
+  const size_t route_capacity = capacity - storage::kKvCompactionMetricsMaxBytes -
       (has_allocator ? operations::kGuestAllocatorMetricsMaxBytes : 0);
   size_t length = context->router->RenderPrometheus(body, route_capacity);
   if (length && kv) {
     fortis::storage::KvCompactionStats compaction;
     kv->CompactionStats(&compaction);
-    if (!AppendKvCompactionMetrics(compaction, body, sizeof(body), &length)) length = 0;
+    if (!AppendKvCompactionMetrics(compaction, body, capacity, &length)) length = 0;
   }
   if (length && has_allocator &&
-      !operations::AppendGuestAllocatorMetrics(allocator, body, sizeof(body), &length)) {
+      !operations::AppendGuestAllocatorMetrics(allocator, body, capacity, &length)) {
     length = 0;
   }
   if (!length) {
