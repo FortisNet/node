@@ -10,8 +10,8 @@ The limits make the node's behavior under load predictable: when a budget is use
 | --- | --- |
 | Request | 16 KiB of headers, 512 KiB body, 12,500-byte target. On a plain connection the whole request must arrive within three seconds. Oversized headers: `431`. Oversized body: `413`. Failed allocation: `503` |
 | Request encoding | A request body with a content encoding other than identity is refused with `415` before the body is allocated. Duplicate encoding headers: `400`. Ambiguous combinations of `Transfer-Encoding` and `Content-Length` are refused |
-| HTTP admission | Four workers and 256 pending requests. A request that has waited one second is refused. Full or expired queue: `503`. The health listener has its own thread and socket queue |
-| HTTPS ingress | 256 connections, 32 concurrent handshakes, 32 concurrent uploads and 100 requests a second per client address. See [native-https.md](native-https.md#behavior-and-limits) |
+| HTTP admission | Four workers and 256 pending requests by default. `FORTIS_HTTP_MAX_WORKERS` (4 to 32) lets the pool start more workers while requests wait and retire them when unused; the queue is as large as `FORTIS_HTTPS_MAX_CONNECTIONS`. A request that has waited one second is refused. Full or expired queue: `503`. The health listener has its own thread and socket queue |
+| HTTPS ingress | 256 connections by default (`FORTIS_HTTPS_MAX_CONNECTIONS`, 64 to 4,096; about 60 KiB of memory per connection in use), 32 concurrent handshakes, 32 concurrent uploads and 100 requests a second per client address. See [native-https.md](native-https.md#behavior-and-limits) |
 | Response handoff | 16 reservations. A transferred socket has exactly one final owner. A partly written response is closed; it is never followed by a second response |
 | Captured response | 2 MiB per response from a handler that runs under the route lock |
 | Spot price query | At most 100 IDs and 4,000 UTF-16 code units, plus per-ID bounds. A valid query can be split into several provider requests because provider URLs are bounded too |
