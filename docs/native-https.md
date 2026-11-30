@@ -8,7 +8,7 @@ On a host built from [FortisNet Node OS](https://github.com/FortisNet/node-os), 
 
 `HttpsListener` ([src/app/https_listener.h](../src/app/https_listener.h)) is a single nonblocking reactor thread. It owns every public socket and TLS context.
 
-- **Handshakes and uploads stay in the reactor.** The reactor performs TLS handshakes and accumulates each request until it is complete and admitted. Only then does it queue the request for the four application workers. A slow handshake, a slow upload or an idle keep-alive connection never occupies a worker.
+- **Handshakes and uploads stay in the reactor.** The reactor performs TLS handshakes and accumulates each request until it is complete and admitted. Only then does it queue the request for the application workers. A slow handshake, a slow upload or an idle keep-alive connection never occupies a worker.
 - **Fairness.** Each reactor turn has a byte budget and an accept budget, so one busy connection cannot starve the others.
 - **Health bypass.** A complete `/healthz` request is dispatched through a separate health-only router. It does not use the application workers, the route lock or the admission queue.
 - **One parser.** The reactor uses the same `RequestParser` as the plain listener. Its `Head` entry point validates the request line and headers before any body memory is allocated.
@@ -25,7 +25,7 @@ On shutdown the node interrupts the sockets, then joins the workers, the service
 
 ## Behavior and limits
 
-The constants are in [src/app/https_listener_internal.h](../src/app/https_listener_internal.h).
+The constants are in [src/app/https_listener_internal.h](../src/app/https_listener_internal.h). Three limits are settings; their defaults are the values every host had before they became settings. See [Connection and worker ceilings](#connection-and-worker-ceilings).
 
 | Subject | Policy |
 | --- | --- |
@@ -33,19 +33,52 @@ The constants are in [src/app/https_listener_internal.h](../src/app/https_listen
 | Certificate selection | SNI equal to the configured domain selects the domain certificate. The address certificate is the default. Any other SNI is refused |
 | ALPN | `http/1.1` only. HTTP/2 is not offered |
 | Address family | IPv4 |
-| Connections | 256 in total, 224 per client address |
-| Handshakes | 32 at a time. Others wait, oldest first, inside the 256-connection limit. Three seconds from accept to completion, including waiting time |
+| Connections | 256 in total and 224 per client address by default. Both are settings: `FORTIS_HTTPS_MAX_CONNECTIONS` (64 to 4,096) and `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` (1 to the total). TLS connections and connections to the HTTP port count together |
+| Handshakes | 32 at a time. Others wait, oldest first, inside the connection limit. Three seconds from accept to completion, including waiting time |
 | Request size | 16 KiB of headers, 512 KiB body. Five seconds to receive the complete request |
 | Uploads | 32 requests with a body at a time, 8 per client address, admitted before body memory is allocated. Over the limit: `503` |
 | Request rate | 100 requests a second per client address with a burst of 400. Over the limit: `429`. `/healthz` is exempt |
-| Rate state | 512 client entries. An entry idle for 60 seconds can be reused |
+| Rate state | Two client entries per connection of the total: 512 by default. An entry idle for 60 seconds can be reused. A request from an address that finds no entry is refused with `429` |
 | Keep-alive | 15 seconds idle, at most 100 requests per connection |
-| Application requests | At most 224 admitted at a time, then the existing queue of 256 and four workers |
+| Application requests | At most the connection total less 32 admitted at a time (224 by default), then a queue as large as the connection total (256 by default) and the HTTP workers: four, or up to `FORTIS_HTTP_MAX_WORKERS` under load |
 | Framing | `Content-Length` only. `Transfer-Encoding` is refused. `Expect` is refused with `417`. A body on `GET`, `HEAD` or `OPTIONS` is refused with `405` |
 | Host | The configured domain or address, optionally with a numeric port. Anything else: `421` |
 | Reactor writes | Health, error and redirect replies written by the reactor never wait for the socket to become writable |
 
 These limits bound resource use. They do not guarantee that a new client can connect while all handshake or connection slots are in use. Connections that are already established and the separate health port keep working in that case.
+
+### Connection and worker ceilings
+
+Three settings let an operator size the listener for a host. All three are read once at startup; a value outside its range stops startup with a message that names the variable and the range.
+
+| Variable | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| `FORTIS_HTTPS_MAX_CONNECTIONS` | 256 | 64 to 4,096 | Connections the listener holds at once. The queue of admitted requests has the same size, never less than 256, in plain HTTP mode too |
+| `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` | 224, or the total less 32 if that is smaller | 1 to the total | Connections one client address may hold |
+| `FORTIS_HTTP_MAX_WORKERS` | 4 | 4 to 32 | The most HTTP workers the pool may run |
+
+Raising the total does not raise the limit per address: one address still gets 224 connections unless the second variable is set. Raise the limit per address only when many users reach the node from one address, for example behind one translating gateway. The handshake, upload and request-rate limits do not change with these settings.
+
+A total above 256 needs one file descriptor per connection. The node then raises its own soft limit on open files to the total plus 256 when the hard limit allows, and refuses to start when it does not. Give the node a hard limit of at least that value (`LimitNOFILE` in a systemd unit, `--ulimit nofile` for a container).
+
+**Workers.** Four workers always run. With `FORTIS_HTTP_MAX_WORKERS` above 4, the pool starts one more worker each time a request is queued and no worker is idle, up to the maximum. A worker that was not needed at any moment of a 30-second window retires at the end of the window, so an unused worker leaves 30 to 60 seconds after its last use, and the pool returns to four. Each worker has a 256 KiB stack. The rule is in [src/app/http_worker_scaling.h](../src/app/http_worker_scaling.h). With the default of 4 the pool never starts or retires a thread. More workers help when workers wait: for a slow client to take a response, or for a route that calls the host. Most routes run one at a time under the route lock, so more workers do not make those routes faster. A request still waits at most one second in the queue before it is refused with `503`.
+
+### Memory
+
+The memory of the listener is bounded by the connection total. A connection slot that no client uses costs about 170 bytes of tables. The cost of a connection in use:
+
+| State | Heap memory | What it is |
+| --- | --- | --- |
+| Waiting for a handshake slot | about 3.5 KiB | The connection object. No TLS buffers yet |
+| TLS connection, idle between requests | about 47 KiB with TLS 1.2, about 51 KiB with TLS 1.3 | The connection object and the Mbed TLS session. Mbed TLS keeps one input and one output record buffer of 16,765 bytes each for the whole life of a connection; the allocator of the measuring machine rounds each to about 20 KiB |
+| TLS connection with a request | the idle cost plus the request | Usually under 2 KiB. At most 16 KiB of headers and, for at most 32 uploads at a time, a 512 KiB body. A buffer can hold up to twice its content while it grows |
+| Handshake in progress | the idle cost plus a few KiB | At most 32 at a time |
+
+These figures are heap bytes in use, measured for 100 server-side connections after a full handshake and one request, with the node's Mbed TLS build (3.6.7, default record size) on a development machine. The resident memory of a running node grew by 58 KiB for each connection when a client held 1,200 TLS 1.3 connections open at once; that figure includes what the allocator needs around the buffers. The kernel's socket buffers come on top and are not part of the node's memory.
+
+For sizing, count 60 KiB of resident memory for each connection in use: about 15 MiB for 256 connections, 60 MiB for 1,024, 120 MiB for 2,048 and 240 MiB for 4,096, before uploads. An idle connection is closed after 15 seconds, so the node holds this memory only for clients that were active in the last 15 seconds.
+
+The record buffers are not reduced for idle connections. Mbed TLS can only shrink them when the client negotiates a smaller record size, which wallet clients and browsers do not, and it cannot release them while a connection stays open. A smaller output record would lower the cost by about a quarter, but it applies to every TLS connection of the process, the outbound provider connections included, and a certificate chain must fit into one record. This was judged unsafe to change without tests against real certificates and clients.
 
 Error bodies and logs contain no credentials and no request payloads. Once a minute the reactor logs totals of accepted and rejected connections, failed handshakes, expired connections and protocol refusals. It records no client addresses.
 
@@ -68,6 +101,9 @@ The listener is enabled when `FORTIS_HTTPS_CERT_DIR` is set. An invalid configur
 | `FORTIS_HTTP_REDIRECT_PORT` | Port of the plain HTTP listener. Default 8082 |
 | `FORTIS_ACME_CHALLENGE_DIR` | Directory of ACME HTTP-01 challenge files. Optional |
 | `FORTIS_HEALTH_PORT` | Port of a separate plain `/healthz` listener for the supervisor. Optional. Do not publish it |
+| `FORTIS_HTTPS_MAX_CONNECTIONS` | Connections held at once. Default 256. See [Connection and worker ceilings](#connection-and-worker-ceilings) |
+| `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` | Connections one client address may hold. Default 224 |
+| `FORTIS_HTTP_MAX_WORKERS` | The most HTTP workers. Default 4, which keeps the pool fixed |
 | `FORTIS_CA_BUNDLE_PATH` | CA bundle used to verify the node's own certificates at load time. Default `/etc/ssl/certs/ca-certificates.crt` |
 | `FORTIS_LISTEN_FDS` | `PORT=FD,...`: listeners that the host has already opened. When set, the node binds nothing itself |
 
@@ -125,7 +161,7 @@ python3 tests/portfolio_load_test.py --base-url https://node.example.org --allow
 ## Testing
 
 ```sh
-make https-unit-tests        # listener, TLS and transport unit tests
+make https-unit-tests        # listener, TLS, transport and worker pool unit tests
 make https-unit-coverage     # the same tests with a coverage report
 python3 tests/incoming_https_test.py build/fortis_node --handoff-binary build/incoming_https_fixture
 ./build/http_boundary_fuzz_test

@@ -65,6 +65,33 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     return false;
   }
 
+  // A blank value is the default, as for the other optional settings.
+  const auto bounded_setting = [&](const char* name, uint32_t minimum, uint32_t maximum, uint32_t* output) {
+    const char* text = lookup(context, name);
+    if (!text || !*text) return true;
+    double number = 0;
+    if (integral_number(text, &number) && number >= minimum && number <= maximum) {
+      *output = static_cast<uint32_t>(number);
+      return true;
+    }
+    if (error && error_capacity)
+      snprintf(error, error_capacity, "Invalid environment: %s must be an integer from %u to %u", name, minimum,
+               maximum);
+    return false;
+  };
+  if (!bounded_setting("FORTIS_HTTPS_MAX_CONNECTIONS", kHttpsMaxConnectionsMin, kHttpsMaxConnectionsHardMax,
+                       &config->https_max_connections))
+    return false;
+  config->https_max_connections_per_address =
+      config->https_max_connections - kHttpsConnectionReserve < kHttpsMaxConnectionsPerAddressDefault
+          ? config->https_max_connections - kHttpsConnectionReserve
+          : kHttpsMaxConnectionsPerAddressDefault;
+  if (!bounded_setting("FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", 1, config->https_max_connections,
+                       &config->https_max_connections_per_address))
+    return false;
+  if (!bounded_setting("FORTIS_HTTP_MAX_WORKERS", kHttpWorkersMin, kHttpWorkersHardMax, &config->http_max_workers))
+    return false;
+
   const char* kv_dir = lookup(context, "FORTIS_KV_DIR");
   if (!kv_dir || !*kv_dir) kv_dir = "/data";
   if (!copy_value(config->kv_dir, sizeof(config->kv_dir), kv_dir)) {

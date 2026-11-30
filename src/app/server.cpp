@@ -38,9 +38,12 @@
 #include "stdlib_check.h"
 #include "token_prices_route.h"
 
+#include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <fcntl.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -60,6 +63,46 @@ namespace {
 // on every exit path without deallocating the static storage.
 http::HttpRouter g_public_router;
 alignas(http::HttpResponseHandoff) unsigned char g_response_handoff_storage[sizeof(http::HttpResponseHandoff)];
+
+static_assert(config::kHttpsMaxConnectionsDefault == HttpsLimits{}.max_connections &&
+                  config::kHttpsMaxConnectionsPerAddressDefault == HttpsLimits{}.max_connections_per_address &&
+                  config::kHttpsMaxConnectionsMin == HttpsLimits::kMinConnections &&
+                  config::kHttpsMaxConnectionsHardMax == HttpsLimits::kMaxConnections &&
+                  config::kHttpsMaxConnectionsHardMax == kPendingConnectionHardMax &&
+                  config::kHttpWorkersMin == kHttpWorkerCount && config::kHttpWorkersHardMax == kHttpWorkerHardMax,
+              "The configuration bounds must match the listener's");
+
+// Descriptors the process needs besides client connections: listeners, store
+// files, provider sockets, pipes and the standard streams.
+constexpr rlim_t kDescriptorReserve = 256;
+
+// A connection ceiling above the default needs that many descriptors. Raise
+// the soft limit to cover it when the hard limit allows; otherwise refuse to
+// start, because the node would run out of descriptors far below the ceiling
+// the operator asked for. The default ceiling changes nothing here.
+bool ReserveDescriptors(uint32_t max_connections) {
+  if (max_connections <= config::kHttpsMaxConnectionsDefault) return true;
+  const rlim_t needed = static_cast<rlim_t>(max_connections) + kDescriptorReserve;
+  rlimit limit{};
+  if (getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+    fortis::base::LogErrno(fortis::base::LogLevel::kError, "app", "getrlimit", errno);
+    return false;
+  }
+  if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur >= needed) return true;
+  const rlim_t previous = limit.rlim_cur;
+  limit.rlim_cur = limit.rlim_max == RLIM_INFINITY || limit.rlim_max >= needed ? needed : limit.rlim_max;
+  if (limit.rlim_cur >= needed && setrlimit(RLIMIT_NOFILE, &limit) == 0) {
+    fortis::base::LogInfo("app", "Raised the open file limit from %llu to %llu for %u connections",
+                          static_cast<unsigned long long>(previous), static_cast<unsigned long long>(needed),
+                          max_connections);
+    return true;
+  }
+  fortis::base::LogError("app",
+                         "FORTIS_HTTPS_MAX_CONNECTIONS=%u needs an open file limit of %llu; the hard limit is %llu",
+                         max_connections, static_cast<unsigned long long>(needed),
+                         static_cast<unsigned long long>(limit.rlim_max));
+  return false;
+}
 
 // End the object lifetime; its destructor stops the writers idempotently.
 struct HandoffStorageDeleter {
@@ -273,8 +316,16 @@ int Application::Run(int argc, char** argv) {
     return 2;
   }
 
+  // The queue of admitted requests is as large as the connection ceiling,
+  // and never smaller than it was before the ceiling became a setting.
+  const size_t pending_capacity =
+      std::max<size_t>(config.https_max_connections, app::kPendingConnectionCapacity);
+  if (!ReserveDescriptors(config.https_max_connections)) {
+    stop_planes();
+    return 2;
+  }
   app::InstallShutdownSignals();
-  const int server = app::ListenOnPort(port, static_cast<int>(app::kPendingConnectionCapacity));
+  const int server = app::ListenOnPort(port, static_cast<int>(pending_capacity));
   if (server < 0) {
     fortis::base::LogErrno(fortis::base::LogLevel::kError, "app", "bind/listen", errno);
     stop_planes();
@@ -387,10 +438,12 @@ int Application::Run(int argc, char** argv) {
   if (!composition.StartSweepers(sweep_interval_ms, sweep_clock))
     return fail("Failed to start the KV expiry sweeper");
   worker_pool.router = &router;
+  if (!app::ConfigureHttpWorkers(&worker_pool, pending_capacity, config.http_max_workers))
+    return fail("Failed to size the HTTP worker pool");
   shutdown.WorkersStarting();
   const size_t started_workers = app::StartHttpWorkers(&worker_pool);
   if (started_workers != app::kHttpWorkerCount) {
-    fortis::base::LogError("app", "Failed to start the fixed HTTP worker pool (%zu/%zu)",
+    fortis::base::LogError("app", "Failed to start the HTTP worker pool (%zu/%zu)",
             started_workers, app::kHttpWorkerCount);
     return fail(nullptr);
   }
@@ -403,8 +456,8 @@ int Application::Run(int argc, char** argv) {
       (!health.router.Add("GET", "/healthz", app::HandleProbe, &g_module_configs.probes) ||
        (config.health_port && !health.Start(config.health_port))))
     return fail("Failed to start isolated health listener");
-  fortis::base::LogInfo("app", "HTTP admission: workers=%zu pending=%zu health_port=%u",
-          started_workers, app::kPendingConnectionCapacity, config.health_port);
+  fortis::base::LogInfo("app", "HTTP admission: workers=%zu max_workers=%u pending=%zu health_port=%u",
+          started_workers, config.http_max_workers, pending_capacity, config.health_port);
   printf("fortis_node probe listening on port %d\n", port);
   fflush(stdout);
 
@@ -420,7 +473,10 @@ int Application::Run(int argc, char** argv) {
   bool accept_failed = false;
   if (HttpsListener::Enabled()) {
     https = std::make_unique<HttpsListener>();
-    if (!https->Start(server, worker_pool, health.router)) {
+    app::HttpsLimits limits;
+    limits.max_connections = config.https_max_connections;
+    limits.max_connections_per_address = config.https_max_connections_per_address;
+    if (!https->Start(server, worker_pool, health.router, limits)) {
       fortis::base::LogError("https", "Native HTTPS configuration refused");
       shutdown.Complete();
       return 2;

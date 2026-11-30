@@ -140,8 +140,9 @@ void SweepPlayIntegrityRuntimeCache();
 
 // ---- Route admission -----------------------------------------------------------
 //
-// POST /v1/devices runs on one of main.cpp's kHttpWorkerCount (4) HTTP
-// workers, outside the router's handler mutex, and a Play enrollment holds
+// POST /v1/devices runs on one of the HTTP workers, of which
+// kHttpWorkerCount (4) always run (more only when FORTIS_HTTP_MAX_WORKERS
+// allows it), outside the router's handler mutex, and a Play enrollment holds
 // its worker for the whole Google exchange (up to kPlayDecodeDeadlineMs,
 // 25 s, during an outage). If every worker held one, nothing else, not even
 // /healthz, would be served until Google answered. The route therefore admits
@@ -149,7 +150,7 @@ void SweepPlayIntegrityRuntimeCache();
 //
 //   kPlayEnrollRouteMaxConcurrent (3) < kHttpWorkerCount (4)
 //     at least one worker is never waiting on Google (static_assert in
-//     main.cpp, where the worker count lives);
+//     http_listener.cpp, where the worker count lives);
 //   kPlayEnrollRouteMaxConcurrent (3) <= kPlayDecodeMaxConcurrent (4)
 //     the route, not the client, is the binding limit for HTTP. The client's
 //     own four-slot cap stays as defence in depth and for non-HTTP callers

@@ -82,7 +82,7 @@ Shutdown runs on `SIGTERM` or `SIGINT` in the opposite order ([src/app/applicati
 
 The node has two ingress modes.
 
-- **Built-in HTTPS.** When `FORTIS_HTTPS_CERT_DIR` is set, one nonblocking reactor thread accepts connections, performs TLS handshakes with Mbed TLS and reads each request completely before any worker sees it. It limits connections, handshakes, uploads and request rate per client address. A second port serves ACME challenge files and redirects to HTTPS. See [docs/native-https.md](native-https.md).
+- **Built-in HTTPS.** When `FORTIS_HTTPS_CERT_DIR` is set, one nonblocking reactor thread accepts connections, performs TLS handshakes with Mbed TLS and reads each request completely before any worker sees it. It limits connections, handshakes, uploads and request rate per client address. The connection limits are settings with a default of 256 in total. A second port serves ACME challenge files and redirects to HTTPS. See [docs/native-https.md](native-https.md).
 - **Plain HTTP.** Without that variable, the main thread accepts connections and queues the sockets. This mode is for development and tests, or for a private listener behind another TLS endpoint.
 
 The listening sockets are either bound by the node or passed in already open by the host through `FORTIS_LISTEN_FDS` ([src/app/http_listener.h](../src/app/http_listener.h)).
@@ -90,7 +90,11 @@ The listening sockets are either bound by the node or passed in already open by 
 ### 4.2 Admission and dispatch
 
 - Accepted work waits in a bounded ring. A full queue or an expired
-  entry receives `503`. Find the queue size and worker count in
+  entry receives `503`. Four workers and a queue of 256 are the
+  defaults; `FORTIS_HTTP_MAX_WORKERS` lets the pool grow under load and
+  `FORTIS_HTTPS_MAX_CONNECTIONS` sizes the queue
+  ([native-https.md](native-https.md#connection-and-worker-ceilings)).
+  Find the constants in
   [http_listener.h](../src/app/http_listener.h) and the admission
   deadline in [http_server.cpp](../src/http/http_server.cpp). Use the
   checkout that built the deployed release when checking a limit.
