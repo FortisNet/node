@@ -221,6 +221,7 @@
         "operations/benchmark_reports.inc",
         "operations/dashboard_page.inc",
         "operations/telemetry_aggregate.h",
+        "operations/wireguard_gate.h",
         "operations/node_home.inc",
         "operations/node_assets.inc",
         "operations/release_page.inc"

@@ -166,11 +166,22 @@ the replacement key.
 
 Node OS sets the delegation flag and retains operator controls. A host block
 prevents a device from re-enrolling. In the application, distinguish a missing
-or expired lease, an operator refusal, and an unavailable helper. A request
-waits up to 750 ms for the helper. After a request times out, the node
-answers `503 WIREGUARD_UNAVAILABLE` at once for the next two seconds and then
-lets one request try the helper again, so a stalled helper holds at most one
-HTTP worker at a time. An enrollment that timed out may still have been
-applied. Repeat it with the same key to read the lease. WireGuard
-connection timeouts alone do not distinguish those outcomes.
+or expired lease, an operator refusal, and an unavailable helper. At most two requests wait for the helper at the same time, each up to
+750 ms, and further requests get `503 WIREGUARD_UNAVAILABLE` at once. After a
+request times out, the node answers `503` at once for two seconds and then
+lets one request try the helper again. Only that request can end the pause,
+so a stalled helper holds at most two HTTP workers at first and one afterwards.
+An enrollment that timed out may still have been applied. Repeat it with the
+same key to read the lease.
+
+In delegated mode the host can make a device wait between two fresh leases.
+The enrollment then returns `429 WIREGUARD_ENROLL_COOLDOWN` with `Retry-After`.
+Repeating an enrollment for a lease the device already holds is never delayed.
+When a device is revoked through `POST /v1/devices/revoke`, the node asks the
+host to end that device's lease in either mode. This is best effort. The
+lease also ends at its own deadline.
+
+`/wireguard.json` holds the current counters and the current five-minute
+bucket. `/wireguard-history.json` holds the closed buckets and changes once
+per bucket.
 [WireGuard host setup and limits](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md)
