@@ -172,7 +172,8 @@ bool is_surrogate(uint32_t cp) { return cp >= 0xD800 && cp <= 0xDFFF; }
 // The node's case mapping (codec/ascii_case.h) over UTF-16 units: only A-Z
 // and a-z change, every other unit is kept, so the length never changes.
 U16 case_map(U16 text, Arena* arena, bool upper) {
-  const uint16_t first = upper ? 'a' : 'A', last = upper ? 'z' : 'Z';
+  const char16_t first = upper ? u'a' : u'A';
+  const char16_t last = upper ? u'z' : u'Z';
   // Fast path: nothing to change returns the input view.
   size_t first_change = text.length;
   for (size_t i = 0; i < text.length; ++i) {
