@@ -20,6 +20,15 @@ constexpr uint32_t kHttpsMaxConnectionsPerAddressDefault = 224;
 constexpr uint32_t kHttpsConnectionReserve = 32;
 constexpr uint32_t kHttpWorkersMin = 4;
 constexpr uint32_t kHttpWorkersHardMax = 32;
+// The worker maximum of a host that does not set one: four per processor,
+// at least 8 and at most 32. Extra workers exist only while requests wait,
+// so the figure bounds a burst, not the steady state. The smallest host can
+// double its pool, and a larger one gets room in step with its size.
+constexpr uint32_t AutoHttpMaxWorkers(long processors) {
+  const long wanted = (processors < 1 ? 1 : processors) * 4;
+  return wanted < 8 ? 8 : wanted > static_cast<long>(kHttpWorkersHardMax) ? kHttpWorkersHardMax
+                                                                          : static_cast<uint32_t>(wanted);
+}
 
 struct NativeConfig : ProviderRuntimeConfig {
   // TypeScript PORT defaults to 8788. QEMU development launchers set PORT=8080
@@ -41,7 +50,8 @@ struct NativeConfig : ProviderRuntimeConfig {
   // FORTIS_HTTP_MAX_WORKERS: the most HTTP workers the pool may run, an
   // integer from 4 to 32. Four always run; more start while accepted requests
   // wait and every worker is busy, and retire when unused. Unset or blank
-  // keeps 4: the pool stays fixed, as it was.
+  // takes the maximum from the machine (AutoHttpMaxWorkers). 4 keeps the
+  // pool fixed.
   uint32_t http_max_workers = kHttpWorkersMin;
   char kv_dir[1024]{};
   // Read-only controller-owned public snapshots; absent on unmanaged/native guest runs.

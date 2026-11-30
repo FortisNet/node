@@ -90,8 +90,9 @@ The listening sockets are either bound by the node or passed in already open by 
 ### 4.2 Admission and dispatch
 
 - Accepted work waits in a bounded ring. A full queue or an expired
-  entry receives `503`. Four workers and a queue of 256 are the
-  defaults; `FORTIS_HTTP_MAX_WORKERS` lets the pool grow under load and
+  entry receives `503`. Four workers always run and the queue holds 256
+  by default. The pool grows under load up to `FORTIS_HTTP_MAX_WORKERS`,
+  which follows the number of processors when it is not set, and
   `FORTIS_HTTPS_MAX_CONNECTIONS` sizes the queue
   ([native-https.md](native-https.md#connection-and-worker-ceilings)).
   Find the constants in

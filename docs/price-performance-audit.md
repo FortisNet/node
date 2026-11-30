@@ -9,7 +9,7 @@ The current design is described in [price-snapshot.md](price-snapshot.md), [pric
 ```mermaid
 flowchart TB
   subgraph HTTP["HTTP"]
-    A["Pending queue, 256 by default"] --> W["4 workers by default"]
+    A["Pending queue, 256 by default"] --> W["4 workers, more under load"]
     H["Response handoff: 16 slots, 2 writers, 504 at the deadline"]
   end
   subgraph SNAP["Snapshot route, no route lock"]
@@ -69,7 +69,7 @@ Decision: keep this behavior, and add independent fallback providers ([price-pro
 
 **5. Snapshot authorization had its own limit of two concurrent requests.** During a burst this limit refused requests that would have been cache hits.
 
-Decision: the limit was removed. The pool of HTTP workers already bounds concurrent authorization: four by default, or the value of `FORTIS_HTTP_MAX_WORKERS` on a host that raises it. Snapshot and spot reads share one authorization cache with a 30-second lifetime, bound to the store generation and invalidated by rotation and revocation.
+Decision: the limit was removed. The pool of HTTP workers already bounds concurrent authorization: at most `FORTIS_HTTP_MAX_WORKERS`, which is four per processor (from 8 to 32) on a host that does not set it. Snapshot and spot reads share one authorization cache with a 30-second lifetime, bound to the store generation and invalidated by rotation and revocation.
 
 **6. Price writes and device authorization shared one store.** Each write syncs the file while holding the store mutex, and reads wait for that mutex. Price cache writes therefore delayed authorization, and the reverse.
 

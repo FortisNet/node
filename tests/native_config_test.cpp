@@ -36,19 +36,27 @@ int main() try {
   char error[256]{};
   assert(load(nullptr, 0, &config, error));
   assert(config.port == kDefaultPort);
-  // Connection and worker ceilings: unset keeps what every host had.
+  // Connection ceilings: unset keeps what every host had. The worker maximum
+  // follows the machine: four per processor, from 8 to 32.
+  const uint32_t automatic = AutoHttpMaxWorkers(sysconf(_SC_NPROCESSORS_ONLN));
   assert(config.https_max_connections == 256 && config.https_max_connections_per_address == 224 &&
-         config.http_max_workers == 4);
+         config.http_max_workers == automatic && automatic >= 8 && automatic <= 32);
+  static_assert(AutoHttpMaxWorkers(1) == 8 && AutoHttpMaxWorkers(2) == 8 && AutoHttpMaxWorkers(4) == 16 &&
+                AutoHttpMaxWorkers(8) == 32 && AutoHttpMaxWorkers(64) == 32 && AutoHttpMaxWorkers(0) == 8 &&
+                AutoHttpMaxWorkers(-1) == 8);
   {
     NativeConfig limits{};
     const Entry blank[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", ""}, {"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", ""},
                            {"FORTIS_HTTP_MAX_WORKERS", ""}};
     assert(load(blank, 3, &limits, error) && limits.https_max_connections == 256 &&
-           limits.https_max_connections_per_address == 224 && limits.http_max_workers == 4);
+           limits.https_max_connections_per_address == 224 && limits.http_max_workers == automatic);
+    // Four keeps the pool fixed, as it was before it could grow.
+    const Entry fixed[] = {{"FORTIS_HTTP_MAX_WORKERS", "4"}};
+    assert(load(fixed, 1, &limits, error) && limits.http_max_workers == 4);
     // A larger total alone does not let one address take more than before.
     const Entry raised[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", "2048"}};
     assert(load(raised, 1, &limits, error) && limits.https_max_connections == 2048 &&
-           limits.https_max_connections_per_address == 224 && limits.http_max_workers == 4);
+           limits.https_max_connections_per_address == 224 && limits.http_max_workers == automatic);
     // A smaller total keeps 32 slots that one address cannot take.
     const Entry lowered[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", "64"}};
     assert(load(lowered, 1, &limits, error) && limits.https_max_connections == 64 &&

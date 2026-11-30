@@ -55,13 +55,13 @@ Three settings let an operator size the listener for a host. All three are read 
 | --- | --- | --- | --- |
 | `FORTIS_HTTPS_MAX_CONNECTIONS` | 256 | 64 to 4,096 | Connections the listener holds at once. The queue of admitted requests has the same size, never less than 256, in plain HTTP mode too |
 | `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` | 224, or the total less 32 if that is smaller | 1 to the total | Connections one client address may hold |
-| `FORTIS_HTTP_MAX_WORKERS` | 4 | 4 to 32 | The most HTTP workers the pool may run |
+| `FORTIS_HTTP_MAX_WORKERS` | Four per processor, at least 8 and at most 32 | 4 to 32 | The most HTTP workers the pool may run. `4` keeps the pool fixed |
 
 Raising the total does not raise the limit per address: one address still gets 224 connections unless the second variable is set. Raise the limit per address only when many users reach the node from one address, for example behind one translating gateway. The handshake, upload and request-rate limits do not change with these settings.
 
 A total above 256 needs one file descriptor per connection. The node then raises its own soft limit on open files to the total plus 256 when the hard limit allows, and refuses to start when it does not. Give the node a hard limit of at least that value (`LimitNOFILE` in a systemd unit, `--ulimit nofile` for a container).
 
-**Workers.** Four workers always run. With `FORTIS_HTTP_MAX_WORKERS` above 4, the pool starts one more worker each time a request is queued and no worker is idle, up to the maximum. A worker that was not needed at any moment of a 30-second window retires at the end of the window, so an unused worker leaves 30 to 60 seconds after its last use, and the pool returns to four. Each worker has a 256 KiB stack. The rule is in [src/app/http_worker_scaling.h](../src/app/http_worker_scaling.h). With the default of 4 the pool never starts or retires a thread. More workers help when workers wait: for a slow client to take a response, or for a route that calls the host. Most routes run one at a time under the route lock, so more workers do not make those routes faster. A request still waits at most one second in the queue before it is refused with `503`.
+**Workers.** Four workers always run. Without `FORTIS_HTTP_MAX_WORKERS` the maximum follows the machine: four per processor, at least 8 and at most 32, so a host with one or two processors may run 8 and one with four may run 16. With a maximum above 4, the pool starts one more worker each time a request is queued and no worker is idle, up to the maximum. A worker that was not needed at any moment of a 30-second window retires at the end of the window, so an unused worker leaves 30 to 60 seconds after its last use, and the pool returns to four. Each worker has a 256 KiB stack. The rule is in [src/app/http_worker_scaling.h](../src/app/http_worker_scaling.h). With a maximum of 4 the pool never starts or retires a thread. More workers help when workers wait: for a slow client to take a response, or for a route that calls the host. Most routes run one at a time under the route lock, so more workers do not make those routes faster. A request still waits at most one second in the queue before it is refused with `503`.
 
 ### Memory
 
@@ -103,7 +103,7 @@ The listener is enabled when `FORTIS_HTTPS_CERT_DIR` is set. An invalid configur
 | `FORTIS_HEALTH_PORT` | Port of a separate plain `/healthz` listener for the supervisor. Optional. Do not publish it |
 | `FORTIS_HTTPS_MAX_CONNECTIONS` | Connections held at once. Default 256. See [Connection and worker ceilings](#connection-and-worker-ceilings) |
 | `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` | Connections one client address may hold. Default 224 |
-| `FORTIS_HTTP_MAX_WORKERS` | The most HTTP workers. Default 4, which keeps the pool fixed |
+| `FORTIS_HTTP_MAX_WORKERS` | The most HTTP workers. Default: four per processor, from 8 to 32. `4` keeps the pool fixed |
 | `FORTIS_CA_BUNDLE_PATH` | CA bundle used to verify the node's own certificates at load time. Default `/etc/ssl/certs/ca-certificates.crt` |
 | `FORTIS_LISTEN_FDS` | `PORT=FD,...`: listeners that the host has already opened. When set, the node binds nothing itself |
 

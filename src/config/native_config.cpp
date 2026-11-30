@@ -89,6 +89,14 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
   if (!bounded_setting("FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", 1, config->https_max_connections,
                        &config->https_max_connections_per_address))
     return false;
+#if defined(FORTIS_UNIKRAFT)
+  // The guest's socket table is sized at build time for the fixed pool.
+  config->http_max_workers = kHttpWorkersMin;
+#else
+  // Without the setting the maximum follows the machine, so a host grows its
+  // pool under load without being configured for it.
+  config->http_max_workers = AutoHttpMaxWorkers(sysconf(_SC_NPROCESSORS_ONLN));
+#endif
   if (!bounded_setting("FORTIS_HTTP_MAX_WORKERS", kHttpWorkersMin, kHttpWorkersHardMax, &config->http_max_workers))
     return false;
 
