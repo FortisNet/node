@@ -9,8 +9,15 @@
 
 namespace fortis::config {
 
-// Bounds of the worker setting below. src/app checks at compile time that
-// they agree with the listener's own constants.
+// Bounds of the connection and worker settings below. src/app checks at
+// compile time that they agree with the listener's own constants.
+constexpr uint32_t kHttpsMaxConnectionsDefault = 256;
+constexpr uint32_t kHttpsMaxConnectionsMin = 64;
+constexpr uint32_t kHttpsMaxConnectionsHardMax = 4096;
+constexpr uint32_t kHttpsMaxConnectionsPerAddressDefault = 224;
+// Connection slots that one client address cannot take unless the operator
+// sets the per-address limit explicitly.
+constexpr uint32_t kHttpsConnectionReserve = 32;
 constexpr uint32_t kHttpWorkersMin = 4;
 constexpr uint32_t kHttpWorkersHardMax = 32;
 
@@ -19,6 +26,18 @@ struct NativeConfig : ProviderRuntimeConfig {
   // explicitly to preserve the repository's published probe port.
   uint16_t port = 8788;
   uint16_t health_port = 0;
+  // FORTIS_HTTPS_MAX_CONNECTIONS: how many connections the built-in HTTPS
+  // listener holds at once (TLS and plain redirect connections together), an
+  // integer from 64 to 4096. The queue of admitted requests has the same
+  // size (never below 256), in plain HTTP mode too. Unset or blank keeps
+  // 256. Each connection in use costs memory (docs/native-https.md, "Memory"),
+  // so raising it is the operator's choice.
+  uint32_t https_max_connections = kHttpsMaxConnectionsDefault;
+  // FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS: how many of them one client
+  // address may hold, an integer from 1 to the total. Unset or blank keeps
+  // 224, or the total less 32 when that is smaller: a larger total alone does
+  // not let one address take more than before.
+  uint32_t https_max_connections_per_address = kHttpsMaxConnectionsPerAddressDefault;
   // FORTIS_HTTP_MAX_WORKERS: the most HTTP workers the pool may run, an
   // integer from 4 to 32. Four always run; more start while accepted requests
   // wait and every worker is busy, and retire when unused. Unset or blank

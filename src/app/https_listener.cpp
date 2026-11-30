@@ -340,6 +340,22 @@ Ingress::~Ingress() {
                 static_cast<unsigned long long>(protocol_refusals));
 }
 
+bool Ingress::Configure(const HttpsLimits& limits) {
+  if (limits.max_connections < HttpsLimits::kMinConnections || limits.max_connections > HttpsLimits::kMaxConnections ||
+      limits.max_connections_per_address == 0 || limits.max_connections_per_address > limits.max_connections)
+    return false;
+  if (std::any_of(connections.begin(), connections.end(), [](const auto& connection) { return connection != nullptr; }))
+    return false;
+  // Every connection registers its transport, so the registry needs one entry
+  // per slot. It only grows: a smaller limit keeps the default table.
+  if (!http::ReserveHttpTransports(limits.max_connections)) return false;
+  connections = std::vector<std::unique_ptr<Connection>>(limits.max_connections);
+  rates = std::vector<Rate>(limits.max_connections * kRateEntriesPerConnection);
+  per_client_connections = limits.max_connections_per_address;
+  application_requests = limits.max_connections - kConnectionReserve;
+  return true;
+}
+
 bool Ingress::Reload() {
   size_t free_slot = generations.size();
   for (size_t i = 0; i < generations.size(); ++i)
@@ -525,7 +541,7 @@ void Ingress::Dispatch(Connection& connection) {
   base::LockGuard lock(pool->mutex);
   // The worker reads reactor_response only after this lock is released.
   connection.reactor_response = false;
-  if (admitted >= kApplicationRequests || connection.peer.size() >= INET_ADDRSTRLEN ||
+  if (admitted >= application_requests || connection.peer.size() >= INET_ADDRSTRLEN ||
       !QueueHttpConnection(pool, connection.fd, connection.peer.c_str())) {
     connection.reactor_response = true;
     Answer(connection, 503, "Service Unavailable");
@@ -610,7 +626,7 @@ void Ingress::Accept(int server, bool encrypted) {
       }
       if (connections[i]->peer == address) ++count;
     }
-    if (free_slot == connections.size() || count >= kPerClientConnections) {
+    if (free_slot == connections.size() || count >= per_client_connections) {
       ++rejected;
       continue;
     }
@@ -673,10 +689,9 @@ bool Ingress::Run(AdmissionGate* gate) {
     const uint64_t now = now_ms();
     Reap(now);
     ScheduleHandshakes(now);
-    // Spell out the full capacity: Cppcheck 2.13 loses the +3 in a
-    // std::array template argument. Keep the real bound compiler-checked.
-    static_assert(kConnections + 3 == 259);
-    std::array<pollfd, 259> sockets{};
+    // The poll set is a member: its size follows the configured limit and it
+    // stays off the reactor's stack.
+    sockets.assign(connections.size() + 3, pollfd{});
     sockets[0] = {gate ? gate->Listener(listener) : listener, POLLIN, 0};
     sockets[1] = {redirect.get(), POLLIN, 0};
     sockets[2] = {completions.ReadFd(), POLLIN, 0};
@@ -743,9 +758,15 @@ bool Ingress::Run(AdmissionGate* gate) {
 HttpsListener::HttpsListener() : impl_(std::make_unique<https_detail::Ingress>()) {}
 HttpsListener::~HttpsListener() = default;
 bool HttpsListener::Enabled() { return !https_detail::environment("FORTIS_HTTPS_CERT_DIR").empty(); }
-bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& health) {
+bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& health, const HttpsLimits& limits) {
   if (impl_->started) return false;
   impl_->started = true;
+  try {
+    if (!impl_->Configure(limits)) return false;
+  } catch (const std::bad_alloc&) {
+    base::LogError("https", "Ingress allocation failed");
+    return false;
+  }
   impl_->listener = listener;
   impl_->pool = &pool;
   impl_->health = &health;
@@ -775,7 +796,9 @@ bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& 
     if (impl_->challenges.get() < 0) return false;
   }
   impl_->ready = true;
-  base::LogInfo("https", "Native HTTP/1.1 TLS ingress enabled; connections=256 handshakes=32 uploads=32");
+  base::LogInfo(
+      "https", "Native HTTP/1.1 TLS ingress enabled; connections=%zu per_address=%zu handshakes=%zu uploads=%zu",
+      impl_->connections.size(), impl_->per_client_connections, https_detail::kHandshakes, https_detail::kUploads);
   return true;
 }
 bool HttpsListener::Run(AdmissionGate* gate) {

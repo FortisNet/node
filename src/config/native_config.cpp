@@ -79,6 +79,16 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
                maximum);
     return false;
   };
+  if (!bounded_setting("FORTIS_HTTPS_MAX_CONNECTIONS", kHttpsMaxConnectionsMin, kHttpsMaxConnectionsHardMax,
+                       &config->https_max_connections))
+    return false;
+  config->https_max_connections_per_address =
+      config->https_max_connections - kHttpsConnectionReserve < kHttpsMaxConnectionsPerAddressDefault
+          ? config->https_max_connections - kHttpsConnectionReserve
+          : kHttpsMaxConnectionsPerAddressDefault;
+  if (!bounded_setting("FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", 1, config->https_max_connections,
+                       &config->https_max_connections_per_address))
+    return false;
   if (!bounded_setting("FORTIS_HTTP_MAX_WORKERS", kHttpWorkersMin, kHttpWorkersHardMax, &config->http_max_workers))
     return false;
 

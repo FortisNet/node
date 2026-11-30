@@ -56,8 +56,8 @@ class HttpWorkerScaler {
     return running < limits_.maximum && queued > idle;
   }
 
-  // Call whenever the spare capacity may have dropped: after a request was
-  // queued and after a worker took one.
+  // Call whenever the spare capacity may have dropped, which is when a
+  // request is queued. A worker that takes a request leaves it unchanged.
   void Observe(size_t running, size_t busy, size_t queued) {
     least_spare_ = std::min(least_spare_, Spare(running, busy, queued));
   }

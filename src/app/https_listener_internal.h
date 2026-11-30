@@ -29,11 +29,17 @@
 #include <vector>
 
 namespace fortis::app::https_detail {
-constexpr size_t kConnections = 256;
+// Defaults of the limits that HttpsLimits can change (https_listener.h).
+constexpr size_t kConnections = HttpsLimits{}.max_connections;
+constexpr size_t kPerClientConnections = HttpsLimits{}.max_connections_per_address;
+// Connection slots that admitted application requests never use: they stay
+// free for handshakes, health checks and requests that are still arriving.
+constexpr size_t kConnectionReserve = 32;
+constexpr size_t kApplicationRequests = kConnections - kConnectionReserve;
+// Rate entries per connection slot: 512 for the default 256 connections.
+constexpr size_t kRateEntriesPerConnection = 2;
 constexpr size_t kHandshakes = 32;
-constexpr size_t kApplicationRequests = 224;
 constexpr size_t kUploads = 32;
-constexpr size_t kPerClientConnections = 224;
 constexpr size_t kPerClientUploads = 8;
 constexpr uint64_t kHandshakeMs = 3000;
 constexpr uint64_t kRequestMs = 5000;
@@ -151,13 +157,17 @@ struct Ingress {
   std::string ip;
   std::shared_ptr<TlsConfiguration> configuration;
   std::array<std::weak_ptr<TlsConfiguration>, kMaxCertificateGenerations> generations;
-  std::array<std::unique_ptr<Connection>, kConnections> connections;
+  // Fixed after Configure: the reactor never resizes these while it serves.
+  size_t per_client_connections = kPerClientConnections;
+  size_t application_requests = kApplicationRequests;
+  std::vector<std::unique_ptr<Connection>> connections = std::vector<std::unique_ptr<Connection>>(kConnections);
   struct Rate {
     std::string peer;
     double tokens = 400;
     uint64_t updated = 0;
   };
-  std::array<Rate, 512> rates;
+  std::vector<Rate> rates = std::vector<Rate>(kConnections * kRateEntriesPerConnection);
+  std::vector<pollfd> sockets;  // Reactor-only poll set, one per connection plus three.
   uint64_t accepted = 0;
   uint64_t rejected = 0;
   uint64_t handshake_failures = 0;
@@ -165,6 +175,10 @@ struct Ingress {
   uint64_t protocol_refusals = 0;
   uint64_t next_summary = 0;
   ~Ingress();
+  // Sizes the connection table, the rate table and the transport registry.
+  // Before the first connection only. False when a limit is out of range or
+  // the registry is in use; throws std::bad_alloc when memory is short.
+  bool Configure(const HttpsLimits& limits);
   bool Reload();
   bool RateAllowed(const std::string& peer, uint64_t now);
   void Answer(Connection& connection, int status, const char* reason, const char* body = "");

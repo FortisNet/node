@@ -36,14 +36,46 @@ int main() try {
   char error[256]{};
   assert(load(nullptr, 0, &config, error));
   assert(config.port == kDefaultPort);
-  // The worker ceiling: unset keeps the fixed pool every host had.
-  assert(config.http_max_workers == 4);
+  // Connection and worker ceilings: unset keeps what every host had.
+  assert(config.https_max_connections == 256 && config.https_max_connections_per_address == 224 &&
+         config.http_max_workers == 4);
   {
     NativeConfig limits{};
-    const Entry blank[] = {{"FORTIS_HTTP_MAX_WORKERS", ""}};
-    assert(load(blank, 1, &limits, error) && limits.http_max_workers == 4);
-    const Entry raised[] = {{"FORTIS_HTTP_MAX_WORKERS", " 32 "}};
-    assert(load(raised, 1, &limits, error) && limits.http_max_workers == 32);
+    const Entry blank[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", ""}, {"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", ""},
+                           {"FORTIS_HTTP_MAX_WORKERS", ""}};
+    assert(load(blank, 3, &limits, error) && limits.https_max_connections == 256 &&
+           limits.https_max_connections_per_address == 224 && limits.http_max_workers == 4);
+    // A larger total alone does not let one address take more than before.
+    const Entry raised[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", "2048"}};
+    assert(load(raised, 1, &limits, error) && limits.https_max_connections == 2048 &&
+           limits.https_max_connections_per_address == 224 && limits.http_max_workers == 4);
+    // A smaller total keeps 32 slots that one address cannot take.
+    const Entry lowered[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", "64"}};
+    assert(load(lowered, 1, &limits, error) && limits.https_max_connections == 64 &&
+           limits.https_max_connections_per_address == 32);
+    const Entry all[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", "4096"}, {"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", "4096"},
+                         {"FORTIS_HTTP_MAX_WORKERS", " 32 "}};
+    assert(load(all, 3, &limits, error) && limits.https_max_connections == 4096 &&
+           limits.https_max_connections_per_address == 4096 && limits.http_max_workers == 32);
+    const Entry per_address_only[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", "1"}};
+    assert(load(per_address_only, 1, &limits, error) && limits.https_max_connections == 256 &&
+           limits.https_max_connections_per_address == 1);
+    for (const char* refused : {"63", "4097", "0", "-1", "256.5", "many", "1e9", "256 connections"}) {
+      const Entry total[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", refused}};
+      assert(!load(total, 1, &limits, error));
+      assert(strstr(error, "FORTIS_HTTPS_MAX_CONNECTIONS must be an integer from 64 to 4096"));
+    }
+    for (const char* refused : {"0", "257", "-3", "x"}) {
+      const Entry per_address[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", refused}};
+      assert(!load(per_address, 1, &limits, error));
+      assert(strstr(error, "FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS must be an integer from 1 to 256"));
+    }
+    // The per-address bound follows the configured total.
+    const Entry above_total[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", "512"},
+                                 {"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", "513"}};
+    assert(!load(above_total, 2, &limits, error) && strstr(error, "from 1 to 512"));
+    const Entry at_total[] = {above_total[0], {"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", "512"}};
+    assert(load(at_total, 2, &limits, error) && limits.https_max_connections_per_address == 512);
     for (const char* refused : {"3", "33", "0", "four", "4.5"}) {
       const Entry workers[] = {{"FORTIS_HTTP_MAX_WORKERS", refused}};
       assert(!load(workers, 1, &limits, error));
