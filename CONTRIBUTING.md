@@ -27,8 +27,8 @@ passes and `inputs_unchanged` is true. `make lean-verify` is a quicker
 subset while you work. [docs/verification.md](docs/verification.md) explains
 each stage.
 
-This repository has no hosted pipeline. Say in the pull request that the
-gate passed and on which commit; a reviewer may run it again.
+In the pull request, record the commit that passed the local gate. A
+reviewer may run it again.
 
 - Do not silence a finding to get through. Fix it, or explain in the pull
   request why the tool is wrong, next to the narrowest possible suppression.
@@ -57,6 +57,11 @@ gate passed and on which commit; a reviewer may run it again.
   publishers, or anything from a real user.
 
 ## Pull requests
+
+`main` is protected. Open a pull request from `develop` or a topic branch
+for every change to `main`. A maintainer other than the author must
+approve it before merge. This applies to code, documentation, release
+workflows and urgent fixes.
 
 - One subject per pull request.
 - Say what changed, why, how you tested it and what is left undone.

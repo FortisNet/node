@@ -11,9 +11,10 @@ security reports.
 
 ## How a change gets in
 
-- Every change arrives as a pull request with a passing report of the gate
-  (`make verify`). This repository has no hosted pipeline, so the author
-  runs the gate and a reviewer may run it again.
+- `main` is protected. Every change to it, including urgent fixes, goes
+  through a pull request. The author runs the local verification gate
+  (`make verify`) and records the passing result in the pull request. A
+  reviewer may run it again.
 - A maintainer other than the author reviews it. Changes to authentication,
   storage, the HTTP and TLS code or the release build need particular care
   and are never merged on the author's word alone.
@@ -22,10 +23,10 @@ security reports.
 
 ## Releases
 
-A release of the node is built from files with a passing gate report and is
-signed and published by
-[FortisNet Node OS](https://github.com/FortisNet/node-os/blob/main/docs/releasing.md),
-after a maintainer has looked at what is about to be signed and approved it.
+A numbered node release uses a tag on a commit already merged into
+protected `main`. GitHub Actions builds it in `FortisNet/node` and signs
+and publishes it after a maintainer reviews and approves the signing job.
+[Node release guide](docs/releasing-node.md)
 
 ## Becoming a maintainer
 

@@ -105,8 +105,9 @@ environment secret after the required review.
 ## 1. Push an annotated version tag
 
 Use a bare `MAJOR.MINOR.PATCH` tag, such as `0.0.2`. Start in a clean
-checkout of `FortisNet/node`. Make sure the tag workflow and the code you
-want to release are merged into `main`, then run:
+checkout of `FortisNet/node`. The `main` branch is protected. Merge the
+release code and any workflow changes through a reviewed pull request
+before tagging. Then run:
 
 ```sh
 git status --short
