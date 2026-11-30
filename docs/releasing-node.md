@@ -1,7 +1,8 @@
-# Release FortisNet Node 0.0.1
+# Release FortisNet Node
 
-Use `VERSION=0.0.1` when you build a release in the `node` repository.
-The build writes `version=0.0.1` into each release manifest. A manifest
+Push an annotated Git tag such as `0.0.2` in `FortisNet/node`. GitHub
+Actions uses the tag as both the GitHub release name and the version
+it writes into each release manifest. A manifest
 is a small text file that describes the program and includes its
 SHA-256 fingerprint. Node OS uses this fingerprint to check that the
 program it received matches the program described by the signed
@@ -9,101 +10,201 @@ manifest.
 
 | Name | What it identifies |
 | --- | --- |
-| `0.0.1` | The name you give this release of the node program |
+| `0.0.2` | The Git tag, the GitHub release tag and the program version written in the manifest |
 | Source commit | The exact Git revision the program was built from |
 | Executable SHA-256 | The fingerprint of the compiled file for one CPU architecture |
-| `node-0.0.1` | The GitHub release that holds the node's downloadable files |
 | `node-channel-stable` | The GitHub release that holds the signed lists Node OS reads for automatic updates |
 
 The version label is independent of the Node OS version and the
-`/api/v1` API version. A later node release can be called `0.0.2` while
+`/api/v1` API version. A later node release can be called `0.0.3` while
 still serving `/api/v1`. If a release needs a correction, build a new
 version so two different programs never carry the same release name.
 
-## 1. Check the source and build
+## Where releases belong
 
-Run these commands from the root of the `node` checkout. You need Git,
-Make, Python 3, and a running Docker engine. Build from a clean, committed
-checkout so the manifest can record its full source commit.
+| Publish to | What belongs here | Example |
+| --- | --- | --- |
+| [FortisNet/node Releases](https://github.com/FortisNet/node/releases) | Standalone `fortis-node` programs, manifests and signatures for both architectures. This includes unsigned drafts awaiting review and signed commit builds. | `0.0.2` or `commit-<full SHA>` |
+| [FortisNet/node Releases](https://github.com/FortisNet/node/releases) | Signed update indexes and their signature files. | `node-channel-stable`, `node-channel-edge` |
+| [FortisNet/node-os Releases](https://github.com/FortisNet/node-os/releases) | Node OS disk and Docker image archives, orchestrator packages, and their verification files. | OS tags `edge` or `v0.1.0` |
+
+Use `--repo FortisNet/node` for GitHub CLI commands that create or edit
+node releases, upload node assets, or start a node signing workflow.
+The Node OS maintainer can point an image pin at a verified download in
+`FortisNet/node` and let the image build bundle it.
+
+Check the destination after publishing. The published release should
+report `isDraft: false` and list six assets, a binary, manifest and
+manifest signature for each architecture.
+
+```sh
+gh release view 0.0.2 --repo FortisNet/node --json tagName,isDraft,assets
+```
+
+Follow the [Node OS release audit](https://github.com/FortisNet/node-os/blob/main/docs/releasing.md#release-ownership)
+to check the other repository for misplaced uploads.
+
+## Before the first release
+
+### The public key in `release/`
+
+The node repository's [`release/` directory](../release/) contains
+[`release/release-public.pem`](../release/release-public.pem), the public
+half of the ECDSA P-256 release key. It is safe to commit and distribute.
+Both signing workflows compare the public half of the key supplied by
+GitHub with this file before signing. The channel workflow also uses this
+file to verify release manifests and existing channel indexes.
+
+Node OS carries the same public key in `image/release-public.pem`. Image
+builds use it to verify the pinned release, and running hosts use their
+installed copy to verify downloaded manifests and channel indexes.
+The release key authorizes software updates. Changing the public key in
+Git alone does not change what existing hosts trust. Treat a lost or
+compromised private key as a coordinated key rotation.
+[Node OS release key recovery](https://github.com/FortisNet/node-os/blob/main/docs/release-signing.md)
+
+### Set up GitHub signing
+
+1. In [FortisNet/node → Settings → Environments](https://github.com/FortisNet/node/settings/environments),
+   open or create `release-signing`.
+2. Under **Required reviewers**, select the maintainers who are allowed to
+   approve signing. Under **Deployment branches and tags**, use a branch
+   rule for `main`. The numbered tag starts the build and draft upload.
+   The separate signing workflows run from `main` and use this environment.
+3. On the trusted machine that holds the offline private key, compare
+   these fingerprints from the root of the node checkout. The two
+   commands must succeed and print the same digest.
+
+   ```sh
+   release_key_file="/path/to/offline-release-private.pem"
+   openssl pkey -in "$release_key_file" -pubout -outform DER | shasum -a 256
+   openssl pkey -pubin -in release/release-public.pem -outform DER | shasum -a 256
+   ```
+
+4. In that environment's **Environment secrets**, add `RELEASE_SIGNING_KEY`
+   with the complete private PEM, including the header and footer. The
+   runner needs a PEM it can read without a passphrase. If the offline
+   PEM is encrypted, a maintainer authenticated with GitHub CLI can
+   stream it directly using Bash or Zsh.
+
+   ```sh
+   (
+     set -o pipefail
+     openssl pkey -in "$release_key_file" |
+       gh secret set RELEASE_SIGNING_KEY --repo FortisNet/node --env release-signing
+   )
+   gh secret list --repo FortisNet/node --env release-signing
+   ```
+
+The list shows the name of the secret. Keep the private key out of Git,
+chat, build artifacts and Node OS images. Keep its offline backup
+available for recovery. GitHub grants the signing job access to the
+environment secret after the required review.
+[GitHub environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+## 1. Push an annotated version tag
+
+Use a bare `MAJOR.MINOR.PATCH` tag, such as `0.0.2`. Start in a clean
+checkout of `FortisNet/node`. Make sure the tag workflow and the code you
+want to release are merged into `main`, then run:
 
 ```sh
 git status --short
-git rev-parse HEAD
-make verify
-make native-release VERSION=0.0.1
+git fetch origin main --tags
+git tag -a 0.0.2 origin/main -m "FortisNet Node 0.0.2"
+git push origin refs/tags/0.0.2
 ```
 
-Wait for verification to pass before packaging. The release builder
-checks that the current source files still match the verification report.
-For a local practice build, the build-and-lint gate `make lean-verify`
-can also qualify the packaging command. [Verification guide](verification.md)
+The annotated tag records which source commit you selected, who tagged
+it, and the tag message. Push only the tag you intend to publish. Protect
+numbered tags in GitHub so only release maintainers can create them and
+existing tags cannot be moved or deleted.
+[GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
 
-By default, the command builds one Linux executable for each supported
-CPU architecture. `x86_64` is for Intel or AMD hosts and `aarch64` is
-for ARM64 hosts. Docker runs the build tools. The output is the node
-program that Node OS will launch.
+Open **Actions → Build tagged node release**. GitHub Actions checks that
+the tagged source is on `main`. Then it runs `make lean-verify` and builds
+two hardened static Linux executables in Docker, one for Intel/AMD
+(`x86_64`) and one for ARM64 (`aarch64`). Both builds must succeed before
+the workflow uploads the binaries and manifests to draft release
+`0.0.2` in `FortisNet/node`. The build jobs have read-only repository
+permissions and do not use the signing key.
 
-```text
-dist/native-releases/0.0.1/
-  x86_64/
-    fortis-node
-    manifest
-  aarch64/
-    fortis-node
-    manifest
-```
+To practise building without publishing, run `make lean-verify` then
+`make native-release VERSION=0.0.2` from a clean checkout with Docker
+running. It writes `dist/native-releases/0.0.2/<architecture>/fortis-node`
+and `manifest`, plus build evidence and notices. For a manual submission,
+run `./scripts/submit-node-release.sh dist/native-releases/0.0.2` with the
+GitHub CLI authenticated. The numbered Git tag must already point to the
+commit recorded in both manifests.
 
-The folders also contain build evidence and notices. There is no release
-signature yet. To see the version, architecture, fingerprint, source
-commit and required host interface, run the following.
+## 2. Review and sign the draft
+
+The tag workflow starts **Sign node release** on `main`. Its first job
+checks that both manifests name the tagged commit and that each executable
+matches its expected architecture, size and SHA-256 fingerprint. The
+reviewer checks the job summary for the source commit, both architectures,
+binary sizes and hashes, and manifest hashes. The protected job downloads
+the manifests again and checks their hashes against the summary before it
+uses the key. It signs the exact bytes of each manifest with ECDSA and
+SHA-256, verifies each signature against the public key, uploads the two
+signature files, and publishes the draft.
+
+If the draft exists but automatic dispatch failed, start signing directly
+from `main`.
 
 ```sh
-for arch in x86_64 aarch64; do
-  grep -E '^(version|architecture|sha256|source_commit|host_interface)=' \
-    "dist/native-releases/0.0.1/$arch/manifest"
-done
+gh workflow run sign-node-release.yml --repo FortisNet/node --ref main -f version=0.0.2
 ```
+
+### Verify a published download
+
+Each CPU architecture has a binary, a manifest and a signature. This
+example checks x86-64. Use `aarch64` for ARM64.
+
+```sh
+verification_dir=$(mktemp -d)
+asset=fortis-node-x86_64
+gh release download 0.0.2 --repo FortisNet/node --dir "$verification_dir" \
+  --pattern "$asset" --pattern "$asset.manifest" --pattern "$asset.manifest.sig"
+openssl dgst -sha256 -verify release/release-public.pem \
+  -signature "$verification_dir/$asset.manifest.sig" "$verification_dir/$asset.manifest"
+shasum -a 256 "$verification_dir/$asset"
+grep '^sha256=' "$verification_dir/$asset.manifest"
+```
+
+The signature check should print `Verified OK`. Then compare the two
+SHA-256 values. The signature authenticates the manifest, and the
+manifest's hash identifies the exact executable. The manifest also records
+the source commit, architecture, size, storage epoch and host interface.
+
+### Pin the release in a Node OS image
 
 The current build defaults to host interface 2. This tells Node OS that the
 node expects a private readiness check before it can take over public
 HTTPS. Check the target host's supported range in `/node.json` before
 planning a rollout. [Update handover](node-updates.md#update-handover)
 
-## 2. Submit the files for signing
-
-From the root of the `node` checkout, run the following. The GitHub CLI
-needs permission to create a draft release and start the signing workflow.
-
-```sh
-gh auth status
-./scripts/submit-node-release.sh dist/native-releases/0.0.1
-```
-
-The script uploads the two programs and manifests to a draft named
-`node-0.0.1` in `FortisNet/node`. It starts the **Sign node release**
-workflow. In GitHub Actions, a release reviewer checks the version,
-architectures, sizes and fingerprints, then approves the protected
-signing job. That job signs each manifest and publishes the binaries,
-manifests and signatures. The build and upload commands do not require
-access to the private signing key.
-
 To bundle this version into future Node OS images, a maintainer runs
-`./tools/pin-node-release.sh 0.0.1` from the separate `node-os` checkout
+`./tools/pin-node-release.sh 0.0.2` from the separate `node-os` checkout
 and opens a pull request for the generated image pin.
 [Node OS image pinning](https://github.com/FortisNet/node-os/blob/main/docs/releasing.md#putting-a-node-release-into-the-images)
 
-## 3. Put 0.0.1 in the stable channel
+## 3. Promote the release to the stable channel
 
 The binary release holds the program, signed manifests and their
 signatures. The channel indexes tell Node OS which versions it can
-download. Publishing the channel is a separate step.
+download. Publishing the channel is a separate step. Deploy Node OS with support for
+the exact-version release URLs before promoting a bare-tag release. Older
+updaters look for a different URL. New updaters require the exact tag in
+the signed version field and cannot fetch old numbered releases published
+under a prefixed tag. An existing image pin carries its own download URL.
 
 1. In **Actions** on `FortisNet/node`, open **Publish signed node channel**.
-   Choose version `0.0.1` and channel `stable`. With GitHub CLI you can run:
+   Choose version `0.0.2` and channel `stable`. With GitHub CLI you can run:
 
    ```sh
    gh workflow run publish-node-channel.yml --repo FortisNet/node --ref main \
-     -f version=0.0.1 -f channel=stable
+     -f version=0.0.2 -f channel=stable
    ```
 
 2. The workflow verifies the published programs and their manifests
@@ -117,11 +218,9 @@ download. Publishing the channel is a separate step.
    after 30 days. Run the workflow again before they expire, even if
    the channel still points to the same release.
 
-Both signing workflows use the `RELEASE_SIGNING_KEY` secret in the
-`release-signing` environment in `FortisNet/node`. The maintainer
-provisions it from the offline copy of the existing release key.
-Its public half must match this repository's
-`release/release-public.pem` and Node OS's trusted public key.
+Pinning controls what a newly built image bundles. Channel publication
+controls what already deployed hosts can discover. For an initial rollout,
+you can test on `edge` before approving the `stable` channel.
 [Channel format](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#the-release-list)
 
 ## 4. See what Node OS does
@@ -152,7 +251,35 @@ doas fortis status
 ```
 
 The landing page and `/node.json` show which release runs and what the
-updater is doing. Compare `running.version` with `0.0.1`. Use
+updater is doing. Compare `running.version` with `0.0.2`. Use
 `running.sha256` to check the exact executable. To practise the build and
 installation with a local key and without publishing anything, follow the
 [manual Docker test](manual-docker-test.md).
+
+
+## 5. Retire old releases
+
+Before deleting a public release, check which Node OS image pins (including
+open pull requests and historical tags you still intend to rebuild) and
+signed channel indexes refer to it. Move the pins to a verified replacement,
+test the image build, and publish updated signed indexes if the retired
+version is still advertised. Hosts that already have an installed binary
+or an image with the binary bundled can continue running it. Fresh
+downloads and image rebuilds that still point to the removed release will
+fail.
+
+Delete the GitHub release with `gh release delete TAG --repo FortisNet/node`.
+This removes its downloadable assets and preserves the Git source tag.
+A correction to a published binary should get a new version. Node OS can
+roll back to a locally retained, previously verified executable when a
+candidate fails. [Node OS release cleanup](https://github.com/FortisNet/node-os/blob/main/docs/release-signing.md#7-deleting-old-node-releases-safely)
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Pushing a tag starts no build | The tagged commit on `main` must contain the tag workflow. Use a bare tag such as `0.0.2` and check the Actions tab in `FortisNet/node`. |
+| A signing job is waiting | Open the run summary, verify its contents, then use **Review deployments** as a configured reviewer. |
+| The job reports a missing or mismatched key | Confirm the environment secret exists and compare its source PEM's public fingerprint with `release/release-public.pem`. |
+| A published release is missing from automatic updates | Check the host's channel and auto-update settings, the signed index expiry, the required host interface and the host's exact-version URL support. |
+| The Node OS image build returns HTTP 404 | Check `image/node-release.conf`. If its release was removed, create a new pin from a published, signed release and update branches that still use the removed pin. |

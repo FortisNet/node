@@ -70,24 +70,22 @@ These checks cover code compiled by this build. The prebuilt C and C++ runtime l
 
 Two releases with the same `storage_epoch` can open each other's stores. A release that changes the storage format must change the epoch, and a host must not switch between epochs without a migration procedure.
 
-## Sign
+## Sign and verify
 
-Sign each architecture's manifest on a trusted machine. Keep the private key off every node.
+Official releases are signed by the protected GitHub Actions workflow in
+`FortisNet/node`. The node repository's
+[`release/release-public.pem`](../release/release-public.pem) is the
+public verification key. The signing job checks the private key supplied
+by the `RELEASE_SIGNING_KEY` environment secret against that file.
+[Release workflow and key setup](releasing-node.md#before-the-first-release)
 
-```sh
-# Once: create a P-256 signing key and export its public half.
-mkdir -p "$HOME/.config/fortis-signing" && chmod 700 "$HOME/.config/fortis-signing"
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
-  -out "$HOME/.config/fortis-signing/release-private.pem"
-chmod 600 "$HOME/.config/fortis-signing/release-private.pem"
-openssl pkey -in "$HOME/.config/fortis-signing/release-private.pem" -pubout -out release-public.pem
+For a local build, use a disposable test key and a test Node OS instance
+configured to trust it. [Manual Docker test](manual-docker-test.md)
 
-# For each release:
-./scripts/sign-native-release.sh dist/native-releases/1.0.0/x86_64 "$HOME/.config/fortis-signing/release-private.pem"
-./scripts/sign-native-release.sh dist/native-releases/1.0.0/aarch64 "$HOME/.config/fortis-signing/release-private.pem"
-```
-
-The script writes `manifest.sig`, an ECDSA signature over the exact bytes of `manifest`. A host that trusts the public key verifies the signature, then checks that the executable's hash and size match the manifest. The signature therefore identifies one exact executable.
+Each `manifest.sig` is an ECDSA signature over the exact bytes of its
+manifest. A host verifies the signature with its trusted public key,
+then verifies the size and SHA-256 hash of the executable against the
+signed manifest.
 
 Keep `fortis-node.debug` and the reports with the release, privately. Do not install the debug file on a node.
 

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published node version (for example 0.0.1)
+        description: Published node version (for example 0.0.2)
         required: true
         type: string
       channel:
@@ -24,6 +24,7 @@ env:
   CHANNEL: ${{ inputs.channel }}
 jobs:
   prepare:
+    if: github.repository == 'FortisNet/node' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -39,8 +40,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          case "$VERSION" in ''|*[!a-zA-Z0-9._-]*|.|..|commit-*) exit 2 ;; esac
-          tag=node-${VERSION#node-}
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ${#VERSION} -gt 64 ]]; then
+            echo 'Select a numbered node release, for example 0.0.2.' >&2
+            exit 2
+          fi
+          tag=$VERSION
           [ "$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = false ]
           mkdir release-assets previous
           gh release download "$tag" --repo "$REPOSITORY" --dir release-assets --pattern 'fortis-node-*'
