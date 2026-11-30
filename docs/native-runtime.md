@@ -130,3 +130,47 @@ A suitable container for the node has a read-only root filesystem, a non-root us
 ## Tests
 
 `make verify` includes tests of the release and hardening scripts (`tests/native_release_test.py`, `tests/native_hardening_test.py`, `tests/stack_budget_tool_test.py`) and runs ShellCheck on the release shell scripts. The tests that install a release on a host, update it and recover from failures are in [FortisNet Node OS](https://github.com/FortisNet/node-os).
+
+## Optional WireGuard enrollment
+
+On a Linux Node OS HTTPS host, the orchestrator provides
+`FORTIS_WIREGUARD_SOCKET=/run/fortis-wireguard/control.sock` and mounts its
+directory read-only into the serving worker. The host opens the socket when
+the operator enables the service. Standalone builds and release preflight
+do not receive the socket.
+
+`POST /api/v1/wireguard/peers` takes JSON containing only a client's
+WireGuard `publicKey`. The route checks the normal device bearer token and
+request quota, and uses the authenticated device ID in the host request.
+A client generates its private key locally. Node OS matches the public key and
+device ID against an operator approval or delegates the decision to the node
+application, then returns a limited, expiring lease.
+The HTTPS response uses `Cache-Control: no-store`. Retrying the same
+enrollment returns the same lease and expiry.
+
+The worker needs no Linux network capability to enroll. Node OS owns socket
+authorization, persistent lease state, peer removal and packet limits.
+`GET /api/v1/wireguard/peers/me` reads the authenticated device’s lease,
+kernel counters and five-minute history. `DELETE` on the same path removes
+that device’s lease in delegated mode. The public `/wireguard` dashboard
+contains host aggregates.
+
+The node application owns device eligibility and presentation of the peer
+lifecycle. Read the current lease before offering to connect. To replace the
+key or start a fresh lease in delegated mode, remove the old lease and submit
+the requested public key again. Apply the returned endpoint, address, server
+key, and allowed IPs before reconnecting. Repeating enrollment with the same
+key recovers the existing lease without extending its expiry. With operator
+approval required, the host administrator revokes the old lease and approves
+the replacement key.
+
+Node OS sets the delegation flag and retains operator controls. A host block
+prevents a device from re-enrolling. In the application, distinguish a missing
+or expired lease, an operator refusal, and an unavailable helper. A request
+waits up to 750 ms for the helper. After a request times out, the node
+answers `503 WIREGUARD_UNAVAILABLE` at once for the next two seconds and then
+lets one request try the helper again, so a stalled helper holds at most one
+HTTP worker at a time. An enrollment that timed out may still have been
+applied. Repeat it with the same key to read the lease. WireGuard
+connection timeouts alone do not distinguish those outcomes.
+[WireGuard host setup and limits](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md)

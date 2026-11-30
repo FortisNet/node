@@ -107,6 +107,15 @@ The API is described by [contracts/openapi.base.yaml](contracts/openapi.base.yam
 [proto/schema/](proto/schema). The node serves the compiled reference at
 `/docs`.
 
+When the host enables the WireGuard pilot, `POST /api/v1/wireguard/peers`
+lets a device claim a lease for its public key. The node authenticates the
+device and applies application enrollment policy. When the host delegates
+peer management, the application can create and remove leases and replace a
+client key by removing the previous lease and requesting a new one. Node OS
+owns the kernel tunnel, stored leases, traffic limits, and the public
+`/wireguard` dashboard.
+[WireGuard host setup and Docker test](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md)
+
 ## Architecture
 
 | Component | Responsibility |

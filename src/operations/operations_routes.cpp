@@ -18,6 +18,13 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include "device_policy_step.h"
+#include "token_json.h"
+#endif
 #include <sys/statvfs.h>
 #include <sys/stat.h>
 #include <dirent.h>
@@ -42,6 +49,119 @@ using fortis::codec::history_batch::AppendInteger;
 using fortis::codec::history_batch::OutBuffer;
 
 namespace {
+
+#if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
+constexpr char kWireGuardSocket[] = "/run/fortis-wireguard/control.sock";
+
+// A request waits up to kWireGuardReplyMs for the host helper, on one of the
+// few HTTP workers. When the helper accepts a request and does not answer
+// (it is stopped, or busy for seconds), the next requests would each hold a
+// worker that long. After one such timeout, requests fail at once for
+// kWireGuardPauseMs, then a single request tries the helper again.
+constexpr int kWireGuardReplyMs = 750;
+constexpr int64_t kWireGuardPauseMs = 2000;
+std::atomic<int64_t> wireguard_retry_at_ms{0};
+
+int64_t monotonic_ms() {
+  timespec now{};
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+  // Never zero: zero means that the helper answered last time.
+  return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000 + 1;
+}
+
+std::string_view request_wireguard(const char* operation, const char* device, std::string_view value,
+                                   char* reply, size_t capacity) {
+  int64_t retry_at = wireguard_retry_at_ms.load();
+  if (retry_at) {
+    const int64_t now = monotonic_ms();
+    // The exchange lets one caller through when the pause ends. The others
+    // keep failing fast until that caller has its answer.
+    if (now < retry_at || !wireguard_retry_at_ms.compare_exchange_strong(retry_at, now + kWireGuardPauseMs)) return {};
+  }
+  const int socket_fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  if (socket_fd < 0) return {};
+  sockaddr_un address{};
+  address.sun_family = AF_UNIX;
+  memcpy(address.sun_path, kWireGuardSocket, sizeof(kWireGuardSocket));
+  char command[96]{};
+  const int length = snprintf(command, sizeof(command), "%s %s %.*s", operation, device,
+                              static_cast<int>(value.size()), value.empty() ? "" : value.data());
+  ssize_t received = 0;
+  if (length > 0 && static_cast<size_t>(length) < sizeof(command) &&
+      connect(socket_fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 &&
+      send(socket_fd, command, static_cast<size_t>(length), MSG_NOSIGNAL) == length) {
+    pollfd ready{socket_fd, POLLIN, 0};
+    if (poll(&ready, 1, kWireGuardReplyMs) > 0 && (ready.revents & POLLIN))
+      received = recv(socket_fd, reply, capacity, MSG_TRUNC);
+    // An absent socket or a refused connection fails at once and needs no pause.
+    wireguard_retry_at_ms.store(received > 0 ? 0 : monotonic_ms() + kWireGuardPauseMs);
+  } else {
+    wireguard_retry_at_ms.store(0);
+  }
+  close(socket_fd);
+  return received > 0 && static_cast<size_t>(received) < capacity
+      ? std::string_view(reply, static_cast<size_t>(received)) : std::string_view{};
+}
+
+void handle_wireguard_peer(const http::HttpRequest& request, http::HttpReply& reply, void* opaque) {
+  const auto& config = *static_cast<OperationsRouteContext*>(opaque);
+  const auto policy = auth::AuthorizeDeviceRequest(request, 1, config.wireguard_attestation_required);
+  if (auth::ReplyDevicePolicy(reply, policy)) return;
+  const auto respond = [&](int status, const char* reason, const char* text) {
+    auto response = http::JsonResponse(status, reason, text);
+    response.rate_limit_cost = policy.rate_limit_cost;
+    response.rate_limit_remaining = policy.rate_limit_remaining;
+    response.cache_control = "no-store";
+    reply.Send(response);
+  };
+  if (std::strcmp(request.method, "POST") != 0) {
+    const bool reading = std::strcmp(request.method, "GET") == 0 || std::strcmp(request.method, "HEAD") == 0;
+    http::query_string::Component value;
+    const auto query = http::query_string::Query::FromTarget(request.raw_target ? request.raw_target : request.path);
+    uint64_t page = 0;
+    if (!query.Valid() || (query.First("page", &value) && (!reading || !value.Unsigned(35, &page))))
+      return respond(400, "Bad Request", R"({"error":"INVALID_PAGE"})");
+    char page_text[8]{};
+    snprintf(page_text, sizeof(page_text), "%u", static_cast<unsigned>(page));
+    char buffer[8192]{};
+    const auto answer = request_wireguard(reading ? "self" : "leave", policy.device.id,
+                                          reading ? std::string_view(page_text) : std::string_view{}, buffer,
+                                          sizeof(buffer));
+    if (answer.starts_with('{') && answer.back() == '}') return respond(200, "OK", buffer);
+    if (answer == "OK") return respond(200, "OK", R"({"revoked":true})");
+    if (answer == "MISSING") return respond(404, "Not Found", R"({"error":"WIREGUARD_PEER_NOT_FOUND"})");
+    if (answer == "DENIED") return respond(403, "Forbidden", R"({"error":"WIREGUARD_OPERATOR_MANAGED"})");
+    std::string host;
+    if (CopyHostPage("wireguard.json", &host) && host.starts_with(R"({"enabled":false)"))
+      return respond(404, "Not Found", R"({"error":"WIREGUARD_DISABLED"})");
+    return respond(503, "Service Unavailable", R"({"error":"WIREGUARD_UNAVAILABLE"})");
+  }
+  if (!request.json_content_type)
+    return respond(415, "Unsupported Media Type", R"({"error":"UNSUPPORTED_MEDIA_TYPE"})");
+  if (request.body_length > 128)
+    return respond(413, "Payload Too Large", R"({"error":"BODY_TOO_LARGE"})");
+  std::array<uint8_t, 1024> memory{};
+  codec::tj::Arena arena{memory.data(), memory.size()};
+  const auto* body = codec::tj::Parse(arena, reinterpret_cast<const uint8_t*>(request.body), request.body_length);
+  const auto* key = codec::tj::Get(body, "publicKey");
+  constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  if (!codec::tj::IsObject(body) || body->count != 1 || !codec::tj::IsString(key) || key->length != 44 ||
+      key->text[43] != '=' || std::string_view(key->text, 43).find_first_not_of(alphabet) != std::string_view::npos)
+    return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
+  char buffer[512]{};
+  const auto answer = request_wireguard("enroll", policy.device.id, std::string_view(key->text, key->length),
+                                        buffer, sizeof(buffer));
+  if (answer.starts_with('{') && answer.back() == '}') return respond(200, "OK", buffer);
+  if (answer == "INVALID") return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
+  if (answer == "DENIED") return respond(403, "Forbidden", R"({"error":"WIREGUARD_APPROVAL_REQUIRED"})");
+  if (answer == "FULL") return respond(409, "Conflict", R"({"error":"WIREGUARD_PEER_LIMIT"})");
+  if (answer == "CONFLICT") return respond(409, "Conflict", R"({"error":"WIREGUARD_KEY_IN_USE"})");
+  std::string host;
+  if (CopyHostPage("wireguard.json", &host) && host.starts_with(R"({"enabled":false)"))
+    return respond(404, "Not Found", R"({"error":"WIREGUARD_DISABLED"})");
+  respond(503, "Service Unavailable", R"({"error":"WIREGUARD_UNAVAILABLE"})");
+}
+#endif
 
 constexpr char kApiV1[] = "/api/v1";
 constexpr char kAiServiceDetails[] =
@@ -1313,6 +1433,13 @@ const char* CanonicalApiRoute(const char* legacy_path) {
 
 bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* context) {
   if (!context || !context->telemetry) return false;
+#if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
+  if (context->wireguard_socket && strcmp(context->wireguard_socket, kWireGuardSocket) == 0) {
+    if (!router.Add("POST", "/api/v1/wireguard/peers", handle_wireguard_peer, context) ||
+        !router.Add("GET", "/api/v1/wireguard/peers/me", handle_wireguard_peer, context) ||
+        !router.Add("DELETE", "/api/v1/wireguard/peers/me", handle_wireguard_peer, context)) return false;
+  }
+#endif
   if (!context->started_monotonic_ms) context->started_monotonic_ms = StatusMonotonicMs();
   context->router = &router;
   for (const auto& service : service_entries(context->services)) {

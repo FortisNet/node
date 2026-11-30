@@ -183,6 +183,8 @@ void wire_operations(operations::OperationsRouteContext& operations, operations:
     };
   }
   operations.data_directory = config.kv_dir;
+  operations.wireguard_socket = config::ProcessEnvironment(nullptr, "FORTIS_WIREGUARD_SOCKET");
+  operations.wireguard_attestation_required = config.attestation_required;
   operations.request_cache_context = &planes;
   operations.sweep_request_caches = [](void* context) {
     auto& owners = *static_cast<app::Planes*>(context);
