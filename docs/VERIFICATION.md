@@ -50,6 +50,19 @@ After GitHub records the first run, select **Docker lint** as a required
 status check on the branch protection rule for `main` to block merges
 when lint fails.
 
+## GitHub security checks
+
+CodeQL scans the native C and C++ build, Python tooling and GitHub Actions
+workflows. It runs for pull requests into `main`, pushes to `main`, and
+weekly. Review findings under **Security → Code scanning**.
+
+OpenSSF Scorecard measures repository practices such as dependency
+pinning, workflow permissions and branch protection. It runs on pushes
+to `main`, on branch protection events and weekly. It publishes its
+results to Scorecard and to GitHub code scanning. The README badge will
+show the score after the first published run.
+[FortisNet/node Scorecard](https://scorecard.dev/viewer/?uri=github.com/FortisNet/node)
+
 ## Stages
 
 Before it freezes the source inputs, the verifier runs the checksum-checked

@@ -12,6 +12,8 @@ serves prices, token and address views across many blockchains, wallet
 synchronization, news and asynchronous AI conversations.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![CodeQL](https://github.com/FortisNet/node/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/FortisNet/node/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/FortisNet/node/badge)](https://scorecard.dev/viewer/?uri=github.com/FortisNet/node)
 
 > **Status: development.** The current focus is a stable wallet API and
 > predictable updates through Node OS. See the
