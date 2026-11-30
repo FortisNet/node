@@ -36,6 +36,21 @@ int main() try {
   char error[256]{};
   assert(load(nullptr, 0, &config, error));
   assert(config.port == kDefaultPort);
+  // The worker ceiling: unset keeps the fixed pool every host had.
+  assert(config.http_max_workers == 4);
+  {
+    NativeConfig limits{};
+    const Entry blank[] = {{"FORTIS_HTTP_MAX_WORKERS", ""}};
+    assert(load(blank, 1, &limits, error) && limits.http_max_workers == 4);
+    const Entry raised[] = {{"FORTIS_HTTP_MAX_WORKERS", " 32 "}};
+    assert(load(raised, 1, &limits, error) && limits.http_max_workers == 32);
+    for (const char* refused : {"3", "33", "0", "four", "4.5"}) {
+      const Entry workers[] = {{"FORTIS_HTTP_MAX_WORKERS", refused}};
+      assert(!load(workers, 1, &limits, error));
+      assert(strstr(error, "FORTIS_HTTP_MAX_WORKERS must be an integer from 4 to 32"));
+    }
+    assert(load(nullptr, 0, &limits, error));
+  }
   assert(strcmp(config.kv_dir, kDefaultKvDirectory) == 0);
   assert(!config.attestation_required);
   assert(config.device_token_ttl_seconds == kDefaultDeviceTokenTtlSeconds);

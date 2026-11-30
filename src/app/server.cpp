@@ -61,6 +61,9 @@ namespace {
 http::HttpRouter g_public_router;
 alignas(http::HttpResponseHandoff) unsigned char g_response_handoff_storage[sizeof(http::HttpResponseHandoff)];
 
+static_assert(config::kHttpWorkersMin == kHttpWorkerCount && config::kHttpWorkersHardMax == kHttpWorkerHardMax,
+              "The configuration bounds must match the listener's");
+
 // End the object lifetime; its destructor stops the writers idempotently.
 struct HandoffStorageDeleter {
   void operator()(http::HttpResponseHandoff* handoff) const noexcept { std::destroy_at(handoff); }
@@ -387,10 +390,12 @@ int Application::Run(int argc, char** argv) {
   if (!composition.StartSweepers(sweep_interval_ms, sweep_clock))
     return fail("Failed to start the KV expiry sweeper");
   worker_pool.router = &router;
+  if (!app::ConfigureHttpWorkers(&worker_pool, app::kPendingConnectionCapacity, config.http_max_workers))
+    return fail("Failed to size the HTTP worker pool");
   shutdown.WorkersStarting();
   const size_t started_workers = app::StartHttpWorkers(&worker_pool);
   if (started_workers != app::kHttpWorkerCount) {
-    fortis::base::LogError("app", "Failed to start the fixed HTTP worker pool (%zu/%zu)",
+    fortis::base::LogError("app", "Failed to start the HTTP worker pool (%zu/%zu)",
             started_workers, app::kHttpWorkerCount);
     return fail(nullptr);
   }
@@ -403,8 +408,8 @@ int Application::Run(int argc, char** argv) {
       (!health.router.Add("GET", "/healthz", app::HandleProbe, &g_module_configs.probes) ||
        (config.health_port && !health.Start(config.health_port))))
     return fail("Failed to start isolated health listener");
-  fortis::base::LogInfo("app", "HTTP admission: workers=%zu pending=%zu health_port=%u",
-          started_workers, app::kPendingConnectionCapacity, config.health_port);
+  fortis::base::LogInfo("app", "HTTP admission: workers=%zu max_workers=%u pending=%zu health_port=%u",
+          started_workers, config.http_max_workers, app::kPendingConnectionCapacity, config.health_port);
   printf("fortis_node probe listening on port %d\n", port);
   fflush(stdout);
 

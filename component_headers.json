@@ -21,6 +21,7 @@
         "app/application.h",
         "app/composition_hooks.h",
         "app/http_listener.h",
+        "app/http_worker_scaling.h",
         "app/https_listener.h",
         "app/module_configs.h",
         "app/probe_routes.h",

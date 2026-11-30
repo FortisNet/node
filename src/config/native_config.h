@@ -9,11 +9,21 @@
 
 namespace fortis::config {
 
+// Bounds of the worker setting below. src/app checks at compile time that
+// they agree with the listener's own constants.
+constexpr uint32_t kHttpWorkersMin = 4;
+constexpr uint32_t kHttpWorkersHardMax = 32;
+
 struct NativeConfig : ProviderRuntimeConfig {
   // TypeScript PORT defaults to 8788. QEMU development launchers set PORT=8080
   // explicitly to preserve the repository's published probe port.
   uint16_t port = 8788;
   uint16_t health_port = 0;
+  // FORTIS_HTTP_MAX_WORKERS: the most HTTP workers the pool may run, an
+  // integer from 4 to 32. Four always run; more start while accepted requests
+  // wait and every worker is busy, and retire when unused. Unset or blank
+  // keeps 4: the pool stays fixed, as it was.
+  uint32_t http_max_workers = kHttpWorkersMin;
   char kv_dir[1024]{};
   // Read-only controller-owned public snapshots; absent on unmanaged/native guest runs.
   char release_status_dir[1024]{"/deployment"};

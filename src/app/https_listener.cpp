@@ -519,25 +519,17 @@ void Ingress::Dispatch(Connection& connection) {
     if (!health->Dispatch(connection.fd, connection.peer.c_str())) connection.Finish();
     return;
   }
-  size_t application_requests = 0;
+  size_t admitted = 0;
   for (const auto& other : connections)
-    if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++application_requests;
+    if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++admitted;
   base::LockGuard lock(pool->mutex);
-  if (application_requests >= kApplicationRequests || pool->count == kPendingConnectionCapacity || pool->stopping) {
-    Answer(connection, 503, "Service Unavailable");
-    return;
-  }
+  // The worker reads reactor_response only after this lock is released.
   connection.reactor_response = false;
-  auto& pending = pool->pending[(pool->head + pool->count) % kPendingConnectionCapacity];
-  pending.client = connection.fd;
-  if (connection.peer.size() >= sizeof(pending.remote_ip)) {
+  if (admitted >= kApplicationRequests || connection.peer.size() >= INET_ADDRSTRLEN ||
+      !QueueHttpConnection(pool, connection.fd, connection.peer.c_str())) {
+    connection.reactor_response = true;
     Answer(connection, 503, "Service Unavailable");
-    return;
   }
-  memcpy(pending.remote_ip, connection.peer.c_str(), connection.peer.size() + 1);
-  clock_gettime(CLOCK_MONOTONIC, &pending.accepted);
-  ++pool->count;
-  pool->available.Signal();
 }
 
 void Ingress::Advance(Connection& connection) {
