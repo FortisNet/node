@@ -20,9 +20,14 @@ and [provider independence and data evidence](docs/provider-evidence-plan.md).
   profile. Document NAT, IPv6 and certificate options for operators
   without a public IPv4 address. Validate the VM image on cloud hosts,
   then decide which additional boot images to support.
-- [ ] **Release trust and distribution.** Publish native node builds,
-  provenance and independent rebuild checks for both shipped
-  architectures. Plan expiring update metadata for every supported
+- [ ] **Publish build provenance and an SBOM.** Attach a build provenance
+  attestation and a machine-readable software bill of materials to each
+  x86-64 and ARM64 release binary. Bind the attestation to the exact
+  binary digest and source commit, list the dependencies shipped in the
+  binary, and document how to verify the published artifacts.
+- [ ] **Release trust and distribution.** Publish native node builds and
+  independent rebuild checks for both shipped architectures. Plan
+  expiring update metadata for every supported
   index format, threshold root rotation and independently operated
   mirrors. Publish numbered node releases and define a Node OS base-image
   patch and replacement strategy.

@@ -28,6 +28,28 @@ and the unit and integration suites. A passing report with unchanged inputs
 from either command qualifies `make native-release`. Run the full gate when a
 change needs its tests or analyzers.
 
+## Pull request lint
+
+Every pull request opened, reopened, or updated against `main` runs the
+**Docker lint** check. GitHub checks out the proposed merge with `main`
+and runs the strict lint stage in the same Docker tool image used by
+`make verify`. The job checks the whole source tree and runs the tool,
+generated-file, and boundary checks listed below.
+
+To reproduce it on your own checkout, start Docker and run:
+
+```sh
+python3 scripts/verify.py --stage lint
+```
+
+See `build-verify/logs/lint.log` for details and
+`build-verify/report-lint.json` for the result. Continue to run
+`make verify` for the full compiler, analyzer and test gate.
+
+After GitHub records the first run, select **Docker lint** as a required
+status check on the branch protection rule for `main` to block merges
+when lint fails.
+
 ## Stages
 
 Before it freezes the source inputs, the verifier runs the checksum-checked

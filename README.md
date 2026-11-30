@@ -386,10 +386,10 @@ platform policy and validation with the wallet clients that use it.
 
 ## Contributing
 
-Changes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to
-build, what the gate checks and what a change needs before it can be
-merged, and [GOVERNANCE.md](GOVERNANCE.md) who decides. Please read the
-[code of conduct](CODE_OF_CONDUCT.md).
+Changes are welcome. The `main` branch is protected and every change to it
+requires a reviewed pull request. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for build and verification steps and [GOVERNANCE.md](GOVERNANCE.md) for
+review responsibilities. Please read the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
