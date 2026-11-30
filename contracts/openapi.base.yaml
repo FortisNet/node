@@ -33,6 +33,8 @@ tags:
     description: Liveness and public media delivery.
   - name: Device authentication
     description: Device attestation, enrollment and bearer-token rotation.
+  - name: WireGuard
+    description: Optional Node OS peer enrollment for private access to this node's HTTPS service.
   - name: Diagnostics
     description: Privacy-minimized, write-only client crash reports.
   - name: Capabilities
@@ -64,6 +66,126 @@ tags:
 security:
   - deviceBearer: []
 paths:
+  /api/v1/wireguard/peers:
+    post:
+      tags: [WireGuard]
+      operationId: enrollWireGuardPeer
+      summary: Claim an operator-approved WireGuard peer lease
+      description: The device generates a WireGuard key pair locally. The host can require operator approval or delegate enrollment to the authenticated node application. Retrying with the same key returns the same lease without extending it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publicKey]
+              additionalProperties: false
+              properties:
+                publicKey: { type: string, minLength: 44, maxLength: 44 }
+      responses:
+        '200':
+          description: Peer lease and the public configuration needed to reach this node.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [serverPublicKey, endpoint, address, allowedIps, expiresAtMs]
+                properties:
+                  serverPublicKey: { type: string }
+                  endpoint: { type: string }
+                  address: { type: string }
+                  allowedIps:
+                    type: array
+                    items: { type: string }
+                  expiresAtMs: { type: integer, format: int64 }
+        '400': { description: Invalid enrollment body or public key. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: The device or key has no active operator approval, or browser origin is forbidden. }
+        '404': { description: The host has not enabled the WireGuard API. }
+        '409': { description: The host is full or this key is already assigned. }
+        '413': { description: Enrollment body exceeds 128 bytes. }
+        '415': { description: The request body must use application/json. }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host enrollment service is unavailable. }
+  /api/v1/wireguard/peers/me:
+    get:
+      tags: [WireGuard]
+      operationId: getOwnWireGuardPeer
+      summary: Read the authenticated device's WireGuard statistics
+      description: Returns the device's lease, allowed IPs, last successful handshake in Unix seconds, current byte and peer-drop counters, and any observed five-minute buckets in the requested history page. Pages are relative to the current bucket. The host can retain up to 72 hours.
+      parameters:
+        - name: page
+          in: query
+          description: Zero is the most recent 24 five-minute buckets.
+          schema: { type: integer, minimum: 0, maximum: 35, default: 0 }
+      responses:
+        '200':
+          description: Statistics belonging to the authenticated device.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deviceId: { type: string }
+                  publicKey: { type: string }
+                  address: { type: string }
+                  allowedIps: { type: array, items: { type: string } }
+                  expiresAtMs: { type: integer, format: int64 }
+                  lastHandshake: { type: integer, format: int64 }
+                  rxBytes: { type: integer, format: int64 }
+                  txBytes: { type: integer, format: int64 }
+                  peerDrops: { type: integer, format: int64 }
+                  keepaliveSeconds: { type: integer }
+                  hasPresharedKey: { type: boolean }
+                  bucketMs: { type: integer }
+                  historyBuckets: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  buckets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startMs: { type: integer, format: int64 }
+                        rxBytes: { type: integer, format: int64 }
+                        txBytes: { type: integer, format: int64 }
+                        peerDrops: { type: integer, format: int64 }
+        '400': { description: Invalid page. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: Browser origin is forbidden. }
+        '404': { description: The authenticated device has no active lease or WireGuard is disabled. }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host statistics are unavailable. }
+    delete:
+      tags: [WireGuard]
+      operationId: revokeOwnWireGuardPeer
+      summary: Remove the authenticated device's WireGuard lease
+      description: Available when the operator delegates peer management to the node application. Repeating the request is safe.
+      responses:
+        '200': { description: The device's lease is absent. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: The host requires operator management or browser origin is forbidden. }
+        '404': { description: WireGuard is disabled. }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host enrollment service is unavailable. }
+  /wireguard:
+    get:
+      tags: [WireGuard]
+      operationId: getWireGuardDashboard
+      summary: View the host's aggregate WireGuard dashboard
+      security: []
+      responses:
+        '200': { description: HTML service dashboard. }
+        '503': { description: Host publication unavailable. }
+  /wireguard.json:
+    get:
+      tags: [WireGuard]
+      operationId: getWireGuardPublicStatistics
+      summary: Read aggregate WireGuard statistics and history
+      security: []
+      responses:
+        '200': { description: Aggregate counters and up to 864 five-minute buckets. }
+        '503': { description: Host publication unavailable. }
   /api/v1/{service}/traffic:
     get:
       tags: [System]
