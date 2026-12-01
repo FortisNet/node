@@ -4,9 +4,439 @@
 namespace fortis::operations {
 
 const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FortisNet Intelligence API — API Reference</title>
-<style>:root{color-scheme:dark;font:14px/1.6 system-ui,sans-serif;background:#101116;color:#e8e8ee}*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:230px minmax(0,1fr)}aside{position:sticky;top:0;height:100vh;overflow:auto;padding:1.5rem;background:#171920;border-right:1px solid #30343d}aside a{display:block;color:#b7c2d9;text-decoration:none;padding:.3rem 0}aside a:hover{color:#fff}main{max-width:1100px;width:100%;padding:2rem 3rem}h1{font-size:2rem}h2{margin-top:2.5rem;border-bottom:1px solid #343943;padding-bottom:.3rem}h2 small{color:#8793a7;font-size:.75rem}h3{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}article,.schema{background:#1a1d25;border:1px solid #343943;border-radius:10px;padding:1rem 1.4rem;margin:1rem 0}article p{white-space:normal;color:#bdc4cf}code,pre{font-family:ui-monospace,SFMono-Regular,monospace}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#11131a;border-radius:6px;padding:1rem;max-height:28rem;overflow:auto}details{margin:.75rem 0}summary{cursor:pointer;color:#c5aaff;font-weight:600}.method{border-radius:4px;padding:.2rem .5rem;color:#081011;background:#69d8a0;font-size:.7rem}.post{background:#e5b86b}.delete{background:#fa9292}.put,.patch{background:#80baf1}.meta{font-size:.8rem;color:#9da6b5!important}.summary{font-weight:700;color:#f0f1f6!important}input{width:100%;padding:.7rem;background:#20242d;color:#fff;border:1px solid #444c58;border-radius:6px}a{color:#bc9fff}@media(max-width:700px){body{display:block}aside{position:relative;height:auto}main{padding:1rem}} </style></head><body>
-<aside><strong>FortisNet API</strong><p>85 operations · 110 schemas</p><input id="search" type="search" placeholder="Filter operations" aria-label="Filter operations"><a href="/">← Home</a><a href="/openapi.yaml" download>Download OpenAPI YAML</a><hr><a href="#tag-System">System</a><a href="#service-news">News &amp; media</a><a href="#tag-Device-authentication">Device authentication</a><a href="#tag-Diagnostics">Diagnostics</a><a href="#service-ai">AI models</a><a href="#service-networks">Network catalog</a><a href="#service-wallet">Wallet &amp; chain data</a><a href="#service-dash-payments">Dash payments</a><a href="#service-prices">Price discovery</a><a href="#service-stocks">Tokenized stocks</a><a href="#service-cross-chain">Cross-chain quotes</a><a href="#tag-Other">Other</a><a href="#tag-Prices">Prices</a><a href="#schemas">Schemas</a></aside>
-<main><h1>FortisNet Intelligence API</h1><p>Version 0.1.0 · OpenAPI 3.0.3 · Read-only reference</p><p>Read-side API for the FortisWallet self-custody client. The service enriches<br>public blockchain data with balances, history, NFTs, market data, charts and<br>exchange quotes while keeping provider credentials on the server.<br><br>Signing, key management, transaction construction/broadcast and keyless<br>current-balance fallback remain client-side and are deliberately not part of<br>this API. No wallet seed or private key may ever be sent here.<br><br>All `/v1` operations except enrollment and media require a short-lived device<br>bearer token. Obtain it through the attestation challenge and device enrollment<br>flow. This browser documentation is read-only; use a native client or `curl` for<br>authenticated requests. Production enrollment requires Apple App Attest or Play<br>Integrity; development enrollment is private-network only.<br><br>Cache-aware responses expose `cache.hit` and `cache.timestamp`. A response may<br>also set `cache.partial` when only part of a requested time window was already<br>cached. Historical-price responses include `availability` so clients can draw<br>the portion that exists when an upstream source has incomplete history.<br></p><section id="tag-System"><h2>System <small>31</small></h2><article id="landingPage" data-search="system get / human-facing landing page">
+<style>:root{color-scheme:dark;font:14px/1.6 system-ui,sans-serif;background:#101116;color:#e8e8ee}*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:230px minmax(0,1fr)}aside{position:sticky;top:0;height:100vh;overflow:auto;padding:1.5rem;background:#171920;border-right:1px solid #30343d}aside a{display:block;color:#b7c2d9;text-decoration:none;padding:.3rem 0}aside a:hover{color:#fff}main{max-width:1100px;width:100%;padding:2rem 3rem}h1{font-size:2rem}h2{margin-top:2.5rem;border-bottom:1px solid #343943;padding-bottom:.3rem}h2 small{color:#8793a7;font-size:.75rem}h3{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}article,.schema{background:#1a1d25;border:1px solid #343943;border-radius:10px;padding:1rem 1.4rem;margin:1rem 0}article p{white-space:normal;color:#bdc4cf}code,pre{font-family:ui-monospace,SFMono-Regular,monospace}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#11131a;border-radius:6px;padding:1rem;max-height:28rem;overflow:auto}details{margin:.75rem 0}summary{cursor:pointer;color:#c5aaff;font-weight:600}.method{border-radius:4px;padding:.2rem .5rem;color:#081011;background:#69d8a0;font-size:.7rem}.post{background:#e5b86b}.delete{background:#fa9292}.put,.patch{background:#80baf1}.meta{font-size:.8rem;color:#9da6b5!important}.summary{font-weight:700;color:#f0f1f6!important}input{width:100%;padding:.7rem;background:#20242d;color:#fff;border:1px solid #444c58;border-radius:6px}a{color:#bc9fff}@media(max-width:700px){body{display:block}aside{position:static;height:auto;padding:1rem;border-right:0;border-bottom:1px solid #30343d}nav{display:flex;flex-wrap:wrap;gap:.25rem .75rem}main{padding:1rem}input{font-size:16px;min-height:44px}} </style><link rel="stylesheet" href="/assets/api-explorer.css"><script type="module" src="/assets/api-explorer.js"></script></head><body data-api-docs>
+<aside><strong>FortisNet API</strong><p>94 operations · 110 schemas</p><input id="search" type="search" placeholder="Filter operations" aria-label="Filter operations"><a href="/">← Home</a><a href="/openapi.yaml" download>Download OpenAPI YAML</a><hr><nav aria-label="API reference sections"><a href="#tag-WireGuard">WireGuard</a><a href="#tag-System">System</a><a href="#service-news">News &amp; media</a><a href="#tag-Device-authentication">Device authentication</a><a href="#tag-Diagnostics">Diagnostics</a><a href="#service-ai">AI models</a><a href="#service-networks">Network catalog</a><a href="#service-wallet">Wallet &amp; chain data</a><a href="#service-dash-payments">Dash payments</a><a href="#service-prices">Price discovery</a><a href="#service-stocks">Tokenized stocks</a><a href="#service-cross-chain">Cross-chain quotes</a><a href="#tag-Other">Other</a><a href="#tag-Prices">Prices</a><a href="#schemas">Schemas</a></nav></aside>
+<main><h1>FortisNet Intelligence API</h1><p>Version 0.1.0 · OpenAPI 3.0.3 · API reference</p><p>Read-side API for the FortisWallet self-custody client. The service enriches<br>public blockchain data with balances, history, NFTs, market data, charts and<br>exchange quotes while keeping provider credentials on the server.<br><br>Signing, key management, transaction construction/broadcast and keyless<br>current-balance fallback remain client-side and are deliberately not part of<br>this API. No wallet seed or private key may ever be sent here.<br><br>All `/v1` operations except enrollment and media require a short-lived device<br>bearer token. Obtain it through the attestation challenge and device enrollment<br>flow. The browser explorer can send public read requests. Use a native<br>client or `curl` for authenticated requests. Production enrollment requires Apple App Attest or Play<br>Integrity; development enrollment is private-network only.<br><br>Cache-aware responses expose `cache.hit` and `cache.timestamp`. A response may<br>also set `cache.partial` when only part of a requested time window was already<br>cached. Historical-price responses include `availability` so clients can draw<br>the portion that exists when an upstream source has incomplete history.<br></p><section id="tag-WireGuard"><h2>WireGuard <small>6</small></h2><article id="enrollWireGuardPeer" data-search="wireguard post /api/v1/wireguard/peers claim an operator-approved wireguard peer lease">
+<h3><span class="method post">POST</span><code>/api/v1/wireguard/peers</code></h3>
+<p class="summary">Claim an operator-approved WireGuard peer lease</p><p>The device generates a WireGuard key pair locally. The host can require operator approval or delegate enrollment to the authenticated node application. Retrying with the same key returns the same lease without extending it.</p>
+<p class="meta">Operation: <code>enrollWireGuardPeer</code> · Security: deviceBearer</p><details><summary>Request body</summary><pre>{
+  &quot;required&quot;: true,
+  &quot;content&quot;: {
+    &quot;application/json&quot;: {
+      &quot;schema&quot;: {
+        &quot;type&quot;: &quot;object&quot;,
+        &quot;required&quot;: [
+          &quot;publicKey&quot;
+        ],
+        &quot;additionalProperties&quot;: false,
+        &quot;properties&quot;: {
+          &quot;publicKey&quot;: {
+            &quot;type&quot;: &quot;string&quot;,
+            &quot;minLength&quot;: 44,
+            &quot;maxLength&quot;: 44
+          },
+          &quot;renew&quot;: {
+            &quot;type&quot;: &quot;boolean&quot;,
+            &quot;description&quot;: &quot;True asks for a new term on the lease this device holds with this key. The peer, its address and its session stay. While more than half of the term is left the lease is returned unchanged. Delegated mode only.&quot;
+          }
+        }
+      }
+    }
+  }
+}</pre></details><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Peer lease and the public configuration needed to reach this node.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [
+            &quot;serverPublicKey&quot;,
+            &quot;endpoint&quot;,
+            &quot;address&quot;,
+            &quot;allowedIps&quot;,
+            &quot;expiresAtMs&quot;
+          ],
+          &quot;properties&quot;: {
+            &quot;serverPublicKey&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;endpoint&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;address&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;allowedIps&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {
+                &quot;type&quot;: &quot;string&quot;
+              }
+            },
+            &quot;expiresAtMs&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;400&quot;: {
+    &quot;description&quot;: &quot;Invalid enrollment body or public key.&quot;
+  },
+  &quot;401&quot;: {
+    &quot;description&quot;: &quot;A valid device bearer token is required.&quot;
+  },
+  &quot;403&quot;: {
+    &quot;description&quot;: &quot;The device or key has no active operator approval&quot;,
+    &quot;or browser origin is forbidden.&quot;: null
+  },
+  &quot;404&quot;: {
+    &quot;description&quot;: &quot;The host has not enabled the WireGuard API, or a renewal named a device without a lease.&quot;
+  },
+  &quot;409&quot;: {
+    &quot;description&quot;: &quot;The host is full or this key is already assigned.&quot;
+  },
+  &quot;413&quot;: {
+    &quot;description&quot;: &quot;Enrollment body exceeds 128 bytes.&quot;
+  },
+  &quot;415&quot;: {
+    &quot;description&quot;: &quot;The request body must use application/json.&quot;
+  },
+  &quot;429&quot;: {
+    &quot;description&quot;: &quot;The device request quota was exceeded, or the host makes this device wait before its next fresh lease (WIREGUARD_ENROLL_COOLDOWN, with Retry-After).&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;The host enrollment service is unavailable or busy. A repeated request with the same key is safe.&quot;
+  }
+}</pre></details></article>
+<article id="getOwnWireGuardPeer" data-search="wireguard get /api/v1/wireguard/peers/me read the authenticated device&#39;s wireguard statistics">
+<h3><span class="method get">GET</span><code>/api/v1/wireguard/peers/me</code></h3>
+<p class="summary">Read the authenticated device&#39;s WireGuard statistics</p><p>Returns the device&#39;s lease, allowed IPs, last successful handshake in Unix seconds, current byte and peer-drop counters, and any observed five-minute buckets in the requested history page. Pages are relative to the current bucket. The host can retain up to 72 hours.</p>
+<p class="meta">Operation: <code>getOwnWireGuardPeer</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
+  {
+    &quot;name&quot;: &quot;page&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;Zero is the most recent 24 five-minute buckets.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;minimum&quot;: 0,
+      &quot;maximum&quot;: 35,
+      &quot;default&quot;: 0
+    }
+  }
+]</pre></details><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Statistics belonging to the authenticated device.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;properties&quot;: {
+            &quot;deviceId&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;publicKey&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;address&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;allowedIps&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {
+                &quot;type&quot;: &quot;string&quot;
+              }
+            },
+            &quot;expiresAtMs&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;lastHandshake&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;rxBytes&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;txBytes&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;peerDrops&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;keepaliveSeconds&quot;: {
+              &quot;type&quot;: &quot;integer&quot;
+            },
+            &quot;hasPresharedKey&quot;: {
+              &quot;type&quot;: &quot;boolean&quot;
+            },
+            &quot;bucketMs&quot;: {
+              &quot;type&quot;: &quot;integer&quot;
+            },
+            &quot;historyBuckets&quot;: {
+              &quot;type&quot;: &quot;integer&quot;
+            },
+            &quot;page&quot;: {
+              &quot;type&quot;: &quot;integer&quot;
+            },
+            &quot;pageSize&quot;: {
+              &quot;type&quot;: &quot;integer&quot;
+            },
+            &quot;buckets&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {
+                &quot;type&quot;: &quot;object&quot;,
+                &quot;properties&quot;: {
+                  &quot;startMs&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;format&quot;: &quot;int64&quot;
+                  },
+                  &quot;rxBytes&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;format&quot;: &quot;int64&quot;
+                  },
+                  &quot;txBytes&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;format&quot;: &quot;int64&quot;
+                  },
+                  &quot;peerDrops&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;format&quot;: &quot;int64&quot;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;400&quot;: {
+    &quot;description&quot;: &quot;Invalid page.&quot;
+  },
+  &quot;401&quot;: {
+    &quot;description&quot;: &quot;A valid device bearer token is required.&quot;
+  },
+  &quot;403&quot;: {
+    &quot;description&quot;: &quot;Browser origin is forbidden.&quot;
+  },
+  &quot;404&quot;: {
+    &quot;description&quot;: &quot;The authenticated device has no active lease or WireGuard is disabled.&quot;
+  },
+  &quot;429&quot;: {
+    &quot;description&quot;: &quot;The device request quota was exceeded.&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;The host statistics are unavailable.&quot;
+  }
+}</pre></details></article>
+<article id="revokeOwnWireGuardPeer" data-search="wireguard delete /api/v1/wireguard/peers/me remove the authenticated device&#39;s wireguard lease">
+<h3><span class="method delete">DELETE</span><code>/api/v1/wireguard/peers/me</code></h3>
+<p class="summary">Remove the authenticated device&#39;s WireGuard lease</p><p>Available when the operator delegates peer management to the node application. Repeating the request is safe.</p>
+<p class="meta">Operation: <code>revokeOwnWireGuardPeer</code> · Security: deviceBearer</p><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;The device&#39;s lease is absent.&quot;
+  },
+  &quot;401&quot;: {
+    &quot;description&quot;: &quot;A valid device bearer token is required.&quot;
+  },
+  &quot;403&quot;: {
+    &quot;description&quot;: &quot;The host requires operator management or browser origin is forbidden.&quot;
+  },
+  &quot;404&quot;: {
+    &quot;description&quot;: &quot;WireGuard is disabled.&quot;
+  },
+  &quot;429&quot;: {
+    &quot;description&quot;: &quot;The device request quota was exceeded.&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;The host enrollment service is unavailable.&quot;
+  }
+}</pre></details></article>
+<article id="getWireGuardDashboard" data-search="wireguard get /wireguard view the host&#39;s aggregate wireguard dashboard">
+<h3><span class="method get">GET</span><code>/wireguard</code></h3>
+<p class="summary">View the host&#39;s aggregate WireGuard dashboard</p><p></p>
+<p class="meta">Operation: <code>getWireGuardDashboard</code> · Security: public</p><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;HTML service dashboard.&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;Host publication unavailable.&quot;
+  }
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
+<article id="getWireGuardPublicStatistics" data-search="wireguard get /wireguard.json read aggregate wireguard statistics and history">
+<h3><span class="method get">GET</span><code>/wireguard.json</code></h3>
+<p class="summary">Read aggregate WireGuard statistics and history</p><p></p>
+<p class="meta">Operation: <code>getWireGuardPublicStatistics</code> · Security: public</p><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Aggregate counters, the current five-minute bucket, and historyPath for the closed buckets. With fewer configured peers than publicMinPeers, traffic and handshake figures are left out and trafficWithheld is true.&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;Host publication unavailable.&quot;
+  }
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
+<article id="getWireGuardPublicHistory" data-search="wireguard get /wireguard-history.json read the closed five-minute buckets of the aggregate wireguard statistics">
+<h3><span class="method get">GET</span><code>/wireguard-history.json</code></h3>
+<p class="summary">Read the closed five-minute buckets of the aggregate WireGuard statistics</p><p></p>
+<p class="meta">Operation: <code>getWireGuardPublicHistory</code> · Security: public</p><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Up to 863 closed five-minute buckets. Written once per bucket.&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;Host publication unavailable.&quot;
+  }
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article></section>
+<section id="tag-System"><h2>System <small>32</small></h2><article id="serviceTraffic" data-search="system get /api/v1/{service}/traffic five-minute traffic statistics for one service">
+<h3><span class="method get">GET</span><code>/api/v1/{service}/traffic</code></h3>
+<p class="summary">Five-minute traffic statistics for one service</p><p>Public aggregates from registered routes on this node. Up to 72 hours live in memory and reset on restart. A route ID is valid only for the service and process that supplied it. The current bucket is partial. Cache observations cover instrumented routes.</p>
+<p class="meta">Operation: <code>serviceTraffic</code> · Security: public</p><details><summary>Parameters</summary><pre>[
+  {
+    &quot;name&quot;: &quot;service&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;enum&quot;: [
+        &quot;prices&quot;,
+        &quot;news&quot;,
+        &quot;ai&quot;,
+        &quot;networks&quot;,
+        &quot;wallet&quot;,
+        &quot;cross-chain&quot;,
+        &quot;stocks&quot;,
+        &quot;dash-payments&quot;
+      ]
+    }
+  },
+  {
+    &quot;name&quot;: &quot;minutes&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;minimum&quot;: 15,
+      &quot;maximum&quot;: 1440,
+      &quot;multipleOf&quot;: 5,
+      &quot;default&quot;: 480
+    }
+  },
+  {
+    &quot;name&quot;: &quot;offset&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;Minutes before the current bucket. The offset and requested width together cannot exceed 4320 minutes.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;minimum&quot;: 0,
+      &quot;maximum&quot;: 4305,
+      &quot;multipleOf&quot;: 5,
+      &quot;default&quot;: 0
+    }
+  },
+  {
+    &quot;name&quot;: &quot;route&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;Optional numeric ID from the response&#39;s routes list. Omit to aggregate the service.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;minimum&quot;: 0
+    }
+  }
+]</pre></details><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Route selectors and five-minute buckets ordered oldest first.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [
+            &quot;bucketMinutes&quot;,
+            &quot;retentionHours&quot;,
+            &quot;routes&quot;,
+            &quot;buckets&quot;
+          ],
+          &quot;properties&quot;: {
+            &quot;bucketMinutes&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;example&quot;: 5
+            },
+            &quot;retentionHours&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;example&quot;: 72
+            },
+            &quot;routes&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {
+                &quot;type&quot;: &quot;object&quot;,
+                &quot;properties&quot;: {
+                  &quot;id&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;
+                  },
+                  &quot;method&quot;: {
+                    &quot;type&quot;: &quot;string&quot;
+                  },
+                  &quot;path&quot;: {
+                    &quot;type&quot;: &quot;string&quot;
+                  }
+                }
+              }
+            },
+            &quot;buckets&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {
+                &quot;type&quot;: &quot;object&quot;,
+                &quot;properties&quot;: {
+                  &quot;startMs&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;format&quot;: &quot;int64&quot;
+                  },
+                  &quot;ok&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;description&quot;: &quot;2xx responses&quot;
+                  },
+                  &quot;error&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;,
+                    &quot;description&quot;: &quot;4xx and 5xx responses&quot;
+                  },
+                  &quot;other&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;
+                  },
+                  &quot;errorCodes&quot;: {
+                    &quot;type&quot;: &quot;object&quot;,
+                    &quot;additionalProperties&quot;: {
+                      &quot;type&quot;: &quot;integer&quot;
+                    }
+                  },
+                  &quot;otherErrorCodes&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;
+                  },
+                  &quot;requestBodyBytes&quot;: {
+                    &quot;type&quot;: &quot;number&quot;
+                  },
+                  &quot;responseBodyBytes&quot;: {
+                    &quot;type&quot;: &quot;number&quot;
+                  },
+                  &quot;durationUs&quot;: {
+                    &quot;type&quot;: &quot;number&quot;
+                  },
+                  &quot;cacheHits&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;
+                  },
+                  &quot;cacheMisses&quot;: {
+                    &quot;type&quot;: &quot;integer&quot;
+                  },
+                  &quot;cachedRowsServed&quot;: {
+                    &quot;type&quot;: &quot;number&quot;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;400&quot;: {
+    &quot;description&quot;: &quot;The time window or route ID parameter is invalid.&quot;
+  },
+  &quot;404&quot;: {
+    &quot;description&quot;: &quot;The service or requested route does not exist.&quot;
+  }
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
+<article id="landingPage" data-search="system get / human-facing landing page">
 <h3><span class="method get">GET</span><code>/</code></h3>
 <p class="summary">Human-facing landing page</p><p>On a managed host, the host orchestrator&#39;s first page, handed out unchanged. Otherwise the node&#39;s built-in introduction with its configuration-derived service checklist. Not consumed by the app.</p>
 <p class="meta">Operation: <code>landingPage</code> · Security: public</p><details><summary>Responses</summary><pre>{
@@ -20,7 +450,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="hostHealthPage" data-search="system get /health health of this host, as a page">
 <h3><span class="method get">GET</span><code>/health</code></h3>
 <p class="summary">Health of this host, as a page</p><p>Written by the host orchestrator and handed out unchanged. Answers 200 only when the orchestrator and the node are healthy; 503 otherwise, including when the report is missing or older than a minute. The existing /healthz is unchanged.</p>
@@ -38,7 +468,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;Something needs attention, or no fresh report exists.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="hostHealthReport" data-search="system get /health.json health of this host, for monitoring tools">
 <h3><span class="method get">GET</span><code>/health.json</code></h3>
 <p class="summary">Health of this host, for monitoring tools</p><p>The same report as /health in a fixed, versioned form, with the same status codes. No paths, keys, setting values, device identifiers or provider responses.</p>
@@ -92,7 +522,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;Something needs attention, or no fresh report exists.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="getHostFirewallPage" data-search="system get /firewall show masked node os firewall observations">
 <h3><span class="method get">GET</span><code>/firewall</code></h3>
 <p class="summary">Show masked Node OS firewall observations</p><p></p>
@@ -110,7 +540,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;The host has not published the firewall report.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="getHostFirewallTraffic" data-search="system get /firewall.json read masked http observations">
 <h3><span class="method get">GET</span><code>/firewall.json</code></h3>
 <p class="summary">Read masked HTTP observations</p><p></p>
@@ -128,7 +558,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;The host has not published the firewall report.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="getHostFirewallCounters" data-search="system get /firewall-kernel.json read aggregate kernel firewall counts">
 <h3><span class="method get">GET</span><code>/firewall-kernel.json</code></h3>
 <p class="summary">Read aggregate kernel firewall counts</p><p></p>
@@ -146,7 +576,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;The host has not published the firewall report.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="hostNodeReport" data-search="system get /node.json which node release runs on this host, and what is coming">
 <h3><span class="method get">GET</span><code>/node.json</code></h3>
 <p class="summary">Which node release runs on this host, and what is coming</p><p>Written by the host&#39;s orchestrator and handed out unchanged: the running release, the host interface range and channel of the host, the state of automatic updates with the countdown to an install, newer releases that were skipped and why, and the last installs. No paths, keys or setting values.</p>
@@ -206,7 +636,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;404&quot;: {
     &quot;description&quot;: &quot;This host has no orchestrator that writes the report.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeReleasePage" data-search="system get /releases public executable identity and deployment history">
 <h3><span class="method get">GET</span><code>/releases</code></h3>
 <p class="summary">Public executable identity and deployment history</p><p>Read-only controller observations with UTC serving boundaries, uncertainty, provenance and update progress. Does not activate releases.</p>
@@ -221,7 +651,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeReleaseStatus" data-search="system get /releasesz current controller release observation">
 <h3><span class="method get">GET</span><code>/releasesz</code></h3>
 <p class="summary">Current controller release observation</p><p>Sanitized read-only metadata. Missing controller metadata reports managed=false. Timestamp freshness is not a continuous health guarantee. No-store; caller must label stale observations.</p>
@@ -292,7 +722,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;Metadata is corrupt, unreadable or beyond its bounded size. No private paths or contents returned.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeReleaseHistory" data-search="system get /releasesz/history one stable page of deployment observations">
 <h3><span class="method get">GET</span><code>/releasesz/history</code></h3>
 <p class="summary">One stable page of deployment observations</p><p>At most 25 activations per page, newest first. Page IDs group deployment IDs and do not shift when a new activation is added. Earlier page cursors remain valid; individual lifecycle records can be updated while active. No-store.</p>
@@ -357,7 +787,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;503&quot;: {
     &quot;description&quot;: &quot;Corrupt, unreadable or oversized metadata.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeDashboard" data-search="system get /dashboard public node observability dashboard">
 <h3><span class="method get">GET</span><code>/dashboard</code></h3>
 <p class="summary">Public node observability dashboard</p><p>Resource and API performance charts with measurement explanations and diagnostic links.</p>
@@ -372,7 +802,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeFutureFeatures" data-search="system get /node-features.json possible future node features">
 <h3><span class="method get">GET</span><code>/node-features.json</code></h3>
 <p class="summary">Possible future node features</p><p>Versioned possible-feature catalog. These are ideas, not enabled interfaces or delivery commitments.</p>
@@ -445,7 +875,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeHallImage" data-search="system get /assets/node-hall.webp branded node background">
 <h3><span class="method get">GET</span><code>/assets/node-hall.webp</code></h3>
 <p class="summary">Branded node background</p><p>Embedded FortisNet node-hall image.</p>
@@ -460,7 +890,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeFavicon" data-search="system get /assets/fortis-favicon.svg fortisnet favicon">
 <h3><span class="method get">GET</span><code>/assets/fortis-favicon.svg</code></h3>
 <p class="summary">FortisNet favicon</p><p>Embedded FortisNet mark on a contrasting background.</p>
@@ -475,7 +905,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeWordmark" data-search="system get /assets/fortisnet-lockup.svg fortisnet wordmark">
 <h3><span class="method get">GET</span><code>/assets/fortisnet-lockup.svg</code></h3>
 <p class="summary">FortisNet wordmark</p><p>Embedded FortisNet wordmark.</p>
@@ -490,7 +920,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="nodeSocialPreview" data-search="system get /assets/social-preview.jpg fortisnet social preview">
 <h3><span class="method get">GET</span><code>/assets/social-preview.jpg</code></h3>
 <p class="summary">FortisNet social preview</p><p>Embedded 1200 by 630 FortisNet blockchain concept image.</p>
@@ -505,7 +935,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="status" data-search="system get /statusz public liveness detail for the landing page">
 <h3><span class="method get">GET</span><code>/statusz</code></h3>
 <p class="summary">Public liveness detail for the landing page</p><p>Version, runtime, uptime, process CPU, process memory, storage-volume usage and live-traffic aggregates (request/error/distinct-client counts over 5m/10m windows plus a 15-minute per-minute series, from an in-memory ring). Polled by the landing page; discloses only aggregate counts and route templates — never device identifiers, addresses, data or keys. The TypeScript server reports its Node.js version in `node` and V8 process memory. The native C++ server (host build or Unikraft guest) reports a native runtime label in `node` (never a Node.js version) and reports memory values as null where they cannot be measured; it does not yet emit the optional coordinator and tokenRefresh blocks.</p>
@@ -738,7 +1168,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="prometheusMetrics" data-search="system get /metrics protected prometheus metrics">
 <h3><span class="method get">GET</span><code>/metrics</code></h3>
 <p class="summary">Protected Prometheus metrics</p><p>Operational counters with bounded route-template labels. Disabled with 404 unless METRICS_TOKEN is configured; then requires that dedicated bearer. Never emits addresses, device ids, cache keys or dynamic hosts.</p>
@@ -759,7 +1189,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;404&quot;: {
     &quot;description&quot;: &quot;Metrics disabled for this deployment.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="errorsPage" data-search="system get /errors human-facing error board">
 <h3><span class="method get">GET</span><code>/errors</code></h3>
 <p class="summary">Human-facing error board</p><p>Public HTML page listing server-side (5xx) responses per service over the tracked window, with a per-service threshold flag. Linked from the landing page&#39;s Service box. Not consumed by the app.</p>
@@ -774,7 +1204,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="errorsFeed" data-search="system get /errorsz live data for the error board">
 <h3><span class="method get">GET</span><code>/errorsz</code></h3>
 <p class="summary">Live data for the error board</p><p>Aggregated 5xx counts per route template with service attribution and a bounded newest-first log of recent errors. Same disclosure level as /statusz — counts, templates and HTTP status codes only.</p>
@@ -950,7 +1380,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="landingBackground" data-search="system get /assets/background.jpg landing page hero background image">
 <h3><span class="method get">GET</span><code>/assets/background.jpg</code></h3>
 <p class="summary">Landing page hero background image</p><p>Static JPEG used by the landing page. Served with a one-day public cache.</p>
@@ -969,7 +1399,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;404&quot;: {
     &quot;description&quot;: &quot;The image asset was not shipped with this deployment.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="health" data-search="system get /healthz check server liveness">
 <h3><span class="method get">GET</span><code>/healthz</code></h3>
 <p class="summary">Check server liveness</p><p>Lightweight process health check. It does not verify every upstream provider.</p>
@@ -993,7 +1423,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="getNativeErrorPageAlias" data-search="system get /error view the public node error board (alias of /errors)">
 <h3><span class="method get">GET</span><code>/error</code></h3>
 <p class="summary">View the public node error board (alias of /errors)</p><p></p>
@@ -1008,7 +1438,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="getNativeBenchmarkStatsPage" data-search="system get /benchmark view live node timings and open saved benchmark results">
 <h3><span class="method get">GET</span><code>/benchmark</code></h3>
 <p class="summary">View live node timings and open saved benchmark results</p><p></p>
@@ -1023,10 +1453,10 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="apiDocumentationPage" data-search="system get /docs browse the api reference by service">
 <h3><span class="method get">GET</span><code>/docs</code></h3>
-<p class="summary">Browse the API reference by service</p><p>Public HTML reference with a section for each service and details for each API operation.</p>
+<p class="summary">Browse the API reference by service</p><p>Public API reference grouped by service, with schemas and a browser runner for public reads.</p>
 <p class="meta">Operation: <code>apiDocumentationPage</code> · Security: public</p><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
     &quot;description&quot;: &quot;API reference HTML.&quot;,
@@ -1038,7 +1468,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="apiDocumentation" data-search="system get /doc interactive api reference (native c++ server)">
 <h3><span class="method get">GET</span><code>/doc</code></h3>
 <p class="summary">Interactive API reference (native C++ server)</p><p>Public HTML documentation generated from this OpenAPI specification. The native server also serves the same page at `/docs` and `/documentation` and the source at `/openapi.yaml`.</p>
@@ -1053,7 +1483,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="apiDocumentationAlias" data-search="system get /documentation alias of /doc (native c++ server)">
 <h3><span class="method get">GET</span><code>/documentation</code></h3>
 <p class="summary">Alias of /doc (native C++ server)</p><p>Public HTML reference with the same response as `/doc`.</p>
@@ -1068,7 +1498,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="openApiSource" data-search="system get /openapi.yaml download the native openapi specification">
 <h3><span class="method get">GET</span><code>/openapi.yaml</code></h3>
 <p class="summary">Download the native OpenAPI specification</p><p>Public YAML contract used to generate `/doc`, including the native-only operations.</p>
@@ -1083,7 +1513,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="requestStatisticsPage" data-search="system get /stats human-readable api performance dashboard">
 <h3><span class="method get">GET</span><code>/stats</code></h3>
 <p class="summary">Human-readable API performance dashboard</p><p>Public dashboard with API groups, individual registered route templates, estimated percentiles, errors, platform attribution and lifetime admission counters. Includes a resource view and a plain-language measurement guide.</p>
@@ -1098,7 +1528,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="requestStatistics" data-search="system get /statsz public aggregate api group and route performance">
 <h3><span class="method get">GET</span><code>/statsz</code></h3>
 <p class="summary">Public aggregate API group and route performance</p><p>Fifteen one-minute buckets including the partial current minute. API completions only; public dashboard, health and root-scoped media reads are excluded. Group histograms are merged before calculating percentile estimates, never averaged from route percentiles. Zero requests means no latency samples. Platform totals include samples omitted from sparse route tracking; omittedRouteSamples discloses this undercount. Admission counts are since process start and may overlap. Counters reset on restart. Only templates and aggregates appear, never device IDs or request bodies.</p>
@@ -1213,7 +1643,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="statusHistory" data-search="system get /status-history eight hours of aggregate process and api traffic history (native c++ server)">
 <h3><span class="method get">GET</span><code>/status-history</code></h3>
 <p class="summary">Eight hours of aggregate process and API traffic history (native C++ server)</p><p>Public, process-local ring of exactly 480 chronological one-minute slots. A background thread samples CPU and memory every five seconds even with no page open. Request counts cover API-scope `/v1` responses; status and documentation reads are excluded. Missing measurements are null, observed quiet request minutes are zero, unobserved slots have observed=false, and a server restart starts a fresh ring. No device identifiers, addresses or request bodies appear.</p>
@@ -1338,7 +1768,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
       }
     }
   }
-}</pre></details></article></section>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article></section>
 <section id="service-news"><h2>News &amp; media <small>4</small></h2><article id="getMedia" data-search="news &amp; media get /api/v1/news/media/{key} read a verified cached image">
 <h3><span class="method get">GET</span><code>/api/v1/news/media/{key}</code></h3>
 <p class="summary">Read a verified cached image</p><p>Public content-addressed image proxy. Only URLs previously registered by the server can resolve; responses are raster-byte verified and immutable.</p>
@@ -1391,7 +1821,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;404&quot;: {
     &quot;$ref&quot;: &quot;#/components/responses/NotFound&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="readNews" data-search="news &amp; media get /api/v1/news/articles the aggregated news wire">
 <h3><span class="method get">GET</span><code>/api/v1/news/articles</code></h3>
 <p class="summary">The aggregated news wire</p><p>One mixed feed of **stories**, newest first. A story is a cluster, not an<br>article: several publishers reporting the same thing collapse into one<br>item, with `sourceCount` reporting how many carried it and<br>`GET /v1/news/{id}` listing them.<br><br>Each item carries what an aggregator&#39;s card shows — a headline, a short<br>attributed excerpt, a lead image key, and a link back to the publisher.<br>Article bodies are never stored or served; always link out and always<br>show `publisher`.<br><br>The feed is deliberately **not personalised**: no holdings, no device<br>scoping, no lane parameter. A client&#39;s topic tabs are lanes over this<br>one response, which is what lets it fetch once and switch tabs for free<br>— and what lets every device share one cached answer.<br><br>Ingestion runs on a schedule, so this endpoint contacts no upstream: any<br>number of polling devices costs one cached query. Validated with an<br>ETag; an unchanged feed costs a 304.<br><br>Clients MUST ignore unknown `topics` and `impact` values rather than<br>dropping the item — that rule is what lets new ones ship inside `/v1`.<br></p>
@@ -1924,6 +2354,15 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Messages of a conversation this device owns</p><p>The newest page includes the latest user turn&#39;s durable reply status. Older pages omit reply-status headers. Rows are oldest first within each page.</p>
 <p class="meta">Operation: <code>listIntelligenceMessages</code> · Security: deviceBearer, intelligenceConversation</p><details><summary>Parameters</summary><pre>[
   {
+    &quot;name&quot;: &quot;id&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;pattern&quot;: &quot;^[0-9A-HJKMNP-TV-Z]{26}$&quot;
+    }
+  },
+  {
     &quot;name&quot;: &quot;limit&quot;,
     &quot;in&quot;: &quot;query&quot;,
     &quot;schema&quot;: {
@@ -2011,7 +2450,17 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <article id="postIntelligenceMessage" data-search="ai models post /api/v1/ai/conversations/{id}/messages save a user turn and queue its reply asynchronously">
 <h3><span class="method post">POST</span><code>/api/v1/ai/conversations/{id}/messages</code></h3>
 <p class="summary">Save a user turn and queue its reply asynchronously</p><p>Idempotent per `clientMessageId`. Supply both `snapshotJson` and<br>`snapshotHash` when refreshing the portfolio context; otherwise the<br>server reuses the conversation&#39;s last snapshot. The snapshot used for<br>this turn and its pending job are committed before HTTP 201. Generation<br>and provider failures are observed by polling message history. The mobile<br>app refreshes local context on the first message after ten minutes.<br>Limited to 120 messages per device per hour.<br></p>
-<p class="meta">Operation: <code>postIntelligenceMessage</code> · Security: deviceBearer, intelligenceConversation</p><details><summary>Request body</summary><pre>{
+<p class="meta">Operation: <code>postIntelligenceMessage</code> · Security: deviceBearer, intelligenceConversation</p><details><summary>Parameters</summary><pre>[
+  {
+    &quot;name&quot;: &quot;id&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;pattern&quot;: &quot;^[0-9A-HJKMNP-TV-Z]{26}$&quot;
+    }
+  }
+]</pre></details><details><summary>Request body</summary><pre>{
   &quot;required&quot;: true,
   &quot;content&quot;: {
     &quot;application/json&quot;: {
@@ -2119,7 +2568,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     &quot;description&quot;: &quot;No failed message is available to retry in this conversation.&quot;
   }
 }</pre></details></article></section>
-<section id="service-networks"><h2>Network catalog <small>1</small></h2><article id="listNetworks" data-search="network catalog get /api/v1/networks/catalog list networks and available server features">
+<section id="service-networks"><h2>Network catalog <small>3</small></h2><article id="listNetworks" data-search="network catalog get /api/v1/networks/catalog list networks and available server features">
 <h3><span class="method get">GET</span><code>/api/v1/networks/catalog</code></h3>
 <p class="summary">List networks and available server features</p><p>Use this capability document instead of hardcoding which analytics each chain supports.</p>
 <p class="meta">Operation: <code>listNetworks</code> · Security: deviceBearer</p><details><summary>Responses</summary><pre>{
@@ -2159,7 +2608,135 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;401&quot;: {
     &quot;$ref&quot;: &quot;#/components/responses/Unauthorized&quot;
   }
-}</pre></details></article></section>
+}</pre></details></article>
+<article id="readNetworkPreviewCatalog" data-search="network catalog get /networks/data read the public network preview catalog">
+<h3><span class="method get">GET</span><code>/networks/data</code></h3>
+<p class="summary">Read the public network preview catalog</p><p>Public JSON used by the network browser. This read uses the node&#39;s prepared catalog and does not call providers.</p>
+<p class="meta">Operation: <code>readNetworkPreviewCatalog</code> · Security: public</p><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Network and price capabilities.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [
+            &quot;networks&quot;,
+            &quot;prices&quot;
+          ],
+          &quot;properties&quot;: {
+            &quot;networks&quot;: {
+              &quot;type&quot;: &quot;array&quot;,
+              &quot;items&quot;: {
+                &quot;$ref&quot;: &quot;#/components/schemas/NetworkCapability&quot;
+              }
+            },
+            &quot;prices&quot;: {
+              &quot;type&quot;: &quot;object&quot;,
+              &quot;additionalProperties&quot;: true
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;The network catalog is unavailable.&quot;
+  }
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
+<article id="readNetworkPreviewCache" data-search="network catalog get /networks/data/{id} inspect a cached network snapshot">
+<h3><span class="method get">GET</span><code>/networks/data/{id}</code></h3>
+<p class="summary">Inspect a cached network snapshot</p><p>Reads cached network overview and native asset price data. Opening this endpoint does not refresh the cache or call a provider.</p>
+<p class="meta">Operation: <code>readNetworkPreviewCache</code> · Security: public</p><details><summary>Parameters</summary><pre>[
+  {
+    &quot;name&quot;: &quot;id&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from the public preview catalog.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;example&quot;: &quot;eth-mainnet&quot;
+    }
+  }
+]</pre></details><details><summary>Responses</summary><pre>{
+  &quot;200&quot;: {
+    &quot;description&quot;: &quot;Local cache state and cached data. Timestamps are Unix milliseconds.&quot;,
+    &quot;content&quot;: {
+      &quot;application/json&quot;: {
+        &quot;schema&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [
+            &quot;id&quot;,
+            &quot;key&quot;,
+            &quot;state&quot;,
+            &quot;asOf&quot;,
+            &quot;freshUntil&quot;,
+            &quot;staleUntil&quot;,
+            &quot;body&quot;,
+            &quot;nativePrice&quot;
+          ],
+          &quot;properties&quot;: {
+            &quot;id&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;key&quot;: {
+              &quot;type&quot;: &quot;string&quot;
+            },
+            &quot;state&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;enum&quot;: [
+                &quot;missing&quot;,
+                &quot;fresh&quot;,
+                &quot;stale&quot;,
+                &quot;error&quot;,
+                &quot;expired&quot;
+              ]
+            },
+            &quot;asOf&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;freshUntil&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;staleUntil&quot;: {
+              &quot;type&quot;: &quot;integer&quot;,
+              &quot;format&quot;: &quot;int64&quot;
+            },
+            &quot;body&quot;: {
+              &quot;type&quot;: &quot;string&quot;,
+              &quot;nullable&quot;: true,
+              &quot;description&quot;: &quot;Cached overview as JSON text.&quot;
+            },
+            &quot;nativePrice&quot;: {
+              &quot;type&quot;: &quot;object&quot;,
+              &quot;nullable&quot;: true,
+              &quot;required&quot;: [
+                &quot;price&quot;,
+                &quot;asOf&quot;
+              ],
+              &quot;properties&quot;: {
+                &quot;price&quot;: {
+                  &quot;type&quot;: &quot;number&quot;
+                },
+                &quot;asOf&quot;: {
+                  &quot;type&quot;: &quot;integer&quot;,
+                  &quot;format&quot;: &quot;int64&quot;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;404&quot;: {
+    &quot;description&quot;: &quot;The network ID is unknown.&quot;
+  },
+  &quot;503&quot;: {
+    &quot;description&quot;: &quot;The local cache could not be read.&quot;
+  }
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article></section>
 <section id="service-wallet"><h2>Wallet &amp; chain data <small>10</small></h2><article id="getNetworkOverview" data-search="wallet &amp; chain data get /api/v1/wallet/networks/{network}/overview read network-specific news and popular tokens">
 <h3><span class="method get">GET</span><code>/api/v1/wallet/networks/{network}/overview</code></h3>
 <p class="summary">Read network-specific news and popular tokens</p><p>Returns editorial news matched to explicit network aliases and a<br>provider-ranked token list. `holderCount`, when present, is an on-chain<br>holder count, not a count of Fortis users. Sections report availability<br>and freshness independently so one upstream outage does not blank the<br>other card.<br></p>
@@ -2210,10 +2787,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read Tron fungible token holdings through the keyed server transport</p><p>Tron mainnet only. Requires a device bearer token; the TronScan API key stays on the server.</p>
 <p class="meta">Operation: <code>getTronTokenHoldings</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+    &quot;name&quot;: &quot;address&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 128
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -2263,10 +2855,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read native and tracked-token balances</p><p></p>
 <p class="meta">Operation: <code>getAddressBalances</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+    &quot;name&quot;: &quot;address&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 128
+    }
   },
   {
     &quot;name&quot;: &quot;tokens&quot;,
@@ -2318,7 +2925,14 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+    &quot;name&quot;: &quot;address&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 128
+    }
   },
   {
     &quot;name&quot;: &quot;mode&quot;,
@@ -2499,10 +3113,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read durable paginated transfer history</p><p></p>
 <p class="meta">Operation: <code>getAddressTransfers</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+    &quot;name&quot;: &quot;address&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 128
+    }
   },
   {
     &quot;name&quot;: &quot;since&quot;,
@@ -2624,10 +3253,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read NFT holdings and display metadata</p><p></p>
 <p class="meta">Operation: <code>getAddressNfts</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+    &quot;name&quot;: &quot;address&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 128
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -2659,10 +3303,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read condensed address analytics</p><p></p>
 <p class="meta">Operation: <code>getAddressInsight</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Address&quot;
+    &quot;name&quot;: &quot;address&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 128
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -2694,10 +3353,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read normalized transaction details</p><p></p>
 <p class="meta">Operation: <code>getTransaction</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Hash&quot;
+    &quot;name&quot;: &quot;hash&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -2729,10 +3403,25 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read Flutter-compatible chain-native transaction JSON</p><p>Returns the app&#39;s existing family-specific detail shape verbatim. Unsupported families return 400 and unknown transactions return 404 so the client can fall back to direct RPC.</p>
 <p class="meta">Operation: <code>getTransactionView</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Hash&quot;
+    &quot;name&quot;: &quot;hash&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -2998,7 +3687,13 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Fiat&quot;
+    &quot;name&quot;: &quot;fiat&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;pattern&quot;: &quot;^[a-z]{3,5}$&quot;,
+      &quot;default&quot;: &quot;usd&quot;
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -3040,13 +3735,33 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/From&quot;
+    &quot;name&quot;: &quot;from&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Inclusive Unix time in seconds.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;format&quot;: &quot;int64&quot;,
+      &quot;minimum&quot;: 1
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/To&quot;
+    &quot;name&quot;: &quot;to&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Exclusive Unix time in seconds; must be later than `from`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;format&quot;: &quot;int64&quot;,
+      &quot;minimum&quot;: 1
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Interval&quot;
+    &quot;name&quot;: &quot;interval&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;schema&quot;: {
+      &quot;$ref&quot;: &quot;#/components/schemas/Interval&quot;
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -3152,22 +3867,69 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read everything one token screen shows</p><p>One request for a token page: identity, the resolved quote, market<br>figures, profile, liquidity, holder count, the safety verdict and<br>(opt-in) a price series — all in the app&#39;s own vocabulary rather than an<br>upstream provider&#39;s field names.<br><br>`tokenId` accepts the full ref grammar: `native`, a bare or prefixed<br>contract / mint / asset id / issuer pair (`erc20:0x…`, `trc20:T…`, `trc10:1001305`, `spl:…`,<br>`asa:…`, `cardano:…`, `stellar:CODE-ISSUER`, `hts:0.0.x`,<br>`xrpl:CODE.issuer`), `symbol:BTC`, or `cg:{coinId}`. A bare identifier is<br>resolved against the network&#39;s family, so callers can pass exactly what<br>the chain calls the token.<br><br>Every section is independently cached, fails soft and reports its own<br>provenance in `cache`; a section that could not be read is `null` with an<br>entry in `errors`. `null` always means unknown, never zero.<br></p>
 <p class="meta">Operation: <code>getTokenPage</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenId&quot;
+    &quot;name&quot;: &quot;tokenId&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;`native` or a network-supported token identifier.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenPageInclude&quot;
+    &quot;name&quot;: &quot;include&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;Comma-separated sections, or `all`. Defaults to everything except\n`series`, which is the only section that can trigger a candle backfill.\n`insight` reads the token&#39;s own chain and is priced like any other\nsection: ask for it only when the panel is on screen.\nAn unrecognised name is a 400 — a silently dropped section is\nindistinguishable from missing data.\n&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;maxLength&quot;: 200,
+      &quot;example&quot;: &quot;identity,quote,market,series&quot;
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenPageDays&quot;
+    &quot;name&quot;: &quot;days&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;Days of history for the `series` section.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;integer&quot;,
+      &quot;minimum&quot;: 1,
+      &quot;maximum&quot;: 365,
+      &quot;default&quot;: 200
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenPageInterval&quot;
+    &quot;name&quot;: &quot;interval&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;Candle interval for the `series` section.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;enum&quot;: [
+        &quot;1h&quot;,
+        &quot;1d&quot;
+      ],
+      &quot;default&quot;: &quot;1d&quot;
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenPageCoingeckoId&quot;
+    &quot;name&quot;: &quot;coingeckoId&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;description&quot;: &quot;A coin id the client already recorded, used ONLY when the server cannot\nresolve one itself. Client-supplied, so it never enters the shared cache\nscope or the token registry.\n&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;pattern&quot;: &quot;^[a-z0-9][a-z0-9-]{0,99}$&quot;
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -3246,10 +4008,26 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read token metadata, market and risk details</p><p>The raw facet document: `market` and `profile` are relayed in the<br>upstream provider&#39;s own shape. Superseded by<br>`GET /v1/networks/{network}/token/{tokenId}/page`, which returns the<br>same facts normalized to the app&#39;s vocabulary plus identity, the<br>resolved quote and an optional price series. Retained because shipped<br>clients parse the provider field names directly.<br></p>
 <p class="meta">Operation: <code>getToken360</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenId&quot;
+    &quot;name&quot;: &quot;tokenId&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;`native` or a network-supported token identifier.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -3281,10 +4059,26 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read holder-count and ranked-distribution history</p><p>The daily holder counts this deployment has stored, newest first, plus<br>the 24h/7d/30d/90d/365d growth computed from them. The distribution<br>block separately returns daily concentration summaries and standard-<br>window address diffs: entries, exits, rank movement, and percentage-<br>point share changes.<br><br>Every observation is returned, including the ones a trend calculation<br>must discard: a lower-bound count (`atLeast`) can never anchor a<br>percentage, and observations are only compared within a single<br>`source`, because two indexers count different populations. A window<br>with no usable baseline is `null` — never `0`, which would claim the<br>holder base is flat.<br></p>
 <p class="meta">Operation: <code>getTokenHolderHistory</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenId&quot;
+    &quot;name&quot;: &quot;tokenId&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;`native` or a network-supported token identifier.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   },
   {
     &quot;name&quot;: &quot;days&quot;,
@@ -3677,10 +4471,26 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read token liquidity, execution-quality, and pool-health history</p><p>Returns token-level liquidity and price OHLC, spread, pool<br>concentration, rolling 24-hour activity gauges, point-in-time changes,<br>and sample coverage. Rolling gauges are closing values and are never<br>summed across observation timestamps.<br></p>
 <p class="meta">Operation: <code>getTokenLiquidityHistory</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenId&quot;
+    &quot;name&quot;: &quot;tokenId&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;`native` or a network-supported token identifier.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   },
   {
     &quot;name&quot;: &quot;range&quot;,
@@ -3851,10 +4661,26 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read every current liquidity pool for a token</p><p>Opt-in detail projection used when a user expands the Liquidity card.<br>Unlike the compact token-page projection, this response does not cap<br>the pool list. It is cached independently so a compact response can<br>never satisfy a complete-list caller.<br></p>
 <p class="meta">Operation: <code>getTokenLiquidityPools</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenId&quot;
+    &quot;name&quot;: &quot;tokenId&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;`native` or a network-supported token identifier.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -3920,10 +4746,26 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Read the persisted 24-hour liquidity change</p><p>Compact card-oriented projection over durable liquidity snapshots.<br>A missing or stale baseline returns a null change instead of zero.<br></p>
 <p class="meta">Operation: <code>getTokenLiquiditySummary</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/TokenId&quot;
+    &quot;name&quot;: &quot;tokenId&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;`native` or a network-supported token identifier.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 200
+    }
   }
 ]</pre></details><details><summary>Responses</summary><pre>{
   &quot;200&quot;: {
@@ -4052,7 +4894,15 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
 <p class="summary">Search tokens on one network</p><p></p>
 <p class="meta">Operation: <code>searchTokens</code> · Security: deviceBearer</p><details><summary>Parameters</summary><pre>[
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Network&quot;
+    &quot;name&quot;: &quot;network&quot;,
+    &quot;in&quot;: &quot;path&quot;,
+    &quot;required&quot;: true,
+    &quot;description&quot;: &quot;Network ID from `GET /v1/networks`.&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;minLength&quot;: 1,
+      &quot;maxLength&quot;: 64
+    }
   },
   {
     &quot;name&quot;: &quot;q&quot;,
@@ -4173,7 +5023,13 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     }
   },
   {
-    &quot;$ref&quot;: &quot;#/components/parameters/Fiat&quot;
+    &quot;name&quot;: &quot;fiat&quot;,
+    &quot;in&quot;: &quot;query&quot;,
+    &quot;schema&quot;: {
+      &quot;type&quot;: &quot;string&quot;,
+      &quot;pattern&quot;: &quot;^[a-z]{3,5}$&quot;,
+      &quot;default&quot;: &quot;usd&quot;
+    }
   },
   {
     &quot;name&quot;: &quot;days&quot;,
@@ -4950,7 +5806,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;200&quot;: {
     &quot;description&quot;: &quot;API version directory.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="discoverApiServices" data-search="other get /api/v1 discover node services">
 <h3><span class="method get">GET</span><code>/api/v1</code></h3>
 <p class="summary">Discover node services</p><p>Lists all eight service IDs, names, enabled states, API indexes and node pages.</p>
@@ -4958,7 +5814,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;200&quot;: {
     &quot;description&quot;: &quot;API v1 service directory.&quot;
   }
-}</pre></details></article>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article>
 <article id="discoverApiService" data-search="other get /api/v1/{service} discover a node service&#39;s operations">
 <h3><span class="method get">GET</span><code>/api/v1/{service}</code></h3>
 <p class="summary">Discover a node service&#39;s operations</p><p>Lists registered operations for a service on this node. Disabled services advertise an empty operation list.</p>
@@ -4988,7 +5844,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
   &quot;404&quot;: {
     &quot;description&quot;: &quot;Unknown service ID.&quot;
   }
-}</pre></details></article></section>
+}</pre></details><button class="api-button" type="button" data-api-try hidden>Try request</button></article></section>
 <section id="tag-Prices"><h2>Prices <small>1</small></h2><article id="reportMissingNativePriceIdentifiers" data-search="prices post /api/v1/operations/missing-price-identifiers report missing client ticker mappings">
 <h3><span class="method post">POST</span><code>/api/v1/operations/missing-price-identifiers</code></h3>
 <p class="summary">Report missing client ticker mappings</p><p>Device-authenticated and quota-limited. Only catalogued native symbols are displayed publicly; other inputs become an aggregate count. Reports are persisted before acknowledgement.</p>
@@ -10256,7 +11112,7 @@ const char kApiDocsHtml[] = R"FORTIS_HTML(<!doctype html><html lang="en"><head><
     }
   }
 }</pre></details></section></main>
-<script>document.getElementById('search').addEventListener('input',function(){var q=this.value.trim().toLowerCase();document.querySelectorAll('[data-search]').forEach(function(el){el.hidden=!!q&&!el.dataset.search.includes(q)})})</script></body></html>)FORTIS_HTML";
+</body></html>)FORTIS_HTML";
 const size_t kApiDocsHtmlLength = sizeof(kApiDocsHtml) - 1;
 const char kApiDocsYaml[] = R"FORTIS_YAML(openapi: 3.0.3
 info:
@@ -10273,8 +11129,8 @@ info:
 
     All `/v1` operations except enrollment and media require a short-lived device
     bearer token. Obtain it through the attestation challenge and device enrollment
-    flow. This browser documentation is read-only; use a native client or `curl` for
-    authenticated requests. Production enrollment requires Apple App Attest or Play
+    flow. The browser explorer can send public read requests. Use a native
+    client or `curl` for authenticated requests. Production enrollment requires Apple App Attest or Play
     Integrity; development enrollment is private-network only.
 
     Cache-aware responses expose `cache.hit` and `cache.timestamp`. A response may
@@ -10293,6 +11149,9 @@ tags:
     description: Liveness and public media delivery.
   - name: Device authentication
     description: Device attestation, enrollment and bearer-token rotation.
+  - name: WireGuard
+    description: Optional Node OS peer enrollment for private access to this node's
+      HTTPS service.
   - name: Diagnostics
     description: Privacy-minimized, write-only client crash reports.
   - name: Capabilities
@@ -10326,6 +11185,263 @@ tags:
 security:
   - deviceBearer: []
 paths:
+  /api/v1/wireguard/peers:
+    post:
+      tags: [ WireGuard ]
+      operationId: enrollWireGuardPeer
+      summary: Claim an operator-approved WireGuard peer lease
+      description: The device generates a WireGuard key pair locally. The host can
+        require operator approval or delegate enrollment to the authenticated
+        node application. Retrying with the same key returns the same lease
+        without extending it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ publicKey ]
+              additionalProperties: false
+              properties:
+                publicKey: { type: string, minLength: 44, maxLength: 44 }
+                renew:
+                  {
+                    type: boolean,
+                    description: "True asks for a new term on the lease this device holds with this
+                      key. The peer, its address and its session stay. While
+                      more than half of the term is left the lease is returned
+                      unchanged. Delegated mode only."
+                  }
+      responses:
+        '200':
+          description: Peer lease and the public configuration needed to reach this node.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ serverPublicKey, endpoint, address, allowedIps, expiresAtMs ]
+                properties:
+                  serverPublicKey: { type: string }
+                  endpoint: { type: string }
+                  address: { type: string }
+                  allowedIps:
+                    type: array
+                    items: { type: string }
+                  expiresAtMs: { type: integer, format: int64 }
+        '400': { description: Invalid enrollment body or public key. }
+        '401': { description: A valid device bearer token is required. }
+        '403':
+          {
+            description: The device or key has no active operator approval,
+            or browser origin is forbidden.
+          }
+        '404':
+          {
+            description: "The host has not enabled the WireGuard API, or a renewal named a
+              device without a lease."
+          }
+        '409': { description: The host is full or this key is already assigned. }
+        '413': { description: Enrollment body exceeds 128 bytes. }
+        '415': { description: The request body must use application/json. }
+        '429':
+          {
+            description: "The device request quota was exceeded, or the host makes this
+              device wait before its next fresh lease
+              (WIREGUARD_ENROLL_COOLDOWN, with Retry-After)."
+          }
+        '503':
+          {
+            description: The host enrollment service is unavailable or busy. A repeated
+              request with the same key is safe.
+          }
+  /api/v1/wireguard/peers/me:
+    get:
+      tags: [ WireGuard ]
+      operationId: getOwnWireGuardPeer
+      summary: Read the authenticated device's WireGuard statistics
+      description: Returns the device's lease, allowed IPs, last successful handshake
+        in Unix seconds, current byte and peer-drop counters, and any observed
+        five-minute buckets in the requested history page. Pages are relative to
+        the current bucket. The host can retain up to 72 hours.
+      parameters:
+        - name: page
+          in: query
+          description: Zero is the most recent 24 five-minute buckets.
+          schema: { type: integer, minimum: 0, maximum: 35, default: 0 }
+      responses:
+        '200':
+          description: Statistics belonging to the authenticated device.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deviceId: { type: string }
+                  publicKey: { type: string }
+                  address: { type: string }
+                  allowedIps: { type: array, items: { type: string } }
+                  expiresAtMs: { type: integer, format: int64 }
+                  lastHandshake: { type: integer, format: int64 }
+                  rxBytes: { type: integer, format: int64 }
+                  txBytes: { type: integer, format: int64 }
+                  peerDrops: { type: integer, format: int64 }
+                  keepaliveSeconds: { type: integer }
+                  hasPresharedKey: { type: boolean }
+                  bucketMs: { type: integer }
+                  historyBuckets: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  buckets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startMs: { type: integer, format: int64 }
+                        rxBytes: { type: integer, format: int64 }
+                        txBytes: { type: integer, format: int64 }
+                        peerDrops: { type: integer, format: int64 }
+        '400': { description: Invalid page. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: Browser origin is forbidden. }
+        '404':
+          {
+            description: The authenticated device has no active lease or WireGuard is
+              disabled.
+          }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host statistics are unavailable. }
+    delete:
+      tags: [ WireGuard ]
+      operationId: revokeOwnWireGuardPeer
+      summary: Remove the authenticated device's WireGuard lease
+      description: Available when the operator delegates peer management to the node
+        application. Repeating the request is safe.
+      responses:
+        '200': { description: The device's lease is absent. }
+        '401': { description: A valid device bearer token is required. }
+        '403':
+          {
+            description: The host requires operator management or browser origin is
+              forbidden.
+          }
+        '404': { description: WireGuard is disabled. }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host enrollment service is unavailable. }
+  /wireguard:
+    get:
+      tags: [ WireGuard ]
+      operationId: getWireGuardDashboard
+      summary: View the host's aggregate WireGuard dashboard
+      security: []
+      responses:
+        '200': { description: HTML service dashboard. }
+        '503': { description: Host publication unavailable. }
+  /wireguard.json:
+    get:
+      tags: [ WireGuard ]
+      operationId: getWireGuardPublicStatistics
+      summary: Read aggregate WireGuard statistics and history
+      security: []
+      responses:
+        '200':
+          {
+            description: "Aggregate counters, the current five-minute bucket, and
+              historyPath for the closed buckets. With fewer configured peers
+              than publicMinPeers, traffic and handshake figures are left out
+              and trafficWithheld is true."
+          }
+        '503': { description: Host publication unavailable. }
+  /wireguard-history.json:
+    get:
+      tags: [ WireGuard ]
+      operationId: getWireGuardPublicHistory
+      summary: Read the closed five-minute buckets of the aggregate WireGuard statistics
+      security: []
+      responses:
+        '200': { description: Up to 863 closed five-minute buckets. Written once per bucket. }
+        '503': { description: Host publication unavailable. }
+  /api/v1/{service}/traffic:
+    get:
+      tags: [ System ]
+      operationId: serviceTraffic
+      summary: Five-minute traffic statistics for one service
+      description: Public aggregates from registered routes on this node. Up to 72
+        hours live in memory and reset on restart. A route ID is valid only for
+        the service and process that supplied it. The current bucket is partial.
+        Cache observations cover instrumented routes.
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              [
+                prices,
+                news,
+                ai,
+                networks,
+                wallet,
+                cross-chain,
+                stocks,
+                dash-payments
+              ]
+        - name: minutes
+          in: query
+          schema: { type: integer, minimum: 15, maximum: 1440, multipleOf: 5, default: 480 }
+        - name: offset
+          in: query
+          description: Minutes before the current bucket. The offset and requested width
+            together cannot exceed 4320 minutes.
+          schema: { type: integer, minimum: 0, maximum: 4305, multipleOf: 5, default: 0 }
+        - name: route
+          in: query
+          description: Optional numeric ID from the response's routes list. Omit to
+            aggregate the service.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Route selectors and five-minute buckets ordered oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ bucketMinutes, retentionHours, routes, buckets ]
+                properties:
+                  bucketMinutes: { type: integer, example: 5 }
+                  retentionHours: { type: integer, example: 72 }
+                  routes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        method: { type: string }
+                        path: { type: string }
+                  buckets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startMs: { type: integer, format: int64 }
+                        ok: { type: integer, description: 2xx responses }
+                        error: { type: integer, description: 4xx and 5xx responses }
+                        other: { type: integer }
+                        errorCodes:
+                          type: object
+                          additionalProperties: { type: integer }
+                        otherErrorCodes: { type: integer }
+                        requestBodyBytes: { type: number }
+                        responseBodyBytes: { type: number }
+                        durationUs: { type: number }
+                        cacheHits: { type: integer }
+                        cacheMisses: { type: integer }
+                        cachedRowsServed: { type: number }
+        '400':
+          description: The time window or route ID parameter is invalid.
+        '404':
+          description: The service or requested route does not exist.
   /:
     get:
       tags: [ System ]
@@ -13449,14 +14565,120 @@ paths:
         "404":
           description: No failed message is available to retry in this conversation.
     x-legacy-path: /v1/ai/conversations/{id}/messages/{messageId}/retry
+  /networks/data:
+    get:
+      tags:
+        - Capabilities
+      operationId: readNetworkPreviewCatalog
+      x-fortis-service: networks
+      summary: Read the public network preview catalog
+      description: Public JSON used by the network browser. This read uses the node's
+        prepared catalog and does not call providers.
+      security: []
+      responses:
+        "200":
+          description: Network and price capabilities.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - networks
+                  - prices
+                properties:
+                  networks:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NetworkCapability"
+                  prices:
+                    type: object
+                    additionalProperties: true
+        "503":
+          description: The network catalog is unavailable.
+  /networks/data/{id}:
+    get:
+      tags:
+        - Capabilities
+      operationId: readNetworkPreviewCache
+      x-fortis-service: networks
+      summary: Inspect a cached network snapshot
+      description: Reads cached network overview and native asset price data. Opening
+        this endpoint does not refresh the cache or call a provider.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Network ID from the public preview catalog.
+          schema:
+            type: string
+            example: eth-mainnet
+      responses:
+        "200":
+          description: Local cache state and cached data. Timestamps are Unix milliseconds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - id
+                  - key
+                  - state
+                  - asOf
+                  - freshUntil
+                  - staleUntil
+                  - body
+                  - nativePrice
+                properties:
+                  id:
+                    type: string
+                  key:
+                    type: string
+                  state:
+                    type: string
+                    enum:
+                      - missing
+                      - fresh
+                      - stale
+                      - error
+                      - expired
+                  asOf:
+                    type: integer
+                    format: int64
+                  freshUntil:
+                    type: integer
+                    format: int64
+                  staleUntil:
+                    type: integer
+                    format: int64
+                  body:
+                    type: string
+                    nullable: true
+                    description: Cached overview as JSON text.
+                  nativePrice:
+                    type: object
+                    nullable: true
+                    required:
+                      - price
+                      - asOf
+                    properties:
+                      price:
+                        type: number
+                      asOf:
+                        type: integer
+                        format: int64
+        "404":
+          description: The network ID is unknown.
+        "503":
+          description: The local cache could not be read.
   /docs:
     get:
       tags:
         - System
       operationId: apiDocumentationPage
       summary: Browse the API reference by service
-      description: Public HTML reference with a section for each service and details
-        for each API operation.
+      description: Public API reference grouped by service, with schemas and a browser
+        runner for public reads.
       security: []
       responses:
         "200":
@@ -16318,5 +17540,766 @@ components:
           type: integer
 )FORTIS_YAML";
 const size_t kApiDocsYamlLength = sizeof(kApiDocsYaml) - 1;
+
+constexpr char explorer_asset_0[] = R"FORTIS_EXPLORER(export const sameOriginRead = { credentials: 'omit', redirect: 'error', mode: 'same-origin' };
+
+export function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+export async function readJson(path, { signal, cache } = {}) {
+  const response = await fetch(path, { ...sameOriginRead, signal, cache, headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+)FORTIS_EXPLORER";
+constexpr char explorer_asset_1[] = R"FORTIS_EXPLORER(.api-service-page {
+  margin: 0;
+  color-scheme: dark;
+  font: 16px/1.6 system-ui, sans-serif;
+  background: #0b1020;
+  color: #e9edf7;
+}
+.api-service-page a { color: #9ebfff; }
+.api-service-grid, .api-service-grid * { box-sizing: border-box; }
+.api-service-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
+  gap: clamp(.85rem, 3vw, 1.5rem);
+  max-width: 92rem;
+  margin: 0 auto;
+  padding: clamp(.75rem, 3vw, 1.5rem);
+  align-items: start;
+}
+.api-service-content { min-width: 0; overflow-wrap: anywhere; }
+.api-service-panel {
+  min-width: 0;
+  position: sticky;
+  top: 1rem;
+  overflow: auto;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  border: 1px solid #3e3a52;
+  border-radius: .75rem;
+  background: #191825;
+  scroll-margin-top: 1rem;
+}
+.api-service-menu > summary {
+  padding: .7rem 1rem;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.api-service-menu[open] > summary { border-bottom: 1px solid #3e3a52; }
+.api-service-menu > div { padding: .35rem .75rem .65rem; }
+.api-operation-list { padding: 0; margin: 0; list-style: none; }
+.api-operation-list li + li { border-top: 1px solid #393449; }
+.api-operation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .2rem .6rem;
+  align-items: baseline;
+  width: 100%;
+  padding: .65rem .35rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 0;
+  color: #f1eef7;
+  cursor: pointer;
+  font: inherit;
+}
+.api-operation:hover, .api-operation:focus-visible { background: #29243a; }
+.api-operation code { grid-column: 1 / -1; color: #cdc4dc; font-size: .78rem; overflow-wrap: anywhere; }
+.api-method { color: #89e5b8; font-size: .72rem; font-weight: 700; }
+.api-dialog {
+  --api-dialog-gap: clamp(.5rem, 3vw, 1.25rem);
+  --api-dialog-padding: clamp(.75rem, 4vw, 1.25rem);
+  --api-inset-start: max(var(--api-dialog-gap), env(safe-area-inset-left));
+  --api-inset-end: max(var(--api-dialog-gap), env(safe-area-inset-right));
+  --api-inset-top: max(var(--api-dialog-gap), env(safe-area-inset-top));
+  --api-inset-bottom: max(var(--api-dialog-gap), env(safe-area-inset-bottom));
+  color-scheme: dark;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  inset-inline: var(--api-inset-start) var(--api-inset-end);
+  inset-block-start: calc(var(--api-viewport-top, 0px) + var(--api-inset-top));
+  inset-block-end: calc(100% - var(--api-viewport-height, 100%) - var(--api-viewport-top, 0px) + var(--api-inset-bottom));
+  margin: auto;
+  inline-size: min(46rem, calc(100% - var(--api-inset-start) - var(--api-inset-end)));
+  min-inline-size: 0;
+  max-inline-size: none;
+  max-block-size: calc(100vh - var(--api-inset-top) - var(--api-inset-bottom));
+  max-block-size: calc(var(--api-viewport-height, 100dvh) - var(--api-inset-top) - var(--api-inset-bottom));
+  overflow: hidden;
+  background: #191825;
+  color: #eeeaf5;
+  border: 1px solid #51466a;
+  border-radius: .85rem;
+  padding: 0;
+  font: 14px/1.55 system-ui, sans-serif;
+}
+.api-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.api-dialog::backdrop { background: rgb(4 3 10 / 75%); }
+html:has(.api-dialog[open]) { overflow: hidden; }
+.api-dialog-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  padding: var(--api-dialog-padding);
+  background: #201c30;
+  border-bottom: 1px solid #51466a;
+}
+.api-dialog-header h2 { margin: 0; padding: 0; border: 0; font-size: clamp(1rem, 4vw, 1.25rem); overflow-wrap: anywhere; }
+.api-dialog-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--api-dialog-padding);
+  overflow-wrap: anywhere;
+}
+.api-route { margin-top: 0; color: #c6b6fa; }
+.api-description { white-space: pre-line; }
+.api-schemas details { margin: .65rem 0; }
+.api-schemas summary { color: #d2baff; cursor: pointer; }
+.api-dialog pre {
+  max-inline-size: 100%;
+  max-block-size: min(23rem, 55vh);
+  max-block-size: min(23rem, 55dvh);
+  overflow: auto;
+  padding: .75rem;
+  background: #100f19;
+  border-radius: .4rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.api-request { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-top: 1.2rem; }
+.api-request input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  color: inherit;
+  padding: .5rem;
+  background: #110f1b;
+  border: 1px solid #5d5276;
+  border-radius: .35rem;
+  margin-top: .2rem;
+  min-height: 44px;
+  font-size: max(16px, 1em);
+}
+.api-request small { color: #c6bfd4; }
+.api-result-status { margin: 0; }
+.api-result-status:empty { display: none; }
+.api-button {
+  justify-self: start;
+  color: #f6efff;
+  background: #4c3672;
+  padding: .45rem .8rem;
+  border: 1px solid #866bb2;
+  border-radius: .4rem;
+  font: inherit;
+  cursor: pointer;
+  min-height: 44px;
+  max-width: 100%;
+}
+.api-button:disabled { opacity: .65; cursor: wait; }
+@media (max-width: 980px) {
+  .api-service-grid { grid-template-columns: minmax(0, 1fr); }
+  .api-service-panel { position: static; max-height: none; }
+}
+)FORTIS_EXPLORER";
+constexpr char explorer_asset_2[] = R"FORTIS_EXPLORER(import { element, readJson, sameOriginRead } from './node-ui.js';
+
+(() => {
+  const maxResponseBytes = 128 * 1024;
+  let modelRequest;
+  function loadModel() {
+    modelRequest ??= readJson('/assets/api-explorer.json').catch(error => {
+      modelRequest = undefined;
+      throw error;
+    });
+    return modelRequest;
+  }
+
+  function appendJson(parent, title, value) {
+    const details = element('details');
+    details.append(element('summary', title), element('pre', JSON.stringify(value, null, 2)));
+    parent.append(details);
+  }
+
+  function appendSchemas(parent, operation, components) {
+    const groups = element('div', undefined, 'api-schemas');
+    appendJson(groups, 'Request parameters', operation.parameters);
+    if (operation.requestBody) appendJson(groups, 'Request body', operation.requestBody);
+    appendJson(groups, 'Responses by status', operation.responses);
+    const seen = new Set();
+    function follow(value) {
+      if (!value || typeof value !== 'object') return;
+      const reference = /^#\/components\/([^/]+)\/([^/]+)$/.exec(value.$ref);
+      if (reference && !seen.has(value.$ref)) {
+        seen.add(value.$ref);
+        const [, group, name] = reference;
+        if (Object.hasOwn(components[group] ?? {}, name)) {
+          const component = components[group][name];
+          appendJson(groups, name, component);
+          follow(component);
+        }
+      }
+      Object.values(value).forEach(follow);
+    }
+    follow(operation.parameters);
+    follow(operation.requestBody);
+    follow(operation.responses);
+    parent.append(groups);
+  }
+
+  function requestUrl(operation, fields) {
+    let path = operation.path;
+    const query = new URLSearchParams();
+    if (!/^\/(?!\/)[A-Za-z0-9._/{}-]*$/.test(path)) throw new Error('Invalid API path.');
+    for (const [parameter, field] of fields) {
+      const value = field.value;
+      if (!value && parameter.in === 'query') continue;
+      if (parameter.in === 'path') {
+        if (!value || value === '.' || value === '..' || /[/\\\x00-\x1f\x7f]/.test(value)) {
+          throw new Error(`Enter a single path segment for ${parameter.name}.`);
+        }
+        path = path.replace(`{${parameter.name}}`, encodeURIComponent(value));
+      } else {
+        query.append(parameter.name, value);
+      }
+    }
+    if (/[{}]/.test(path)) throw new Error('Fill in the path parameters.');
+    const url = new URL(path, location.origin);
+    if (url.origin !== location.origin || url.pathname !== path) throw new Error('Invalid API path.');
+    url.search = query.toString();
+    return url;
+  }
+
+  async function readPreview(response) {
+    if (!response.body) return '(No response body)';
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let length = 0;
+    let text = '';
+    let truncated = false;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        const remaining = maxResponseBytes - length;
+        text += decoder.decode(value.subarray(0, remaining), {stream: true});
+        length += value.length;
+        if (length > maxResponseBytes) {
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    text += decoder.decode();
+    const type = response.headers.get('content-type')?.split(';')[0] ?? '';
+    if (!truncated && (type === 'application/json' || type.endsWith('+json'))) {
+      try { return JSON.stringify(JSON.parse(text), null, 2); }
+      catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    return truncated ? text + '\n… preview truncated at 128 KiB' : text || '(No response body)';
+  }
+
+  function appendRunner(parent, operation, dialog) {
+    const form = element('form', undefined, 'api-request');
+    const fields = operation.parameters.map(parameter => {
+      const label = element('label', `${parameter.name} (${parameter.in}${parameter.required ? ', required' : ''})`);
+      const field = element('input');
+      field.required = parameter.required || parameter.in === 'path';
+      field.maxLength = 512;
+      field.autocomplete = 'off';
+      const example = parameter.example ?? parameter.schema?.example;
+      if (example !== undefined) field.placeholder = String(example);
+      label.append(field);
+      form.append(label);
+      if (parameter.description) form.append(element('small', parameter.description));
+      return [parameter, field];
+    });
+    const submit = element('button', 'Send request', 'api-button');
+    submit.type = 'submit';
+    const status = element('p', undefined, 'api-result-status');
+    status.setAttribute('role', 'status');
+    const output = element('pre');
+    output.hidden = true;
+    form.append(submit, status, output);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      output.hidden = true;
+      output.textContent = '';
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const timeout = setTimeout(abort, 15000);
+      dialog.addEventListener('close', abort, {once: true});
+      submit.disabled = true;
+      try {
+        if (operation.security !== 'public' || !['GET', 'HEAD'].includes(operation.method)) {
+          throw new Error('Only public reads can run here.');
+        }
+        const url = requestUrl(operation, fields);
+        status.textContent = `${operation.method} ${url.pathname}${url.search}…`;
+        const response = await fetch(url, {...sameOriginRead, method: operation.method,
+          headers: {Accept: 'application/json, text/plain;q=0.9, */*;q=0.1'},
+          signal: controller.signal});
+        status.textContent = `HTTP ${response.status}${response.statusText ? ' ' + response.statusText : ''}`;
+        const type = response.headers.get('content-type') ?? '';
+        const textual = /^(?:text\/|application\/(?:json|yaml|xml|[^;]+\+json)(?:;|$))/.test(type);
+        if (response.body && type && !textual) {
+          await response.body.cancel();
+          output.textContent = `Binary response (${type}).`;
+        } else {
+          output.textContent = await readPreview(response);
+        }
+        output.hidden = false;
+      } catch (error) {
+        status.textContent = controller.signal.aborted ? 'Request cancelled or timed out.' : error.message;
+      } finally {
+        clearTimeout(timeout);
+        dialog.removeEventListener('close', abort);
+        submit.disabled = false;
+      }
+    });
+    parent.append(form);
+  }
+
+  function operationDialog() {
+    const dialog = element('dialog', undefined, 'api-dialog');
+    const body = element('div', undefined, 'api-dialog-body');
+    const header = element('div', undefined, 'api-dialog-header');
+    const title = element('h2');
+    title.id = 'api-operation-title';
+    dialog.setAttribute('aria-labelledby', title.id);
+    const close = element('button', 'Close', 'api-button');
+    close.type = 'button';
+    close.autofocus = true;
+    close.addEventListener('click', () => dialog.close());
+    header.append(title, close);
+    dialog.append(header, body);
+    document.body.append(dialog);
+    const viewport = window.visualViewport;
+    let opener;
+    function fitViewport() {
+      if (!viewport || viewport.scale !== 1) {
+        dialog.style.removeProperty('--api-viewport-height');
+        dialog.style.removeProperty('--api-viewport-top');
+        return;
+      }
+      dialog.style.setProperty('--api-viewport-height', `${viewport.height}px`);
+      dialog.style.setProperty('--api-viewport-top', `${viewport.offsetTop}px`);
+    }
+    dialog.addEventListener('close', () => {
+      viewport?.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('scroll', fitViewport);
+      opener?.focus({ preventScroll: true });
+    });
+
+    return (trigger, operation, components, available = true) => {
+      if (dialog.open) return;
+      opener = trigger;
+      title.textContent = operation.summary || operation.path;
+      const route = element('p', undefined, 'api-route');
+      route.append(element('code', operation.method + ' ' + operation.path));
+      body.replaceChildren(route);
+      if (operation.description) body.append(element('p', operation.description, 'api-description'));
+      appendSchemas(body, operation, components);
+      if (!available) body.append(element('p', 'This operation is unavailable on this node.'));
+      else if (operation.runnable) appendRunner(body, operation, dialog);
+      else body.append(element('p', operation.security === 'public'
+        ? 'This operation has no browser runner.'
+        : `This operation requires client credentials (${operation.security}).`));
+      dialog.showModal();
+      body.scrollTop = 0;
+      fitViewport();
+      viewport?.addEventListener('resize', fitViewport);
+      viewport?.addEventListener('scroll', fitViewport);
+    };
+  }
+  let showOperation;
+  const openOperation = (...args) => (showOperation ??= operationDialog())(...args);
+
+  function bindSearch() {
+    document.getElementById('search').addEventListener('input', event => {
+      const query = event.target.value.trim().toLowerCase();
+      document.querySelectorAll('[data-search]').forEach(element => {
+        element.hidden = !element.dataset.search.includes(query);
+      });
+    });
+  }
+
+  function mountDocs() {
+    bindSearch();
+    let availability;
+    document.querySelectorAll('[data-api-try]').forEach(button => {
+      button.hidden = false;
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const model = await loadModel();
+          const operation = model.operations[button.closest('article').id];
+          const service = operation.service;
+          if (service) {
+            availability ??= readJson('/api/v1').then(list => new Map(
+              list.services.map(({ id, enabled }) => [id, enabled]))).catch(error => {
+              availability = undefined;
+              throw error;
+            });
+          }
+          const enabled = service ? (await availability).get(service) !== false : true;
+          openOperation(button, operation, model.components, enabled);
+          button.textContent = 'Try request';
+        } catch (error) {
+          button.textContent = 'Retry loading request';
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function mountService(sidebar) {
+    const menu = sidebar.querySelector('details');
+    if (matchMedia('(max-width: 980px)').matches && location.hash !== '#' + sidebar.id) menu.open = false;
+    document.querySelector('[data-open-api]')?.addEventListener('click', () => { menu.open = true; });
+    const state = sidebar.querySelector('[data-api-status]');
+    const id = sidebar.dataset.apiService;
+    try {
+      const live = await readJson('/api/v1/' + encodeURIComponent(id));
+      if (!live.enabled) {
+        state.textContent = 'Service disabled.';
+        return;
+      }
+      const model = await loadModel();
+      const registered = new Set(live.operations.map(({method, path}) => method + ' ' + path));
+      const list = element('ul', undefined, 'api-operation-list');
+      for (const operation of Object.values(model.operations)) {
+        const {method, path} = operation;
+        if (operation.service !== id || (!operation.preview && !registered.has(method + ' ' + path))) continue;
+        const item = element('li');
+        const button = element('button', undefined, 'api-operation');
+        button.type = 'button';
+        button.append(element('span', method, 'api-method'), element('span', operation.summary || path),
+                      element('code', path));
+        button.addEventListener('click', () => openOperation(button, operation, model.components));
+        item.append(button);
+        list.append(item);
+      }
+      if (list.childElementCount) state.replaceWith(list);
+      else state.textContent = 'No operations are available on this node.';
+    } catch (error) {
+      state.textContent = 'Could not load available operations.';
+    }
+  }
+
+  const sidebar = document.querySelector('[data-api-service]');
+  if (sidebar) mountService(sidebar);
+  if (document.body.hasAttribute('data-api-docs')) mountDocs();
+})();
+)FORTIS_EXPLORER";
+constexpr char explorer_asset_3[] = R"FORTIS_EXPLORER({"operations":{"enrollWireGuardPeer":{"service":null,"preview":false,"path":"/api/v1/wireguard/peers","method":"POST","summary":"Claim an operator-approved WireGuard peer lease","description":"The device generates a WireGuard key pair locally. The host can require operator approval or delegate enrollment to the authenticated node application. Retrying with the same key returns the same lease without extending it.","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["publicKey"],"additionalProperties":false,"properties":{"publicKey":{"type":"string","minLength":44,"maxLength":44},"renew":{"type":"boolean","description":"True asks for a new term on the lease this device holds with this key. The peer, its address and its session stay. While more than half of the term is left the lease is returned unchanged. Delegated mode only."}}}}}},"responses":{"200":{"description":"Peer lease and the public configuration needed to reach this node.","content":{"application/json":{"schema":{"type":"object","required":["serverPublicKey","endpoint","address","allowedIps","expiresAtMs"],"properties":{"serverPublicKey":{"type":"string"},"endpoint":{"type":"string"},"address":{"type":"string"},"allowedIps":{"type":"array","items":{"type":"string"}},"expiresAtMs":{"type":"integer","format":"int64"}}}}}},"400":{"description":"Invalid enrollment body or public key."},"401":{"description":"A valid device bearer token is required."},"403":{"description":"The device or key has no active operator approval","or browser origin is forbidden.":null},"404":{"description":"The host has not enabled the WireGuard API, or a renewal named a device without a lease."},"409":{"description":"The host is full or this key is already assigned."},"413":{"description":"Enrollment body exceeds 128 bytes."},"415":{"description":"The request body must use application/json."},"429":{"description":"The device request quota was exceeded, or the host makes this device wait before its next fresh lease (WIREGUARD_ENROLL_COOLDOWN, with Retry-After)."},"503":{"description":"The host enrollment service is unavailable or busy. A repeated request with the same key is safe."}},"security":"deviceBearer","runnable":false},"getOwnWireGuardPeer":{"service":null,"preview":false,"path":"/api/v1/wireguard/peers/me","method":"GET","summary":"Read the authenticated device's WireGuard statistics","description":"Returns the device's lease, allowed IPs, last successful handshake in Unix seconds, current byte and peer-drop counters, and any observed five-minute buckets in the requested history page. Pages are relative to the current bucket. The host can retain up to 72 hours.","parameters":[{"name":"page","in":"query","description":"Zero is the most recent 24 five-minute buckets.","schema":{"type":"integer","minimum":0,"maximum":35,"default":0}}],"requestBody":null,"responses":{"200":{"description":"Statistics belonging to the authenticated device.","content":{"application/json":{"schema":{"type":"object","properties":{"deviceId":{"type":"string"},"publicKey":{"type":"string"},"address":{"type":"string"},"allowedIps":{"type":"array","items":{"type":"string"}},"expiresAtMs":{"type":"integer","format":"int64"},"lastHandshake":{"type":"integer","format":"int64"},"rxBytes":{"type":"integer","format":"int64"},"txBytes":{"type":"integer","format":"int64"},"peerDrops":{"type":"integer","format":"int64"},"keepaliveSeconds":{"type":"integer"},"hasPresharedKey":{"type":"boolean"},"bucketMs":{"type":"integer"},"historyBuckets":{"type":"integer"},"page":{"type":"integer"},"pageSize":{"type":"integer"},"buckets":{"type":"array","items":{"type":"object","properties":{"startMs":{"type":"integer","format":"int64"},"rxBytes":{"type":"integer","format":"int64"},"txBytes":{"type":"integer","format":"int64"},"peerDrops":{"type":"integer","format":"int64"}}}}}}}}},"400":{"description":"Invalid page."},"401":{"description":"A valid device bearer token is required."},"403":{"description":"Browser origin is forbidden."},"404":{"description":"The authenticated device has no active lease or WireGuard is disabled."},"429":{"description":"The device request quota was exceeded."},"503":{"description":"The host statistics are unavailable."}},"security":"deviceBearer","runnable":false},"revokeOwnWireGuardPeer":{"service":null,"preview":false,"path":"/api/v1/wireguard/peers/me","method":"DELETE","summary":"Remove the authenticated device's WireGuard lease","description":"Available when the operator delegates peer management to the node application. Repeating the request is safe.","parameters":[],"requestBody":null,"responses":{"200":{"description":"The device's lease is absent."},"401":{"description":"A valid device bearer token is required."},"403":{"description":"The host requires operator management or browser origin is forbidden."},"404":{"description":"WireGuard is disabled."},"429":{"description":"The device request quota was exceeded."},"503":{"description":"The host enrollment service is unavailable."}},"security":"deviceBearer","runnable":false},"getWireGuardDashboard":{"service":null,"preview":false,"path":"/wireguard","method":"GET","summary":"View the host's aggregate WireGuard dashboard","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"HTML service dashboard."},"503":{"description":"Host publication unavailable."}},"security":"public","runnable":true},"getWireGuardPublicStatistics":{"service":null,"preview":false,"path":"/wireguard.json","method":"GET","summary":"Read aggregate WireGuard statistics and history","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Aggregate counters, the current five-minute bucket, and historyPath for the closed buckets. With fewer configured peers than publicMinPeers, traffic and handshake figures are left out and trafficWithheld is true."},"503":{"description":"Host publication unavailable."}},"security":"public","runnable":true},"getWireGuardPublicHistory":{"service":null,"preview":false,"path":"/wireguard-history.json","method":"GET","summary":"Read the closed five-minute buckets of the aggregate WireGuard statistics","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Up to 863 closed five-minute buckets. Written once per bucket."},"503":{"description":"Host publication unavailable."}},"security":"public","runnable":true},"serviceTraffic":{"service":null,"preview":false,"path":"/api/v1/{service}/traffic","method":"GET","summary":"Five-minute traffic statistics for one service","description":"Public aggregates from registered routes on this node. Up to 72 hours live in memory and reset on restart. A route ID is valid only for the service and process that supplied it. The current bucket is partial. Cache observations cover instrumented routes.","parameters":[{"name":"service","in":"path","required":true,"schema":{"type":"string","enum":["prices","news","ai","networks","wallet","cross-chain","stocks","dash-payments"]}},{"name":"minutes","in":"query","schema":{"type":"integer","minimum":15,"maximum":1440,"multipleOf":5,"default":480}},{"name":"offset","in":"query","description":"Minutes before the current bucket. The offset and requested width together cannot exceed 4320 minutes.","schema":{"type":"integer","minimum":0,"maximum":4305,"multipleOf":5,"default":0}},{"name":"route","in":"query","description":"Optional numeric ID from the response's routes list. Omit to aggregate the service.","schema":{"type":"integer","minimum":0}}],"requestBody":null,"responses":{"200":{"description":"Route selectors and five-minute buckets ordered oldest first.","content":{"application/json":{"schema":{"type":"object","required":["bucketMinutes","retentionHours","routes","buckets"],"properties":{"bucketMinutes":{"type":"integer","example":5},"retentionHours":{"type":"integer","example":72},"routes":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"method":{"type":"string"},"path":{"type":"string"}}}},"buckets":{"type":"array","items":{"type":"object","properties":{"startMs":{"type":"integer","format":"int64"},"ok":{"type":"integer","description":"2xx responses"},"error":{"type":"integer","description":"4xx and 5xx responses"},"other":{"type":"integer"},"errorCodes":{"type":"object","additionalProperties":{"type":"integer"}},"otherErrorCodes":{"type":"integer"},"requestBodyBytes":{"type":"number"},"responseBodyBytes":{"type":"number"},"durationUs":{"type":"number"},"cacheHits":{"type":"integer"},"cacheMisses":{"type":"integer"},"cachedRowsServed":{"type":"number"}}}}}}}}},"400":{"description":"The time window or route ID parameter is invalid."},"404":{"description":"The service or requested route does not exist."}},"security":"public","runnable":true},"landingPage":{"service":null,"preview":false,"path":"/","method":"GET","summary":"Human-facing landing page","description":"On a managed host, the host orchestrator's first page, handed out unchanged. Otherwise the node's built-in introduction with its configuration-derived service checklist. Not consumed by the app.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Landing page HTML.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"hostHealthPage":{"service":null,"preview":false,"path":"/health","method":"GET","summary":"Health of this host, as a page","description":"Written by the host orchestrator and handed out unchanged. Answers 200 only when the orchestrator and the node are healthy; 503 otherwise, including when the report is missing or older than a minute. The existing /healthz is unchanged.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Health report HTML; everything is healthy.","content":{"text/html":{"schema":{"type":"string"}}}},"503":{"description":"Something needs attention, or no fresh report exists."}},"security":"public","runnable":true},"hostHealthReport":{"service":null,"preview":false,"path":"/health.json","method":"GET","summary":"Health of this host, for monitoring tools","description":"The same report as /health in a fixed, versioned form, with the same status codes. No paths, keys, setting values, device identifiers or provider responses.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Health report; everything is healthy.","content":{"application/json":{"schema":{"type":"object","required":["schemaVersion","generatedMs","status","healthy","orchestrator","node"],"properties":{"schemaVersion":{"type":"integer","enum":[1]},"generatedMs":{"type":"integer","format":"int64"},"status":{"type":"integer","enum":[200,503]},"healthy":{"type":"boolean"},"orchestrator":{"type":"object"},"node":{"type":"object"}}}}}},"503":{"description":"Something needs attention, or no fresh report exists."}},"security":"public","runnable":true},"getHostFirewallPage":{"service":null,"preview":false,"path":"/firewall","method":"GET","summary":"Show masked Node OS firewall observations","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Public Node OS firewall report.","content":{"text/html":{"schema":{"type":"string"}}}},"503":{"description":"The host has not published the firewall report."}},"security":"public","runnable":true},"getHostFirewallTraffic":{"service":null,"preview":false,"path":"/firewall.json","method":"GET","summary":"Read masked HTTP observations","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Public Node OS firewall report.","content":{"application/json":{"schema":{"type":"object"}}}},"503":{"description":"The host has not published the firewall report."}},"security":"public","runnable":true},"getHostFirewallCounters":{"service":null,"preview":false,"path":"/firewall-kernel.json","method":"GET","summary":"Read aggregate kernel firewall counts","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Public Node OS firewall report.","content":{"application/json":{"schema":{"type":"object"}}}},"503":{"description":"The host has not published the firewall report."}},"security":"public","runnable":true},"hostNodeReport":{"service":null,"preview":false,"path":"/node.json","method":"GET","summary":"Which node release runs on this host, and what is coming","description":"Written by the host's orchestrator and handed out unchanged: the running release, the host interface range and channel of the host, the state of automatic updates with the countdown to an install, newer releases that were skipped and why, and the last installs. No paths, keys or setting values.","parameters":[],"requestBody":null,"responses":{"200":{"description":"The host's report about its node.","content":{"application/json":{"schema":{"type":"object","required":["schemaVersion","generatedMs","running","host","update","skipped"],"properties":{"schemaVersion":{"type":"integer","enum":[1]},"generatedMs":{"type":"integer","format":"int64"},"running":{"type":"object","nullable":true},"host":{"type":"object"},"update":{"type":"object"},"skipped":{"type":"array","items":{"type":"object"}},"history":{"type":"array","items":{"type":"object"}}}}}}},"404":{"description":"This host has no orchestrator that writes the report."}},"security":"public","runnable":true},"nodeReleasePage":{"service":null,"preview":false,"path":"/releases","method":"GET","summary":"Public executable identity and deployment history","description":"Read-only controller observations with UTC serving boundaries, uncertainty, provenance and update progress. Does not activate releases.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Deployment history HTML.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"nodeReleaseStatus":{"service":null,"preview":false,"path":"/releasesz","method":"GET","summary":"Current controller release observation","description":"Sanitized read-only metadata. Missing controller metadata reports managed=false. Timestamp freshness is not a continuous health guarantee. No-store; caller must label stale observations.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Controller snapshot or explicit unmanaged state.","content":{"application/json":{"schema":{"type":"object","required":["schemaVersion","managed","current","candidate","latestPage","observedAtMs"],"properties":{"schemaVersion":{"type":"integer","enum":[1]},"managed":{"type":"boolean"},"observedAtMs":{"type":"integer","format":"int64","nullable":true},"latestPage":{"type":"integer","minimum":0,"nullable":true},"sequence":{"type":"integer","minimum":0,"maximum":9007199254740991},"current":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/ReleaseDeployment"}]},"candidate":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/ReleaseDeployment"}]}}}}}},"400":{"description":"Invalid query."},"503":{"description":"Metadata is corrupt, unreadable or beyond its bounded size. No private paths or contents returned."}},"security":"public","runnable":true},"nodeReleaseHistory":{"service":null,"preview":false,"path":"/releasesz/history","method":"GET","summary":"One stable page of deployment observations","description":"At most 25 activations per page, newest first. Page IDs group deployment IDs and do not shift when a new activation is added. Earlier page cursors remain valid; individual lifecycle records can be updated while active. No-store.","parameters":[{"name":"page","in":"query","required":true,"schema":{"type":"integer","minimum":0,"maximum":360287970189639}}],"requestBody":null,"responses":{"200":{"description":"Bounded history page.","content":{"application/json":{"schema":{"type":"object","required":["schemaVersion","page","previousPage","records"],"properties":{"schemaVersion":{"type":"integer","enum":[1]},"page":{"type":"integer","minimum":0},"previousPage":{"type":"integer","minimum":0,"nullable":true},"records":{"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/ReleaseDeployment"}}}}}}},"400":{"description":"Missing or invalid bounded page number."},"404":{"description":"No retained history page with this ID."},"503":{"description":"Corrupt, unreadable or oversized metadata."}},"security":"public","runnable":true},"nodeDashboard":{"service":null,"preview":false,"path":"/dashboard","method":"GET","summary":"Public node observability dashboard","description":"Resource and API performance charts with measurement explanations and diagnostic links.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Public node observability dashboard.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"nodeFutureFeatures":{"service":null,"preview":false,"path":"/node-features.json","method":"GET","summary":"Possible future node features","description":"Versioned possible-feature catalog. These are ideas, not enabled interfaces or delivery commitments.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Possible future node features.","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["schemaVersion","status","notice","features"],"properties":{"schemaVersion":{"type":"integer","enum":[1]},"status":{"type":"string","enum":["possible"]},"notice":{"type":"string","minLength":1,"maxLength":480},"features":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["id","name","description"],"properties":{"id":{"type":"string","minLength":1,"maxLength":240,"pattern":"^[a-z0-9-]+$"},"name":{"type":"string","minLength":1,"maxLength":240},"description":{"type":"string","minLength":1,"maxLength":240}}}}}}}}}},"security":"public","runnable":true},"nodeHallImage":{"service":null,"preview":false,"path":"/assets/node-hall.webp","method":"GET","summary":"Branded node background","description":"Embedded FortisNet node-hall image.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Branded node background.","content":{"image/webp":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"nodeFavicon":{"service":null,"preview":false,"path":"/assets/fortis-favicon.svg","method":"GET","summary":"FortisNet favicon","description":"Embedded FortisNet mark on a contrasting background.","parameters":[],"requestBody":null,"responses":{"200":{"description":"FortisNet favicon.","content":{"image/svg+xml":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"nodeWordmark":{"service":null,"preview":false,"path":"/assets/fortisnet-lockup.svg","method":"GET","summary":"FortisNet wordmark","description":"Embedded FortisNet wordmark.","parameters":[],"requestBody":null,"responses":{"200":{"description":"FortisNet wordmark.","content":{"image/svg+xml":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"nodeSocialPreview":{"service":null,"preview":false,"path":"/assets/social-preview.jpg","method":"GET","summary":"FortisNet social preview","description":"Embedded 1200 by 630 FortisNet blockchain concept image.","parameters":[],"requestBody":null,"responses":{"200":{"description":"FortisNet social preview.","content":{"image/jpeg":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"status":{"service":null,"preview":false,"path":"/statusz","method":"GET","summary":"Public liveness detail for the landing page","description":"Version, runtime, uptime, process CPU, process memory, storage-volume usage and live-traffic aggregates (request/error/distinct-client counts over 5m/10m windows plus a 15-minute per-minute series, from an in-memory ring). Polled by the landing page; discloses only aggregate counts and route templates — never device identifiers, addresses, data or keys. The TypeScript server reports its Node.js version in `node` and V8 process memory. The native C++ server (host build or Unikraft guest) reports a native runtime label in `node` (never a Node.js version) and reports memory values as null where they cannot be measured; it does not yet emit the optional coordinator and tokenRefresh blocks.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Process status snapshot.","content":{"application/json":{"schema":{"type":"object","required":["ok","version","node","uptimeSec","memory","cpu","disk","stats"],"properties":{"ok":{"type":"boolean"},"version":{"type":"string"},"node":{"type":"string","description":"Runtime identifier: the Node.js version on the TypeScript server; a native runtime label (`native-cpp` on the host, `native-cpp-unikraft` in the guest) on the native server."},"uptimeSec":{"type":"integer"},"memory":{"type":"object","required":["rss","heapUsed"],"properties":{"rss":{"type":"integer","nullable":true,"description":"Resident set size in bytes. Always an integer on the TypeScript server; null on the native server when the platform exposes no /proc/self/statm (the Unikraft guest)."},"heapUsed":{"type":"integer","nullable":true,"description":"Heap bytes in use. TypeScript reports V8 heapUsed. The native guest reports bytes currently allocated through the Unikraft default allocator (allocations it tracks, not every library heap or thread stack); null where no allocator statistics exist (the native host build)."}}},"cpu":{"type":"object","required":["percent"],"properties":{"percent":{"type":"number","nullable":true,"description":"Process CPU time as a percent of one logical core since the previous one-second sample. Null until a second sample is available or CPU time is unavailable. Multi-core work may exceed 100 percent."}}},"disk":{"type":"object","nullable":true,"required":["used","total"],"description":"Filesystem containing the persistent KV store. On a guest mount without capacity reporting, used is a bounded scan of persisted files and total is null. The scan refreshes at most once per 30 seconds. Null if measurement fails.","properties":{"used":{"type":"integer","format":"int64","description":"Used bytes on the data filesystem, or allocated bytes in a bounded data-tree scan when capacity is unavailable. See native resources.diskScope."},"total":{"type":"integer","format":"int64","nullable":true,"description":"Total filesystem bytes when available."}}},"resources":{"type":"object","description":"Native-only background OS sample. Unsupported counters are null. Process fields do not describe whole-host utilization. Cgroup v2 values describe the process's local group, may include other processes and file cache, and may have tighter ancestor limits. Unlimited quotas and inaccessible counters both render null. Filesystem sampling runs about every 30 seconds outside HTTP workers.","properties":{"sampledAtMs":{"type":"integer","format":"int64"},"peakRssBytes":{"type":"integer","minimum":0,"nullable":true},"virtualBytes":{"type":"integer","minimum":0,"nullable":true},"threads":{"type":"integer","nullable":true},"openDescriptors":{"type":"integer","nullable":true},"readBytesSinceBoot":{"type":"integer","minimum":0,"nullable":true,"description":"Process storage-layer read accounting; not network bytes."},"writtenBytesSinceBoot":{"type":"integer","minimum":0,"nullable":true},"cgroupMemoryBytes":{"type":"integer","minimum":0,"nullable":true},"cgroupMemoryLimitBytes":{"type":"integer","minimum":0,"nullable":true},"cpuQuotaCores":{"type":"number","nullable":true},"diskSampledAtMs":{"type":"integer","format":"int64"},"diskAvailableBytes":{"type":"integer","minimum":0,"nullable":true,"description":"Filesystem bytes available to this process; reserved blocks excluded."},"diskScope":{"type":"string","enum":["filesystem","data-tree","unavailable"]}}},"stats":{"type":"object","required":["window5m","window10m","topRoutes10m","perMinute"],"properties":{"window5m":{"$ref":"#/components/schemas/TrafficWindow"},"window10m":{"$ref":"#/components/schemas/TrafficWindow"},"topRoutes10m":{"type":"array","items":{"type":"object","required":["route","requests","errors"],"properties":{"route":{"type":"string","description":"Route template, never a raw URL."},"requests":{"type":"integer"},"errors":{"type":"integer"}}}},"perMinute":{"type":"array","description":"One point per tracked minute, oldest first.","items":{"type":"object","required":["startSec","requests","errors","clients"],"properties":{"startSec":{"type":"integer","description":"Start of the minute, epoch seconds."},"requests":{"type":"integer"},"errors":{"type":"integer"},"clients":{"type":"integer"}}}}}}}}}}}},"security":"public","runnable":true},"prometheusMetrics":{"service":null,"preview":false,"path":"/metrics","method":"GET","summary":"Protected Prometheus metrics","description":"Operational counters with bounded route-template labels. Disabled with 404 unless METRICS_TOKEN is configured; then requires that dedicated bearer. Never emits addresses, device ids, cache keys or dynamic hosts.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Prometheus text exposition.","content":{"text/plain":{"schema":{"type":"string"}}}},"401":{"description":"Missing or invalid metrics bearer."},"404":{"description":"Metrics disabled for this deployment."}},"security":"public","runnable":true},"errorsPage":{"service":null,"preview":false,"path":"/errors","method":"GET","summary":"Human-facing error board","description":"Public HTML page listing server-side (5xx) responses per service over the tracked window, with a per-service threshold flag. Linked from the landing page's Service box. Not consumed by the app.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Error board HTML.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"errorsFeed":{"service":null,"preview":false,"path":"/errorsz","method":"GET","summary":"Live data for the error board","description":"Aggregated 5xx counts per route template with service attribution and a bounded newest-first log of recent errors. Same disclosure level as /statusz — counts, templates and HTTP status codes only.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Error aggregates snapshot.","content":{"application/json":{"schema":{"type":"object","required":["ok","threshold","windowMinutes","totalErrors","totalRequests","routes","recent"],"properties":{"ok":{"type":"boolean"},"operational":{"type":"object","description":"Bounded persisted operational failures with stable public codes. Never includes credentials, wallet contents, AI messages or upstream bodies.","required":["persisted","writeFailed","records"],"properties":{"persisted":{"type":"boolean"},"writeFailed":{"type":"boolean"},"records":{"type":"array","maxItems":64,"items":{"type":"object","required":["origin","provider","httpStatus","service","code","identifier","count","firstSeenMs","lastSeenMs"],"properties":{"origin":{"type":"string","enum":["node","third_party","unclassified"],"description":"Observed origin, not an assertion about ultimate root cause. Legacy summaries and missing-price outcomes are unclassified."},"provider":{"type":"string","maxLength":32,"description":"Stable provider label; empty when unknown. Never a URL, host or user identifier."},"httpStatus":{"type":"integer","nullable":true,"minimum":100,"maximum":599,"description":"Observed upstream HTTP status, null when none was received."},"service":{"type":"string"},"code":{"type":"string"},"identifier":{"type":"string"},"count":{"type":"integer"},"firstSeenMs":{"type":"integer"},"lastSeenMs":{"type":"integer"}}}}}},"threshold":{"type":"integer","description":"Errors per route in the window at which a service is flagged."},"windowMinutes":{"type":"integer"},"totalErrors":{"type":"integer"},"totalRequests":{"type":"integer"},"routes":{"type":"array","items":{"type":"object","required":["service","route","requests","errors","overThreshold"],"properties":{"service":{"type":"string"},"route":{"type":"string","description":"Route template, never a raw URL."},"requests":{"type":"integer"},"errors":{"type":"integer"},"overThreshold":{"type":"boolean"}}}},"recent":{"type":"array","items":{"type":"object","required":["sec","service","route","status"],"properties":{"sec":{"type":"integer","description":"Epoch seconds of the response."},"service":{"type":"string"},"route":{"type":"string"},"status":{"type":"integer"}}}}}}}}}},"security":"public","runnable":true},"landingBackground":{"service":null,"preview":false,"path":"/assets/background.jpg","method":"GET","summary":"Landing page hero background image","description":"Static JPEG used by the landing page. Served with a one-day public cache.","parameters":[],"requestBody":null,"responses":{"200":{"description":"JPEG bytes.","content":{"image/jpeg":{"schema":{"type":"string","format":"binary"}}}},"404":{"description":"The image asset was not shipped with this deployment."}},"security":"public","runnable":true},"health":{"service":null,"preview":false,"path":"/healthz","method":"GET","summary":"Check server liveness","description":"Lightweight process health check. It does not verify every upstream provider.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Server process is accepting requests.","content":{"application/json":{"schema":{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean","example":true}}}}}}},"security":"public","runnable":true},"getMedia":{"service":"news","preview":false,"path":"/api/v1/news/media/{key}","method":"GET","summary":"Read a verified cached image","description":"Public content-addressed image proxy. Only URLs previously registered by the server can resolve; responses are raster-byte verified and immutable.","parameters":[{"name":"key","in":"path","required":true,"description":"32-character lowercase hexadecimal media key.","schema":{"type":"string","pattern":"^[0-9a-f]{32}$"}}],"requestBody":null,"responses":{"200":{"description":"Verified image bytes. The exact raster media type is returned in Content-Type.","headers":{"Cache-Control":{"schema":{"type":"string","example":"public, max-age=31536000, immutable"}}},"content":{"image/png":{"schema":{"type":"string","format":"binary"}},"image/jpeg":{"schema":{"type":"string","format":"binary"}},"image/webp":{"schema":{"type":"string","format":"binary"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"$ref":"#/components/responses/NotFound"}},"security":"public","runnable":true},"createAttestationChallenge":{"service":null,"preview":false,"path":"/api/v1/devices/challenge","method":"POST","summary":"Create a one-time attestation challenge","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Challenge valid for five minutes.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AttestationChallenge"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.AttestationChallengeResponse"}}}},"429":{"$ref":"#/components/responses/RateLimited"}},"security":"public","runnable":false},"enrollDevice":{"service":null,"preview":false,"path":"/api/v1/devices","method":"POST","summary":"Enroll an app installation","description":"Returns the bearer token exactly once. Development enrollment is accepted only from loopback or a private network; production must validate platform attestation.","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DeviceEnrollment"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.EnrollDeviceRequest"}}}},"responses":{"201":{"description":"Device enrolled; store `deviceToken` in platform secure storage.","content":{"application/json":{"schema":{"type":"object","required":["deviceId","deviceToken","expiresAt"],"properties":{"deviceId":{"type":"string"},"deviceToken":{"type":"string","writeOnly":true,"example":"fintel_dev_..."},"expiresAt":{"type":"string","format":"date-time"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.EnrollDeviceResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"429":{"$ref":"#/components/responses/RateLimited"}},"security":"public","runnable":false},"rotateDeviceToken":{"service":null,"preview":false,"path":"/api/v1/devices/rotate","method":"POST","summary":"Replace the current device bearer token","description":"The old token becomes invalid immediately. This endpoint does not rotate third-party provider keys.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Replacement token.","content":{"application/json":{"schema":{"type":"object","required":["deviceToken","expiresAt"],"properties":{"deviceToken":{"type":"string","writeOnly":true},"expiresAt":{"type":"string","format":"date-time"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RotateDeviceTokenResponse"}}}},"401":{"$ref":"#/components/responses/Unauthorized"}},"security":"deviceBearer","runnable":false},"submitCrashReport":{"service":null,"preview":false,"path":"/api/v1/operations/crash-reports","method":"POST","summary":"Submit a redacted client crash report","description":"Accepts a bounded Flutter or root-isolate error report for the authenticated\ninstallation. The client excludes wallet state and request data; both client\nand server redact bearer tokens, long address-like values and user-directory\nnames. Reports expire after 30 days. There is intentionally no client read API.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CrashReportRequest"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrashReportRequest"}}}},"responses":{"202":{"description":"Report accepted for operational diagnosis.","content":{"application/json":{"schema":{"type":"object","required":["accepted","id"],"properties":{"accepted":{"type":"boolean","example":true},"id":{"type":"string"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrashReportResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"$ref":"#/components/responses/Unauthorized"},"429":{"$ref":"#/components/responses/RateLimited"}},"security":"deviceBearer","runnable":false},"openIntelligenceConversation":{"service":"ai","preview":false,"path":"/api/v1/ai/conversations","method":"POST","summary":"Open a wallet-signed conversation with its first message","description":"The client proves control of an EVM address by signing (EIP-191) the\ntext `FortisNet Intelligence conversation v1` followed by the address,\ndevice id, nonce, timestamp, snapshot SHA-256 and session-token SHA-256,\none per line. The portfolio snapshot is stored with the conversation.\nThe user turn and pending reply job are committed atomically before an\nimmediate HTTP 201 acknowledgement. Anthropic generation runs in bounded\nbackground workers; no assistant reply is promised in this response.\nPoll message history for reply status. Provider failures are saved as\nretryable statuses and never change accepted turns into synchronous 503s.\nThe model API key remains on the server. Retrying the same\n`clientMessageId` preserves the saved turn. A signed open for the same\nwallet/device reuses its durable conversation and rotates the chat token.\nLimited to 20 opens per device per hour; new wallet-owned threads do not\nexpire automatically.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["address","nonce","timestamp","snapshotHash","accessToken","accessTokenHash","snapshotJson","signature","firstMessage","clientMessageId"],"properties":{"address":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"nonce":{"type":"string","pattern":"^[0-9a-f]{32}$"},"timestamp":{"type":"string","format":"date-time"},"snapshotHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"accessToken":{"type":"string","pattern":"^fintel_chat_[A-Za-z0-9_-]{43}$"},"accessTokenHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"snapshotJson":{"type":"string","minLength":2,"maxLength":300000},"signature":{"type":"string","pattern":"^0x[0-9a-fA-F]{130}$"},"firstMessage":{"type":"string","minLength":1,"maxLength":8000},"clientMessageId":{"type":"string","pattern":"^[0-9a-f]{32}$"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.OpenConversationRequest"}}}},"responses":{"201":{"description":"Conversation opened (or the existing one for this first message).","content":{"application/json":{"schema":{"type":"object","required":["id","accessToken","message"],"properties":{"id":{"type":"string"},"accessToken":{"type":"string"},"message":{"type":"object","required":["id","body","createdAt"],"properties":{"id":{"type":"string"},"body":{"type":"string"},"createdAt":{"type":"string","format":"date-time"}}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.OpenConversationResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"description":"Missing device token, or the signature/snapshot proof is invalid (`PROOF_INVALID`)."},"429":{"$ref":"#/components/responses/RateLimited"},"500":{"description":"Storage or response construction failed. Retry idempotently with the same client message ID."}},"security":"deviceBearer","runnable":false},"listIntelligenceMessages":{"service":"ai","preview":false,"path":"/api/v1/ai/conversations/{id}/messages","method":"GET","summary":"Messages of a conversation this device owns","description":"The newest page includes the latest user turn's durable reply status. Older pages omit reply-status headers. Rows are oldest first within each page.","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^[0-9A-HJKMNP-TV-Z]{26}$"}},{"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100},"description":"Defaults to 100 without a cursor and 20 with before."},{"name":"before","in":"query","schema":{"type":"string","pattern":"^[0-9A-HJKMNP-TV-Z]{26}$"},"description":"Exclusive message cursor."}],"requestBody":null,"responses":{"200":{"description":"Messages, oldest first.","headers":{"x-next-cursor":{"schema":{"type":"string"},"description":"Exclusive cursor for an earlier page, when available."},"x-ai-reply-for":{"schema":{"type":"string"},"description":"Latest user-message ID whose reply status is reported."},"x-ai-reply-status":{"schema":{"type":"string","enum":["pending","running","complete","failed","model_missing","no_credits","auth_failed","rate_limited","token_limit","unavailable","invalid_reply"]},"description":"Durable generation status; failures may be retried through the retry endpoint."}},"content":{"application/json":{"schema":{"type":"object","required":["messages"],"properties":{"messages":{"type":"array","items":{"$ref":"#/components/schemas/IntelligenceMessage"}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.ConversationMessagesResponse"}}}},"404":{"description":"Unknown, expired, or not this device's conversation (never distinguished)."}},"security":"deviceBearer, intelligenceConversation","runnable":false},"postIntelligenceMessage":{"service":"ai","preview":false,"path":"/api/v1/ai/conversations/{id}/messages","method":"POST","summary":"Save a user turn and queue its reply asynchronously","description":"Idempotent per `clientMessageId`. Supply both `snapshotJson` and\n`snapshotHash` when refreshing the portfolio context; otherwise the\nserver reuses the conversation's last snapshot. The snapshot used for\nthis turn and its pending job are committed before HTTP 201. Generation\nand provider failures are observed by polling message history. The mobile\napp refreshes local context on the first message after ten minutes.\nLimited to 120 messages per device per hour.\n","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^[0-9A-HJKMNP-TV-Z]{26}$"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["clientMessageId","body"],"properties":{"clientMessageId":{"type":"string","pattern":"^[0-9a-f]{32}$"},"body":{"type":"string","minLength":1,"maxLength":8000},"snapshotJson":{"type":"string","minLength":2,"maxLength":300000},"snapshotHash":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.PostConversationMessageRequest"}}}},"responses":{"201":{"description":"Message stored (or the existing one for this `clientMessageId`).","content":{"application/json":{"schema":{"type":"object","required":["message"],"properties":{"message":{"$ref":"#/components/schemas/IntelligenceMessage"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.PostConversationMessageResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"description":"Unknown, expired, or not this device's conversation (never distinguished)."},"429":{"$ref":"#/components/responses/RateLimited"},"500":{"description":"Storage or response construction failed. Retry idempotently with the same client message ID."}},"security":"deviceBearer, intelligenceConversation","runnable":false},"listNetworks":{"service":"networks","preview":false,"path":"/api/v1/networks/catalog","method":"GET","summary":"List networks and available server features","description":"Use this capability document instead of hardcoding which analytics each chain supports.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Network, balance, transfer, NFT, trustline, transaction-detail and price capabilities.","content":{"application/json":{"schema":{"type":"object","required":["networks","prices"],"properties":{"networks":{"type":"array","items":{"$ref":"#/components/schemas/NetworkCapability"}},"prices":{"type":"object","additionalProperties":true}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.NetworksResponse"}}}},"401":{"$ref":"#/components/responses/Unauthorized"}},"security":"deviceBearer","runnable":false},"getNetworkOverview":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/overview","method":"GET","summary":"Read network-specific news and popular tokens","description":"Returns editorial news matched to explicit network aliases and a\nprovider-ranked token list. `holderCount`, when present, is an on-chain\nholder count, not a count of Fortis users. Sections report availability\nand freshness independently so one upstream outage does not blank the\nother card.\n","parameters":[{"name":"network","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":64}}],"requestBody":null,"responses":{"200":{"description":"Network-level discovery data.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/NetworkOverview"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.NetworkOverviewResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"$ref":"#/components/responses/Unauthorized"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"resolveDashPayName":{"service":"dash-payments","preview":false,"path":"/api/v1/dash-payments/names/resolve","method":"GET","summary":"Resolve a DPNS username to its current Platform identity","description":"Uses the official Evo SDK in trusted mode to verify the Platform proof.\nThe returned identity is not a Dash Core payment address; clients must\nrequire an established encrypted DashPay contact channel before paying.\n","parameters":[{"name":"name","in":"query","required":true,"schema":{"type":"string","minLength":1,"maxLength":69},"examples":{"label":{"value":"alice"},"fullyQualified":{"value":"alice.dash"}}}],"requestBody":null,"responses":{"200":{"description":"Canonical name and current identity, or null when the name is unregistered.","content":{"application/json":{"schema":{"type":"object","required":["name","identityId"],"properties":{"name":{"type":"string","example":"alice.dash"},"identityId":{"type":"string","nullable":true}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.DashPayNameResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"$ref":"#/components/responses/Unauthorized"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getSpotPrices":{"service":"prices","preview":false,"path":"/api/v1/prices/spot","method":"GET","summary":"Read spot prices for up to 100 assets","description":"A quote is per displayed unit, as markets quote it. For a Solana mint that scales the amount it displays (ScaledUiAmount, InterestBearing), that is the on-chain amount times the mint's multiplier; the balances endpoint reports it as a token's `displayUnits`.","parameters":[{"name":"ids","in":"query","required":true,"description":"Comma-separated price IDs such as `ethereum`, `spl:<mint>`, `asa:<id>`, `<evm-network>:erc20:<address>`, `tron:trc20:<address>` or `tron:trc10:<numeric-id>`.","schema":{"type":"string","maxLength":4000}},{"name":"fiat","in":"query","schema":{"type":"string","pattern":"^[a-z]{3,5}$","default":"usd"}}],"requestBody":null,"responses":{"200":{"description":"Price map with cache provenance on each returned quote, plus missing and invalid ID lists.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SpotPriceResponse"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.SpotPriceResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getPriceHistory":{"service":"prices","preview":false,"path":"/api/v1/prices/history","method":"GET","summary":"Read one token price series","description":"Fills missing portions from upstream and persists fetched candles. Hourly windows are capped at 90 days and daily windows at 10 years.","parameters":[{"name":"id","in":"query","required":true,"schema":{"type":"string","minLength":1,"maxLength":200}},{"name":"from","in":"query","required":true,"description":"Inclusive Unix time in seconds.","schema":{"type":"integer","format":"int64","minimum":1}},{"name":"to","in":"query","required":true,"description":"Exclusive Unix time in seconds; must be later than `from`.","schema":{"type":"integer","format":"int64","minimum":1}},{"name":"interval","in":"query","schema":{"$ref":"#/components/schemas/Interval"}}],"requestBody":null,"responses":{"200":{"description":"Available points, requested bounds, cache provenance and actual availability.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PriceHistory"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.PriceHistory"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getPriceHistoryBatch":{"service":"prices","preview":false,"path":"/api/v1/prices/history","method":"POST","summary":"Read comparison series for up to 50 tokens","description":"Fetches every series independently, so one unavailable token does not fail the comparison. Existing cached days are reused and only missing time gaps are fetched.","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["ids","from","to"],"properties":{"ids":{"type":"array","minItems":1,"maxItems":50,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":200}},"from":{"type":"integer","format":"int64","minimum":1,"description":"Inclusive Unix time in seconds."},"to":{"type":"integer","format":"int64","minimum":1,"description":"Exclusive Unix time in seconds."},"interval":{"$ref":"#/components/schemas/Interval"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.PriceHistoryBatchRequest"}}}},"responses":{"200":{"description":"Per-ID series or per-ID error, plus aggregate cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PriceHistoryBatch"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.PriceHistoryBatchResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"}},"security":"deviceBearer","runnable":false},"getTronTokenHoldings":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/addresses/{address}/token-holdings","method":"GET","summary":"Read Tron fungible token holdings through the keyed server transport","description":"Tron mainnet only. Requires a device bearer token; the TronScan API key stays on the server.","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}}],"requestBody":null,"responses":{"200":{"description":"TRC-10 and TRC-20 holdings in TronScan wallet row format.","content":{"application/json":{"schema":{"type":"object","required":["data"],"properties":{"data":{"type":"array","items":{"type":"object","additionalProperties":true}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"$ref":"#/components/responses/Unauthorized"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"},"503":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getAddressBalances":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/addresses/{address}/balances","method":"GET","summary":"Read native and tracked-token balances","description":null,"parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}},{"name":"tokens","in":"query","description":"Optional comma-separated tracked token IDs; at most 200.","schema":{"type":"string","maxLength":8000}}],"requestBody":null,"responses":{"200":{"description":"Balance payload with `asOf`, `stale` and cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountBalances"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getEthereumBalanceEvidence":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/addresses/{address}/balance-evidence","method":"GET","summary":"Read Ethereum native balance with provider or account-proof evidence","description":"Serves Ethereum mainnet only. Proof mode requires a recent operator-validated finalized checkpoint. Use an independently trusted checkpoint to verify the returned EIP-1186 account proof on the client.\n","parameters":[{"name":"network","in":"path","required":true,"schema":{"type":"string","enum":["eth-mainnet"]}},{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}},{"name":"mode","in":"query","schema":{"type":"string","enum":["reported","proof"],"default":"reported"}}],"requestBody":null,"responses":{"200":{"description":"Native ETH balance in wei with source, observation time, block reference and optional proof.","content":{"application/json":{"schema":{"type":"object","required":["status","verification","address","balanceRaw","source","operatorGroup","observedAtMs","cache","block"],"properties":{"status":{"type":"string","enum":["available"]},"verification":{"type":"string","enum":["provider-reported","proof-verified"]},"address":{"type":"string"},"balanceRaw":{"type":"string"},"source":{"type":"string"},"operatorGroup":{"type":"string","nullable":true},"observedAtMs":{"type":"integer","format":"int64"},"cache":{"type":"string","enum":["uncached"]},"block":{"type":"object","required":["chainId","height","hash","timestampMs","finality"],"properties":{"chainId":{"type":"integer","enum":[1]},"height":{"type":"string","description":"Ethereum hex quantity."},"hash":{"type":"string"},"timestampMs":{"type":"integer","format":"int64"},"finality":{"type":"string","enum":["latest","finalized"]},"stateRoot":{"type":"string","description":"Present in proof mode."}}},"trustAnchor":{"type":"string","enum":["operator-finalized-checkpoint"]},"accountExists":{"type":"boolean","description":"Present in proof mode."},"accountProof":{"type":"array","maxItems":65,"items":{"type":"string","maxLength":2050}}}}}}},"400":{"$ref":"#/components/responses/BadRequest"},"401":{"$ref":"#/components/responses/Unauthorized"},"503":{"description":"The requested evidence is unavailable. No balance is returned.","content":{"application/json":{"schema":{"type":"object","required":["status","reason"],"properties":{"status":{"type":"string","enum":["unavailable"]},"reason":{"type":"string","enum":["provider_unavailable","provider_throttled","operation_unsupported","malformed_provider_response","wrong_chain","stale_block","checkpoint_unconfigured","checkpoint_stale","proof_unavailable","verification_failed"]}}}}}}},"security":"deviceBearer","runnable":false},"getAddressTransfers":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/addresses/{address}/transfers","method":"GET","summary":"Read durable paginated transfer history","description":null,"parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}},{"name":"since","in":"query","description":"Opaque delta-sync cursor returned by an earlier request.","schema":{"type":"string","maxLength":40}},{"name":"before","in":"query","description":"Opaque newest-first display cursor. Mutually exclusive with `since`.","schema":{"type":"string","maxLength":600}},{"name":"refresh","in":"query","description":"Set to `true` for an explicit user refresh that bypasses the normal short freshness window.","schema":{"type":"string","enum":["true"]}},{"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":500,"default":100}},{"name":"token","in":"query","description":"Restrict results to one token ID.","schema":{"type":"string","maxLength":120}},{"name":"priceId","in":"query","description":"Canonical market-data identity for bounded receipt-value repair. Registry identity takes precedence.","schema":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,99}$"}},{"name":"from","in":"query","description":"Inclusive UTC epoch-second chart boundary.","schema":{"type":"integer","format":"int64","minimum":0}},{"name":"to","in":"query","description":"Inclusive UTC epoch-second chart boundary.","schema":{"type":"integer","format":"int64","minimum":0}},{"name":"flow","in":"query","description":"Token-leg direction; requires `token`.","schema":{"type":"string","enum":["in","out","neutral"]}}],"requestBody":null,"responses":{"200":{"description":"Durable transfer page and delta-sync cursor.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TransfersPage"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getAddressNfts":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/addresses/{address}/nfts","method":"GET","summary":"Read NFT holdings and display metadata","description":null,"parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}}],"requestBody":null,"responses":{"200":{"description":"Reconciled NFT inventory with proxied and source media locations.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/NftInventory"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getAddressInsight":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/addresses/{address}/insight","method":"GET","summary":"Read condensed address analytics","description":null,"parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}}],"requestBody":null,"responses":{"200":{"description":"Address existence/type/activity insight with SWR provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AddressInsight"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTransaction":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/transactions/{hash}","method":"GET","summary":"Read normalized transaction details","description":null,"parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"hash","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":200}}],"requestBody":null,"responses":{"200":{"description":"Normalized transaction state and chain detail.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TransactionDetail"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTransactionView":{"service":"wallet","preview":false,"path":"/api/v1/wallet/networks/{network}/transactions/{hash}/view","method":"GET","summary":"Read Flutter-compatible chain-native transaction JSON","description":"Returns the app's existing family-specific detail shape verbatim. Unsupported families return 400 and unknown transactions return 404 so the client can fall back to direct RPC.","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"hash","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":200}}],"requestBody":null,"responses":{"200":{"description":"Flutter-compatible chain-native transaction view.","content":{"application/json":{"schema":{"type":"object","additionalProperties":true}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"$ref":"#/components/responses/NotFound"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTokenPage":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/{tokenId}/page","method":"GET","summary":"Read everything one token screen shows","description":"One request for a token page: identity, the resolved quote, market\nfigures, profile, liquidity, holder count, the safety verdict and\n(opt-in) a price series — all in the app's own vocabulary rather than an\nupstream provider's field names.\n\n`tokenId` accepts the full ref grammar: `native`, a bare or prefixed\ncontract / mint / asset id / issuer pair (`erc20:0x…`, `trc20:T…`, `trc10:1001305`, `spl:…`,\n`asa:…`, `cardano:…`, `stellar:CODE-ISSUER`, `hts:0.0.x`,\n`xrpl:CODE.issuer`), `symbol:BTC`, or `cg:{coinId}`. A bare identifier is\nresolved against the network's family, so callers can pass exactly what\nthe chain calls the token.\n\nEvery section is independently cached, fails soft and reports its own\nprovenance in `cache`; a section that could not be read is `null` with an\nentry in `errors`. `null` always means unknown, never zero.\n","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}},{"name":"include","in":"query","description":"Comma-separated sections, or `all`. Defaults to everything except\n`series`, which is the only section that can trigger a candle backfill.\n`insight` reads the token's own chain and is priced like any other\nsection: ask for it only when the panel is on screen.\nAn unrecognised name is a 400 — a silently dropped section is\nindistinguishable from missing data.\n","schema":{"type":"string","maxLength":200,"example":"identity,quote,market,series"}},{"name":"days","in":"query","description":"Days of history for the `series` section.","schema":{"type":"integer","minimum":1,"maximum":365,"default":200}},{"name":"interval","in":"query","description":"Candle interval for the `series` section.","schema":{"type":"string","enum":["1h","1d"],"default":"1d"}},{"name":"coingeckoId","in":"query","description":"A coin id the client already recorded, used ONLY when the server cannot\nresolve one itself. Client-supplied, so it never enters the shared cache\nscope or the token registry.\n","schema":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,99}$"}}],"requestBody":null,"responses":{"200":{"description":"The composed token page, with per-section cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TokenPage"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"304":{"description":"The exact page representation is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"compareTokens":{"service":"prices","preview":false,"path":"/api/v1/prices/tokens/compare","method":"POST","summary":"Compare trader metrics for up to 20 tokens","description":"Performs one bounded database read over the current market and liquidity\nprojection. It never fans out to providers. Inputs are canonicalized by\nthe network token grammar; invalid and duplicate inputs fail soft in\n`errors`, while valid tokens with no observations return null metrics.\n\nMarket price, market cap and 24-hour volume prefer the market provider\nand fall back independently to DEX observations. Liquidity is DEX-only.\nEvery metric carries its own source, timestamp and freshness status;\nnull means unknown, never zero. Ranks are competition ranks within this\nrequest (`1, 1, 3`) and price is deliberately not ranked.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TokenComparisonRequest"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.TokenComparisonRequest"}}}},"responses":{"200":{"description":"A request-ordered comparison with per-metric provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TokenComparisonResponse"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.TokenComparisonResponse"}}}},"304":{"description":"The comparison values and freshness states are unchanged."},"400":{"$ref":"#/components/responses/BadRequest"}},"security":"deviceBearer","runnable":false},"getToken360":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/{tokenId}","method":"GET","summary":"Read token metadata, market and risk details","description":"The raw facet document: `market` and `profile` are relayed in the\nupstream provider's own shape. Superseded by\n`GET /v1/networks/{network}/token/{tokenId}/page`, which returns the\nsame facts normalized to the app's vocabulary plus identity, the\nresolved quote and an optional price series. Retained because shipped\nclients parse the provider field names directly.\n","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}}],"requestBody":null,"responses":{"200":{"description":"Independently cached and fail-soft token intelligence facets.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Token360"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTokenHolderHistory":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/{tokenId}/holders/history","method":"GET","summary":"Read holder-count and ranked-distribution history","description":"The daily holder counts this deployment has stored, newest first, plus\nthe 24h/7d/30d/90d/365d growth computed from them. The distribution\nblock separately returns daily concentration summaries and standard-\nwindow address diffs: entries, exits, rank movement, and percentage-\npoint share changes.\n\nEvery observation is returned, including the ones a trend calculation\nmust discard: a lower-bound count (`atLeast`) can never anchor a\npercentage, and observations are only compared within a single\n`source`, because two indexers count different populations. A window\nwith no usable baseline is `null` — never `0`, which would claim the\nholder base is flat.\n","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}},{"name":"days","in":"query","schema":{"type":"integer","minimum":1,"maximum":400,"default":30},"description":"How far back to return observations. The maximum matches the\nobservation retention, so a client explaining the 365d window can\nask for the history that window was computed from.\n"},{"name":"source","in":"query","schema":{"type":"string","minLength":1,"maxLength":80},"description":"Provider selected by the canonical token model. When supplied,\ntrend percentages use only that provider's series; observations\nstill include every provider for diagnostics.\n"}],"requestBody":null,"responses":{"200":{"description":"Count evidence, count trends, and ranked-holder comparisons.","content":{"application/json":{"schema":{"type":"object","required":["network","tokenId","trendSource","observations","trends","distribution"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string"},"trendSource":{"type":["string","null"]},"observations":{"type":"array","items":{"type":"object","required":["at","count","atLeast","source"],"properties":{"at":{"type":"string","format":"date-time"},"count":{"type":"integer","minimum":0},"atLeast":{"type":"boolean","description":"The count is a lower bound, so it anchors no percentage."},"source":{"type":"string","minLength":1}}}},"trends":{"type":["object","null"],"required":["change24hPct","change7dPct","change30dPct","change90dPct","change365dPct","latestAt"],"description":"There is no 1h or 6h window and there cannot be: a holder\ncount is recorded once per UTC day, so the number does not\nmove within a day. Sub-daily growth would be invented.\n","properties":{"change24hPct":{"type":["number","null"]},"change7dPct":{"type":["number","null"]},"change30dPct":{"type":["number","null"]},"change90dPct":{"type":["number","null"]},"change365dPct":{"type":["number","null"]},"latestAt":{"type":"string","format":"date-time"}}},"distribution":{"type":"object","required":["snapshots","comparisons"],"properties":{"snapshots":{"type":"array","description":"Daily concentration summaries, newest first.","items":{"type":"object","required":["at","source","positionCount","topHoldersPercent","topHoldersPercentExcludingLocked","burnedPercent"],"properties":{"at":{"type":"string","format":"date-time"},"source":{"type":"string"},"positionCount":{"type":"integer","minimum":0},"topHoldersPercent":{"type":["number","null"]},"topHoldersPercentExcludingLocked":{"type":["number","null"]},"burnedPercent":{"type":["number","null"]}}}},"comparisons":{"type":"array","items":{"type":"object","required":["window","latestAt","baselineAt","topHoldersPercentPointChange","liveWalletPercentPointChange","burnedPercentPointChange","positions"],"properties":{"window":{"type":"string","enum":["24h","7d","30d","90d","12m"]},"latestAt":{"type":"string","format":"date-time"},"baselineAt":{"type":["string","null"],"format":"date-time"},"topHoldersPercentPointChange":{"type":["number","null"]},"liveWalletPercentPointChange":{"type":["number","null"]},"burnedPercentPointChange":{"type":["number","null"]},"positions":{"type":"array","items":{"type":"object","required":["address","tag","kind","currentRank","previousRank","rankChange","currentPercent","previousPercent","percentagePointChange","currentBalance","previousBalance","balanceChange","currentIsContract","previousIsContract","currentIsLocked","previousIsLocked"],"properties":{"address":{"type":"string"},"tag":{"type":["string","null"]},"kind":{"type":"string","enum":["entered","exited","changed","unchanged"]},"currentRank":{"type":["integer","null"]},"previousRank":{"type":["integer","null"]},"rankChange":{"type":["integer","null"],"description":"Positive means movement toward rank 1."},"currentPercent":{"type":["number","null"]},"previousPercent":{"type":["number","null"]},"percentagePointChange":{"type":["number","null"]},"currentBalance":{"type":["number","null"]},"previousBalance":{"type":["number","null"]},"balanceChange":{"type":["number","null"]},"currentIsContract":{"type":["boolean","null"]},"previousIsContract":{"type":["boolean","null"]},"currentIsLocked":{"type":["boolean","null"]},"previousIsLocked":{"type":["boolean","null"]}}}}}}}}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"304":{"description":"The exact history representation is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTokenLiquidityHistory":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/{tokenId}/liquidity/history","method":"GET","summary":"Read token liquidity, execution-quality, and pool-health history","description":"Returns token-level liquidity and price OHLC, spread, pool\nconcentration, rolling 24-hour activity gauges, point-in-time changes,\nand sample coverage. Rolling gauges are closing values and are never\nsummed across observation timestamps.\n","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}},{"name":"range","in":"query","schema":{"type":"string","enum":["1d","7d","30d","90d","1y"],"default":"30d"}},{"name":"interval","in":"query","schema":{"type":"string","enum":["1h","1d","1w"],"default":"1h"}}],"requestBody":null,"responses":{"200":{"description":"Liquidity history with explicit availability and coverage.","content":{"application/json":{"schema":{"type":"object","required":["network","tokenId","range","interval","availability","changes","series","coverage"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string"},"range":{"type":"string","enum":["1d","7d","30d","90d","1y"]},"interval":{"type":"string","enum":["1h","1d","1w"]},"availability":{"type":"object","required":["status","checkedAt","lastSuccessfulAt","source","stale","latestAgeSeconds"],"properties":{"status":{"type":"string","enum":["ok","not_found","unsupported","error","unknown"]},"checkedAt":{"type":["string","null"],"format":"date-time"},"lastSuccessfulAt":{"type":["string","null"],"format":"date-time"},"source":{"type":["string","null"]},"stale":{"type":"boolean"},"latestAgeSeconds":{"type":["integer","null"],"minimum":0}}},"latest":{"type":["object","null"],"additionalProperties":true},"changes":{"type":"object","additionalProperties":true},"series":{"type":"array","items":{"type":"object","additionalProperties":true}},"coverage":{"type":"object","additionalProperties":true}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"304":{"description":"The exact history representation is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"}},"security":"deviceBearer","runnable":false},"getTokenLiquidityPools":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/{tokenId}/liquidity/pools","method":"GET","summary":"Read every current liquidity pool for a token","description":"Opt-in detail projection used when a user expands the Liquidity card.\nUnlike the compact token-page projection, this response does not cap\nthe pool list. It is cached independently so a compact response can\nnever satisfy a complete-list caller.\n","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}}],"requestBody":null,"responses":{"200":{"description":"Complete provider-normalized liquidity snapshot and cache provenance.","content":{"application/json":{"schema":{"type":"object","required":["network","tokenId","liquidity","errors","cache"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string"},"liquidity":{"type":["object","null"],"additionalProperties":true},"errors":{"type":"object","additionalProperties":{"type":"string"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"304":{"description":"The complete pool representation is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTokenLiquiditySummary":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/{tokenId}/liquidity/summary","method":"GET","summary":"Read the persisted 24-hour liquidity change","description":"Compact card-oriented projection over durable liquidity snapshots.\nA missing or stale baseline returns a null change instead of zero.\n","parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}}],"requestBody":null,"responses":{"200":{"description":"Latest availability and the closest valid 24-hour comparison.","content":{"application/json":{"schema":{"type":"object","required":["network","tokenId","availability","latestAt","change24h"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string"},"availability":{"type":"object","required":["status","checkedAt","lastSuccessfulAt","source","stale","latestAgeSeconds"],"properties":{"status":{"type":"string","enum":["ok","not_found","unsupported","error","unknown"]},"checkedAt":{"type":["string","null"],"format":"date-time"},"lastSuccessfulAt":{"type":["string","null"],"format":"date-time"},"source":{"type":["string","null"]},"stale":{"type":"boolean"},"latestAgeSeconds":{"type":["integer","null"],"minimum":0}}},"latestAt":{"type":["integer","null"]},"change24h":{"type":["object","null"],"properties":{"baselineAt":{"type":"integer"},"liquidityPct":{"type":["number","null"]},"pricePct":{"type":["number","null"]}}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.StructuredReadResponse"}}}},"304":{"description":"The exact summary representation is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"}},"security":"deviceBearer","runnable":false},"searchTokens":{"service":"prices","preview":false,"path":"/api/v1/prices/networks/{network}/tokens/search","method":"GET","summary":"Search tokens on one network","description":null,"parameters":[{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},{"name":"q","in":"query","required":true,"schema":{"type":"string","minLength":1,"maxLength":100}}],"requestBody":null,"responses":{"200":{"description":"Up to 20 normalized token matches with cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TokenSearchResponse"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.TokenSearchResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"listRobinhoodStockTokens":{"service":"stocks","preview":false,"path":"/api/v1/stocks/networks/robinhood/tokens","method":"GET","summary":"List issuer-registered Robinhood Stock Token contracts","description":"Exact contract identities from the Robinhood Assets issuer registry. This read is server-cached and never treats an arbitrary ticker as a Stock Token.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Validated issuer registry plus source provenance.","content":{"application/json":{"schema":{"type":"object","required":["assets","source"],"properties":{"assets":{"type":"array","items":{"$ref":"#/components/schemas/RobinhoodStockAsset"}},"source":{"type":"string","enum":["robinhood-assets"]}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodStockCatalogResponse"}}}},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getRobinhoodStockToken":{"service":"stocks","preview":false,"path":"/api/v1/stocks/networks/robinhood/tokens/{address}","method":"GET","summary":"Read one Stock Token's reference market and corporate actions","description":"Bid, ask and midpoint are multiplier-adjusted issuer reference prices, not executable DEX quotes. Historical candles are collected prospectively through the generic price protocol.","parameters":[{"name":"address","in":"path","required":true,"schema":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"}}],"requestBody":null,"responses":{"200":{"description":"Issuer identity, reference quote, lifecycle events and disclosures.","content":{"application/json":{"schema":{"type":"object","required":["asset","quote","corporateActions","source","disclosures"],"properties":{"asset":{"$ref":"#/components/schemas/RobinhoodStockAsset"},"quote":{"oneOf":[{"$ref":"#/components/schemas/RobinhoodReferenceQuote"},{"type":"null"}]},"corporateActions":{"type":"array","items":{"$ref":"#/components/schemas/RobinhoodCorporateAction"}},"source":{"type":"string","enum":["robinhood-assets"]},"disclosures":{"type":"object","additionalProperties":{"type":"string"}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodStockInstrumentResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"$ref":"#/components/responses/NotFound"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getRobinhoodSponsoredTradeCapabilities":{"service":"stocks","preview":false,"path":"/api/v1/stocks/networks/robinhood/sponsored-trades/capabilities","method":"GET","summary":"Discover gasless batched Stock Token execution","description":"Enabled only when this deployment has both an Alchemy key and Gas Manager policy. No provider credential or policy id is returned.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Deployment capability and bounded batch policy.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/RobinhoodSponsoredTradeCapabilities"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodSponsoredCapabilitiesResponse"}}}}},"security":"deviceBearer","runnable":false},"diagnoseRobinhoodTransaction":{"service":"stocks","preview":false,"path":"/api/v1/stocks/networks/robinhood/transactions/diagnose","method":"POST","summary":"Simulate and explain a selected Stock Token trade before signing","description":"Runs the exact reviewed calls sequentially with Alchemy `eth_simulateV1`.\nBalance changes, reverts, token receipts and fees come from simulation;\ninternal calls are best-effort because Alchemy Debug/Trace availability\ndepends on the deployment plan. The endpoint never signs, mutates or\nbroadcasts calldata.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["from","calls","sponsored"],"properties":{"from":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"sponsored":{"type":"boolean"},"calls":{"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"#/components/schemas/DiagnosticEvmCall"}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodDiagnoseRequest"}}}},"responses":{"200":{"description":"Normalized pre-sign diagnostic report.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/RobinhoodTransactionDiagnostics"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodDynamicResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"503":{"$ref":"#/components/responses/ProviderNotConfigured"}},"security":"deviceBearer","runnable":false},"prepareRobinhoodSponsoredTrade":{"service":"stocks","preview":false,"path":"/api/v1/stocks/networks/robinhood/sponsored-trades/prepare","method":"POST","summary":"Prepare a policy-approved EIP-7702 stock trade batch","description":"Accepts one swap, optionally preceded by one exact ERC-20 approval. Targets and calldata are ABI-decoded against verified Stock Tokens, USDG/WETH, and canonical Robinhood Uniswap routers. The prepared operation remains server-side behind a short-lived device-bound ticket.","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["from","calls"],"properties":{"from":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"calls":{"type":"array","minItems":1,"maxItems":2,"items":{"$ref":"#/components/schemas/SponsoredEvmCall"}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodPrepareRequest"}}}},"responses":{"200":{"description":"Opaque ticket plus signature requests; private keys remain in the wallet.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/RobinhoodSponsoredTradePreparation"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodDynamicResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"503":{"$ref":"#/components/responses/ProviderNotConfigured"}},"security":"deviceBearer","runnable":false},"submitRobinhoodSponsoredTrade":{"service":"stocks","preview":false,"path":"/api/v1/stocks/networks/robinhood/sponsored-trades/submit","method":"POST","summary":"Submit signatures for a server-held prepared batch","description":null,"parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["ticket","signatures"],"properties":{"ticket":{"type":"string","pattern":"^[A-Za-z0-9_-]{32}$"},"signatures":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"string","pattern":"^0x[0-9a-fA-F]{130}$"}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodSubmitRequest"}}}},"responses":{"200":{"description":"Alchemy Wallet call id and UserOperation details.","content":{"application/json":{"schema":{"type":"object","additionalProperties":true}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.RobinhoodDynamicResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"$ref":"#/components/responses/NotFound"},"503":{"$ref":"#/components/responses/ProviderNotConfigured"}},"security":"deviceBearer","runnable":false},"getTokenMarkets":{"service":"prices","preview":false,"path":"/api/v1/prices/markets","method":"POST","summary":"Read condensed market data for up to 100 tokens","description":"Rows are cached per coin and kept fresh by a scheduled warmer for every\nrecently requested coin; uncached coins from concurrent requests share\none provider call. Coins the provider does not list are omitted. A coin\nwith no cached row whose fetch failed (provider busy or down) is listed\nin `pending` instead of failing the request: keep the previous value\nfor those ids and ask again later.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["ids"],"properties":{"ids":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"string","minLength":1,"maxLength":100}},"fiat":{"type":"string","enum":["usd"],"default":"usd"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.MarketBatchRequest"}}}},"responses":{"200":{"description":"CoinGecko market rows and cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TokenMarketsResponse"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.MarketBatchResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"429":{"$ref":"#/components/responses/RateLimited"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getTokenOhlc":{"service":"prices","preview":false,"path":"/api/v1/prices/candles","method":"GET","summary":"Read OHLC candles for a generic price id","description":"CoinGecko ids are backfilled on demand. Provider-native contract ids, including verified Robinhood Stock Tokens, return only honestly observed prospective candles.","parameters":[{"name":"id","in":"query","required":true,"schema":{"type":"string","minLength":1,"maxLength":200}},{"name":"fiat","in":"query","schema":{"type":"string","pattern":"^[a-z]{3,5}$","default":"usd"}},{"name":"days","in":"query","required":true,"schema":{"type":"integer","enum":[1,7,14,30,90,180,365]}}],"requestBody":null,"responses":{"200":{"description":"OHLC tuples and cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OhlcResponse"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.OhlcResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getBittensorAnalytics":{"service":"prices","preview":false,"path":"/api/v1/prices/bittensor/analytics","method":"POST","summary":"Read an allow-listed Taostats analytics resource","description":"Compatibility shim for the app's existing Taostats parser. The server supplies the Taostats key; arbitrary upstream hosts and paths are not accepted. Replace with domain-specific Bittensor resources before removing this operation.","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["path"],"properties":{"path":{"type":"string","minLength":1,"maxLength":100},"query":{"type":"object","default":{},"additionalProperties":{"oneOf":[{"type":"string"},{"type":"number"},{"type":"boolean"}]}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.BittensorAnalyticsRequest"}}}},"responses":{"200":{"description":"Allow-listed provider payload with cache provenance.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ProviderEnvelope"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.BittensorAnalyticsResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getCrossChainProviders":{"service":"cross-chain","preview":false,"path":"/api/v1/cross-chain/providers","method":"GET","summary":"List supported cross-chain routing services","description":"Returns the stable Fortis provider catalogue and whether each provider is configured in this deployment. Credentials are never returned.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Supported provider registry.","content":{"application/json":{"schema":{"type":"object","required":["providers","cache"],"properties":{"providers":{"type":"array","items":{"$ref":"#/components/schemas/CrossChainProvider"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrossChainProvidersResponse"}}}}},"security":"deviceBearer","runnable":false},"getCrossChainQuotes":{"service":"cross-chain","preview":false,"path":"/api/v1/cross-chain/quotes","method":"POST","summary":"Compare normalized cross-chain routes","description":"Queries configured providers concurrently and returns up to five normalized routes,\nranked by guaranteed minimum output. Provider failures are isolated and reported in\n`attempts`; a partial result remains successful. Returned transaction data is unsigned\nand must be independently validated, reviewed and signed by the wallet.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CrossChainQuoteRequest"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrossChainQuoteRequest"}}}},"responses":{"200":{"description":"Ranked routes and per-provider attempt outcomes.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/CrossChainQuoteResponse"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrossChainQuoteResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"}},"security":"deviceBearer","runnable":false},"getCrossChainStatus":{"service":"cross-chain","preview":false,"path":"/api/v1/cross-chain/status","method":"POST","summary":"Track destination settlement for a cross-chain transfer","description":null,"parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CrossChainStatusRequest"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrossChainStatusRequest"}}}},"responses":{"200":{"description":"Normalized provider settlement state.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/CrossChainStatus"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.CrossChainStatusResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"},"502":{"$ref":"#/components/responses/UpstreamUnavailable"},"503":{"$ref":"#/components/responses/ProviderNotConfigured"}},"security":"deviceBearer","runnable":false},"readNews":{"service":"news","preview":false,"path":"/api/v1/news/articles","method":"GET","summary":"The aggregated news wire","description":"One mixed feed of **stories**, newest first. A story is a cluster, not an\narticle: several publishers reporting the same thing collapse into one\nitem, with `sourceCount` reporting how many carried it and\n`GET /v1/news/{id}` listing them.\n\nEach item carries what an aggregator's card shows — a headline, a short\nattributed excerpt, a lead image key, and a link back to the publisher.\nArticle bodies are never stored or served; always link out and always\nshow `publisher`.\n\nThe feed is deliberately **not personalised**: no holdings, no device\nscoping, no lane parameter. A client's topic tabs are lanes over this\none response, which is what lets it fetch once and switch tabs for free\n— and what lets every device share one cached answer.\n\nIngestion runs on a schedule, so this endpoint contacts no upstream: any\nnumber of polling devices costs one cached query. Validated with an\nETag; an unchanged feed costs a 304.\n\nClients MUST ignore unknown `topics` and `impact` values rather than\ndropping the item — that rule is what lets new ones ship inside `/v1`.\n","parameters":[{"name":"topics","in":"query","required":false,"description":"Comma-separated topic filter. Unknown values are ignored. Omit for\nthe mixed wire, which is what a tabbed client wants.\n","schema":{"type":"string","example":"macro,policy"}},{"name":"limit","in":"query","required":false,"description":"Maximum stories returned.","schema":{"type":"integer","minimum":1,"maximum":100,"default":40}}],"requestBody":null,"responses":{"200":{"description":"The wire.","headers":{"ETag":{"schema":{"type":"string"}},"Cache-Control":{"schema":{"type":"string","example":"private, max-age=60"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/NewsFeed"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.NewsFeedResponse"}}}},"304":{"description":"The wire is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"}},"security":"deviceBearer","runnable":false},"readNewsItem":{"service":"news","preview":false,"path":"/api/v1/news/articles/{id}","method":"GET","summary":"One story, with every publisher that carried it","description":"The feed item plus its full member list, so a reader can open the story\nfrom an outlet they trust rather than the one this server ranked first.\nA story that has aged out of retention is `404` — gone, not empty.\n","parameters":[{"name":"id","in":"path","required":true,"description":"Story id from the feed (ULID).","schema":{"type":"string","example":"01K2C8ZR4G0000000000000000"}}],"requestBody":null,"responses":{"200":{"description":"The story.","headers":{"ETag":{"schema":{"type":"string"}},"Cache-Control":{"schema":{"type":"string","example":"private, max-age=300"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/NewsItemDetail"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.NewsItemDetailResponse"}}}},"304":{"description":"The story is unchanged."},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"description":"Unknown story, or one past retention."}},"security":"deviceBearer","runnable":false},"readNewsReactions":{"service":"news","preview":false,"path":"/api/v1/news/articles/{id}/reactions","method":"GET","summary":"What the market did around a story, per asset","description":"Price observations around a story's publish stamp, for every ticker the\nstory carries, plus the same measurement for BTC as a benchmark.\n\nThese are **receipts, not attribution**. The windows report what the\nprice did over a span containing the publish stamp; nothing here claims\nthe story caused it. `differencePp` subtracts the benchmark's move so a\nreader can see whether an asset diverged from the market at all, which\nis the closest honest thing to a story-specific signal.\n\nNo look-ahead and no interpolation: a window whose end has not arrived\nyet is `pending`, and one whose endpoints are further from the target\nthan the tolerance is `unavailable`. Coarse or missing data stays\nabsent rather than being smoothed into a number. A window is only\n`measured` when both endpoints were actually observed.\n\nSamples are cached per asset and day, so several stories about the same\nasset share one upstream read.\n","parameters":[{"name":"id","in":"path","required":true,"description":"Story id from the feed (ULID).","schema":{"type":"string","example":"01K2C8ZR4G0000000000000000"}}],"requestBody":null,"responses":{"200":{"description":"The measurements.","headers":{"ETag":{"schema":{"type":"string"}},"Cache-Control":{"schema":{"type":"string","example":"private, max-age=60"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/NewsReactions"}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.NewsReactionsResponse"}}}},"304":{"description":"The measurements are unchanged."},"400":{"$ref":"#/components/responses/BadRequest"},"404":{"description":"Unknown story, or one past retention."}},"security":"deviceBearer","runnable":false},"readSyncBatch":{"service":"wallet","preview":false,"path":"/api/v1/wallet/sync","method":"POST","summary":"Fetch one device-scoped batch of field-level model changes","description":"Returns canonical model patches for accounts already watched by this\ndevice. Use `after` only for a first date-based bootstrap; persist the\nopaque returned cursor and use `cursor` for all subsequent requests.\n`cursor` and `after` are mutually exclusive. Explicit null field values\nclear a value; `operation: delete` is an entity tombstone.\n","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"properties":{"cursor":{"type":"string","maxLength":64},"after":{"type":"string","format":"date-time"},"models":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"string","enum":["transfer"]}},"limit":{"type":"integer","minimum":1,"maximum":500,"default":200}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.SyncRequest"}}}},"responses":{"200":{"description":"A directly applicable, idempotent sync batch.","content":{"application/json":{"schema":{"type":"object","required":["schema","cursor","hasMore","reset","asOf","supportedModels","changes"],"properties":{"schema":{"type":"integer","enum":[1]},"cursor":{"type":"string"},"hasMore":{"type":"boolean"},"reset":{"type":"boolean"},"asOf":{"type":"string","format":"date-time"},"supportedModels":{"type":"array","items":{"type":"string","enum":["transfer"]}},"changes":{"type":"array","items":{"type":"object","required":["model","key","operation","version","changedAt","fields"],"properties":{"model":{"type":"string","enum":["transfer"]},"key":{"type":"object","additionalProperties":true},"operation":{"type":"string","enum":["upsert","patch","delete"]},"version":{"type":"string"},"changedAt":{"type":"string","format":"date-time"},"fields":{"type":"object","additionalProperties":true}}}}}}},"application/protobuf":{"schema":{"type":"string","format":"binary","description":"fortisnet.intelligence.v1.SyncResponse"}}}},"400":{"$ref":"#/components/responses/BadRequest"}},"security":"deviceBearer","runnable":false},"discoverApiVersions":{"service":null,"preview":false,"path":"/api","method":"GET","summary":"Discover API versions","description":"Lists the supported API versions and the path to each version's service directory.","parameters":[],"requestBody":null,"responses":{"200":{"description":"API version directory."}},"security":"public","runnable":true},"discoverApiServices":{"service":null,"preview":false,"path":"/api/v1","method":"GET","summary":"Discover node services","description":"Lists all eight service IDs, names, enabled states, API indexes and node pages.","parameters":[],"requestBody":null,"responses":{"200":{"description":"API v1 service directory."}},"security":"public","runnable":true},"discoverApiService":{"service":null,"preview":false,"path":"/api/v1/{service}","method":"GET","summary":"Discover a node service's operations","description":"Lists registered operations for a service on this node. Disabled services advertise an empty operation list.","parameters":[{"name":"service","in":"path","required":true,"schema":{"type":"string","enum":["prices","news","ai","networks","wallet","cross-chain","stocks","dash-payments"]}}],"requestBody":null,"responses":{"200":{"description":"Service state and operation templates."},"404":{"description":"Unknown service ID."}},"security":"public","runnable":true},"getNativeErrorPageAlias":{"service":null,"preview":false,"path":"/error","method":"GET","summary":"View the public node error board (alias of /errors)","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Aggregate operational errors without private request or provider contents.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"reportMissingNativePriceIdentifiers":{"service":null,"preview":false,"path":"/api/v1/operations/missing-price-identifiers","method":"POST","summary":"Report missing client ticker mappings","description":"Device-authenticated and quota-limited. Only catalogued native symbols are displayed publicly; other inputs become an aggregate count. Reports are persisted before acknowledgement.","parameters":[],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["symbols"],"properties":{"symbols":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","pattern":"^[A-Z0-9.]{1,16}$"}}}}}}},"responses":{"204":{"description":"Missing mappings recorded durably."},"400":{"description":"Invalid report."},"401":{"description":"Device authentication or attestation failed."},"403":{"description":"Browser Origin is forbidden."},"413":{"description":"Report exceeds the body limit."},"415":{"description":"JSON content type required."},"429":{"description":"Device quota exhausted."},"503":{"description":"Diagnostic persistence unavailable."}},"security":"deviceBearer","runnable":false},"getNativeBenchmarkStatsPage":{"service":null,"preview":false,"path":"/benchmark","method":"GET","summary":"View live node timings and open saved benchmark results","description":null,"parameters":[],"requestBody":null,"responses":{"200":{"description":"Read-only HTML dashboard. Report files are read in the browser.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"revokeNativeDevice":{"service":null,"preview":false,"path":"/api/v1/devices/revoke","method":"POST","summary":"Revoke the authenticated device credential","description":"Revocation commits before the response and costs one device quota unit.","parameters":[],"requestBody":null,"responses":{"204":{"description":"The credential has been revoked."},"401":{"description":"Device authentication or attestation failed."},"403":{"description":"Browser Origin is forbidden."},"429":{"description":"Device quota exhausted."},"500":{"description":"Revocation could not be committed."}},"security":"deviceBearer","runnable":false},"getNativePriceSnapshot":{"service":"prices","preview":false,"path":"/api/v1/prices/snapshot","method":"GET","summary":"Read shared cached USD prices for the default wallet assets","description":"Available when FORTIS_PRICE_SNAPSHOT_ENABLED is enabled. No query parameters. Requests cost one device quota unit, including conditional requests. Responses are private and require revalidation. Provider observation and server receipt times are optional.","parameters":[{"name":"If-None-Match","in":"header","schema":{"type":"string"}}],"requestBody":null,"responses":{"200":{"description":"Cached prices and explicit coverage; unavailable prices are listed in missing.","headers":{"ETag":{"schema":{"type":"string"}}},"content":{"application/json":{"schema":{"type":"object","required":["schemaVersion","fiat","quotes","missing","coverage"],"properties":{"schemaVersion":{"type":"integer","enum":[1]},"fiat":{"type":"string","enum":["usd"]},"quotes":{"type":"array","maxItems":6,"items":{"type":"object","required":["id","price","source","receivedAtMs","providerObservedAtMs","cacheAsOfMs","freshUntilMs","stale"],"properties":{"id":{"type":"string"},"price":{"type":"number"},"source":{"type":"string"},"receivedAtMs":{"type":"integer","nullable":true,"format":"int64"},"providerObservedAtMs":{"type":"integer","nullable":true,"format":"int64"},"cacheAsOfMs":{"type":"integer","format":"int64"},"freshUntilMs":{"type":"integer","format":"int64"},"stale":{"type":"boolean"}}}},"missing":{"type":"array","maxItems":6,"items":{"type":"string"}},"coverage":{"type":"object","required":["available","requested"],"properties":{"available":{"type":"integer","minimum":0,"maximum":6},"requested":{"type":"integer","enum":[6]}}}}}}}},"304":{"description":"The snapshot matches the supplied ETag."},"400":{"description":"The request included query parameters."},"401":{"description":"Device authentication or attestation failed."},"403":{"description":"Browser Origin is forbidden."},"406":{"description":"The request does not accept JSON."},"429":{"description":"Device quota exhausted."},"503":{"description":"The cached snapshot is temporarily unavailable."}},"security":"deviceBearer","runnable":false},"headNativePriceSnapshot":{"service":"prices","preview":false,"path":"/api/v1/prices/snapshot","method":"HEAD","summary":"Check the cached USD snapshot without downloading it","description":"Uses the same authentication, quota, conditional handling and status codes as GET, without a response body.","parameters":[{"name":"If-None-Match","in":"header","schema":{"type":"string"}}],"requestBody":null,"responses":{"200":{"description":"Snapshot headers only."},"304":{"description":"The snapshot matches the supplied ETag."},"400":{"description":"The request included query parameters."},"401":{"description":"Device authentication or attestation failed."},"403":{"description":"Browser Origin is forbidden."},"406":{"description":"The request does not accept JSON."},"429":{"description":"Device quota exhausted."},"503":{"description":"The cached snapshot is temporarily unavailable."}},"security":"deviceBearer","runnable":false},"retryIntelligenceMessage":{"service":"ai","preview":false,"path":"/api/v1/ai/conversations/{id}/messages/{messageId}/retry","method":"POST","summary":"Retry a failed saved AI reply","description":"Marks a failed user message pending so the AI worker can try again.","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}},{"name":"messageId","in":"path","required":true,"schema":{"type":"string"}}],"requestBody":null,"responses":{"202":{"description":"The saved message is pending retry."},"404":{"description":"No failed message is available to retry in this conversation."}},"security":"deviceBearer, intelligenceConversation","runnable":false},"readNetworkPreviewCatalog":{"service":"networks","preview":true,"path":"/networks/data","method":"GET","summary":"Read the public network preview catalog","description":"Public JSON used by the network browser. This read uses the node's prepared catalog and does not call providers.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Network and price capabilities.","content":{"application/json":{"schema":{"type":"object","required":["networks","prices"],"properties":{"networks":{"type":"array","items":{"$ref":"#/components/schemas/NetworkCapability"}},"prices":{"type":"object","additionalProperties":true}}}}}},"503":{"description":"The network catalog is unavailable."}},"security":"public","runnable":true},"readNetworkPreviewCache":{"service":"networks","preview":true,"path":"/networks/data/{id}","method":"GET","summary":"Inspect a cached network snapshot","description":"Reads cached network overview and native asset price data. Opening this endpoint does not refresh the cache or call a provider.","parameters":[{"name":"id","in":"path","required":true,"description":"Network ID from the public preview catalog.","schema":{"type":"string","example":"eth-mainnet"}}],"requestBody":null,"responses":{"200":{"description":"Local cache state and cached data. Timestamps are Unix milliseconds.","content":{"application/json":{"schema":{"type":"object","required":["id","key","state","asOf","freshUntil","staleUntil","body","nativePrice"],"properties":{"id":{"type":"string"},"key":{"type":"string"},"state":{"type":"string","enum":["missing","fresh","stale","error","expired"]},"asOf":{"type":"integer","format":"int64"},"freshUntil":{"type":"integer","format":"int64"},"staleUntil":{"type":"integer","format":"int64"},"body":{"type":"string","nullable":true,"description":"Cached overview as JSON text."},"nativePrice":{"type":"object","nullable":true,"required":["price","asOf"],"properties":{"price":{"type":"number"},"asOf":{"type":"integer","format":"int64"}}}}}}}},"404":{"description":"The network ID is unknown."},"503":{"description":"The local cache could not be read."}},"security":"public","runnable":true},"apiDocumentationPage":{"service":null,"preview":false,"path":"/docs","method":"GET","summary":"Browse the API reference by service","description":"Public API reference grouped by service, with schemas and a browser runner for public reads.","parameters":[],"requestBody":null,"responses":{"200":{"description":"API reference HTML.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"apiDocumentation":{"service":null,"preview":false,"path":"/doc","method":"GET","summary":"Interactive API reference (native C++ server)","description":"Public HTML documentation generated from this OpenAPI specification. The native server also serves the same page at `/docs` and `/documentation` and the source at `/openapi.yaml`.","parameters":[],"requestBody":null,"responses":{"200":{"description":"API reference HTML.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"apiDocumentationAlias":{"service":null,"preview":false,"path":"/documentation","method":"GET","summary":"Alias of /doc (native C++ server)","description":"Public HTML reference with the same response as `/doc`.","parameters":[],"requestBody":null,"responses":{"200":{"description":"API reference HTML.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"openApiSource":{"service":null,"preview":false,"path":"/openapi.yaml","method":"GET","summary":"Download the native OpenAPI specification","description":"Public YAML contract used to generate `/doc`, including the native-only operations.","parameters":[],"requestBody":null,"responses":{"200":{"description":"OpenAPI YAML document.","content":{"application/yaml":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"requestStatisticsPage":{"service":null,"preview":false,"path":"/stats","method":"GET","summary":"Human-readable API performance dashboard","description":"Public dashboard with API groups, individual registered route templates, estimated percentiles, errors, platform attribution and lifetime admission counters. Includes a resource view and a plain-language measurement guide.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Embedded dashboard HTML; GET and HEAD are supported.","content":{"text/html":{"schema":{"type":"string"}}}}},"security":"public","runnable":true},"requestStatistics":{"service":null,"preview":false,"path":"/statsz","method":"GET","summary":"Public aggregate API group and route performance","description":"Fifteen one-minute buckets including the partial current minute. API completions only; public dashboard, health and root-scoped media reads are excluded. Group histograms are merged before calculating percentile estimates, never averaged from route percentiles. Zero requests means no latency samples. Platform totals include samples omitted from sparse route tracking; omittedRouteSamples discloses this undercount. Admission counts are since process start and may overlap. Counters reset on restart. Only templates and aggregates appear, never device IDs or request bodies.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Bounded process-local statistics.","content":{"application/json":{"schema":{"type":"object","required":["windowMinutes","omittedRouteSamples","admissionSinceBoot","routes","groups","platforms"],"properties":{"windowMinutes":{"type":"integer","enum":[15]},"omittedRouteSamples":{"type":"integer","minimum":0},"admissionSinceBoot":{"type":"object","additionalProperties":{"type":"integer","minimum":0}},"routes":{"type":"array","items":{"allOf":[{"$ref":"#/components/schemas/RequestPerformance"},{"type":"object","required":["route","method","service"],"properties":{"route":{"type":"string","description":"Registered route template."},"method":{"type":"string"},"service":{"type":"string"}}}]}},"groups":{"type":"array","items":{"allOf":[{"$ref":"#/components/schemas/RequestPerformance"},{"type":"object","required":["service"],"properties":{"service":{"type":"string"}}}]}},"platforms":{"type":"array","items":{"allOf":[{"$ref":"#/components/schemas/RequestPerformance"},{"type":"object","required":["os"],"properties":{"os":{"type":"string","description":"Enrolled platform attribution or unknown."}}}]}}}}}}}},"security":"public","runnable":true},"statusHistory":{"service":null,"preview":false,"path":"/status-history","method":"GET","summary":"Eight hours of aggregate process and API traffic history (native C++ server)","description":"Public, process-local ring of exactly 480 chronological one-minute slots. A background thread samples CPU and memory every five seconds even with no page open. Request counts cover API-scope `/v1` responses; status and documentation reads are excluded. Missing measurements are null, observed quiet request minutes are zero, unobserved slots have observed=false, and a server restart starts a fresh ring. No device identifiers, addresses or request bodies appear.","parameters":[],"requestBody":null,"responses":{"200":{"description":"Bounded aggregate history.","content":{"application/json":{"schema":{"type":"object","required":["slotDurationSec","maxMinutes","slots"],"properties":{"slotDurationSec":{"type":"integer","enum":[60]},"maxMinutes":{"type":"integer","enum":[480]},"slots":{"type":"array","minItems":480,"maxItems":480,"items":{"type":"object","required":["created","duration","observed","memoryMb","cpuPercent","diskScope","diskUsedMb","requests"],"properties":{"created":{"type":"integer","description":"UTC epoch seconds at the start of the slot."},"duration":{"type":"integer","enum":[60]},"observed":{"type":"boolean","description":"False means the process did not observe this minute; do not infer zero traffic."},"diskScope":{"type":"string","nullable":true,"enum":["filesystem","data-tree",null],"description":"Disk history samples must only be compared with the same scope."},"diskUsedMb":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/ResourceRange"}]},"memoryMb":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/ResourceRange"}]},"cpuPercent":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/ResourceRange"}]},"requests":{"type":"object","required":["total","errors","avgDurationMs","maxDurationMs"],"properties":{"total":{"type":"integer"},"errors":{"type":"integer"},"avgDurationMs":{"type":"number"},"maxDurationMs":{"type":"number"}}}}}}}}}}}},"security":"public","runnable":true}},"components":{"schemas":{"ReleaseDeployment":{"type":"object","description":"One activation and worker lifetime. Null timestamps are unknown. Serving times are first-confirmed controller observations; startup, readiness and completed draining are distinct. Rollback creates another activation and never restores stale data.","required":["deploymentId","instanceId","version","sha256","sourceCommit","phase","outcome","reason","timeUncertain","signatureVerified"],"properties":{"deploymentId":{"type":"integer","minimum":1,"maximum":9007199254740991},"instanceId":{"type":"integer","minimum":1,"maximum":9007199254740991,"nullable":true},"previousDeploymentId":{"type":"integer","minimum":1,"nullable":true},"version":{"type":"string","maxLength":64},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$","nullable":true},"sourceCommit":{"type":"string","pattern":"^(?:[a-f0-9]{40}|[a-f0-9]{64})$","nullable":true},"phase":{"type":"string","maxLength":64},"outcome":{"type":"string","maxLength":64},"reason":{"type":"string","maxLength":128},"requestedAtMs":{"type":"integer","format":"int64","nullable":true},"processStartedAtMs":{"type":"integer","format":"int64","nullable":true},"readyAtMs":{"type":"integer","format":"int64","nullable":true},"trafficEnabledAtMs":{"type":"integer","format":"int64","nullable":true},"trafficDisabledAtMs":{"type":"integer","format":"int64","nullable":true},"drainedAtMs":{"type":"integer","format":"int64","nullable":true},"stoppedAtMs":{"type":"integer","format":"int64","nullable":true},"stableAtMs":{"type":"integer","format":"int64","nullable":true},"updatedAtMs":{"type":"integer","format":"int64","nullable":true},"activationDurationMs":{"type":"integer","minimum":0},"timeUncertain":{"type":"boolean"},"signatureVerified":{"type":"boolean"},"requestSamples":{"type":"integer","minimum":0},"nodeEvents":{"type":"integer","minimum":0,"description":"New recorded node incidents relative to the pre-handover baseline; not unique failed requests."},"providerEvents":{"type":"integer","minimum":0,"description":"New external-provider incidents, assessed separately from node failures."},"maxGroupP95Ms":{"type":"integer","minimum":0,"description":"Largest API-group histogram p95 estimate; not a merged global percentile."},"observationMs":{"type":"integer","minimum":0}}},"SponsoredEvmCall":{"type":"object","additionalProperties":false,"required":["to","data"],"properties":{"to":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"data":{"type":"string","pattern":"^0x(?:[0-9a-fA-F]{2})*$"},"value":{"type":"string","pattern":"^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$"}}},"DiagnosticEvmCall":{"type":"object","additionalProperties":false,"required":["to","data"],"properties":{"to":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"data":{"type":"string","pattern":"^0x(?:[0-9a-fA-F]{2})*$"},"value":{"type":"string","pattern":"^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$"},"gas":{"type":"string","pattern":"^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$"},"maxFeePerGas":{"type":"string","pattern":"^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$"},"maxPriorityFeePerGas":{"type":"string","pattern":"^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$"}}},"RobinhoodTransactionDiagnostics":{"type":"object","required":["available","network","chainId","provider","simulatedAt","wouldRevert","canSign","calls","balanceChanges","approvals","estimatedStockTokensReceived","warnings","traceAvailable","internalCalls","fee"],"properties":{"available":{"type":"boolean"},"network":{"type":"string","enum":["robinhood"]},"chainId":{"type":"integer","enum":[4663]},"provider":{"type":"string","enum":["alchemy"]},"simulatedAt":{"type":"string","format":"date-time"},"blockNumber":{"type":["string","null"]},"wouldRevert":{"type":"boolean"},"canSign":{"type":"boolean"},"revertReason":{"type":["string","null"]},"calls":{"type":"array","items":{"type":"object","additionalProperties":true}},"balanceChanges":{"type":"array","items":{"type":"object","additionalProperties":true}},"approvals":{"type":"array","items":{"type":"object","additionalProperties":true}},"estimatedStockTokensReceived":{"type":"array","items":{"type":"object","additionalProperties":true}},"warnings":{"type":"array","items":{"type":"object","additionalProperties":true}},"traceAvailable":{"type":"boolean"},"internalCalls":{"type":"array","items":{"type":"object","additionalProperties":true}},"fee":{"type":"object","required":["gasUsed","estimatedMaxFeeWei","paidBy","perCall"],"properties":{"gasUsed":{"type":"string","pattern":"^[0-9]+$"},"estimatedMaxFeeWei":{"type":"string","pattern":"^[0-9]+$"},"paidBy":{"type":"string","enum":["wallet","sponsor"]},"perCall":{"type":"array","items":{"type":"object","additionalProperties":true}}}}}},"RobinhoodSponsoredTradeCapabilities":{"type":"object","required":["network","chainId","enabled","gasless","sponsoredGas","batchedCalls","maxCalls","accountStandard"],"properties":{"network":{"type":"string","enum":["robinhood"]},"chainId":{"type":"integer","enum":[4663]},"enabled":{"type":"boolean"},"gasless":{"type":"boolean"},"sponsoredGas":{"type":"boolean"},"batchedCalls":{"type":"boolean"},"maxCalls":{"type":"integer","enum":[2]},"accountStandard":{"type":"string","enum":["eip-7702"]},"reason":{"type":"string"}}},"RobinhoodSponsoredTradePreparation":{"type":"object","required":["ticket","expiresAt","prepared","signatureRequests"],"properties":{"ticket":{"type":"string","pattern":"^[A-Za-z0-9_-]{32}$"},"expiresAt":{"type":"string","format":"date-time"},"prepared":{"type":"object","additionalProperties":true},"signatureRequests":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"object","additionalProperties":true}}}},"RobinhoodStockAsset":{"type":"object","required":["id","tokenSymbol","tokenName","deployments","currentMultiplier","pendingMultiplier","status","tradingCapabilities"],"properties":{"id":{"type":"string","pattern":"^0x[0-9a-f]{64}$"},"tokenSymbol":{"type":"string"},"tokenName":{"type":"string"},"deployments":{"type":"array","items":{"type":"object","required":["chainId","contractAddress"],"properties":{"chainId":{"type":"integer","enum":[4663]},"contractAddress":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"}}}},"currentMultiplier":{"type":"string"},"pendingMultiplier":{"type":"string"},"pendingMultiplierEffectiveTime":{"type":["string","null"],"format":"date-time"},"logoUrl":{"type":["string","null"],"format":"uri"},"issuerLogoUrl":{"type":["string","null"],"format":"uri"},"logoMediaKey":{"type":["string","null"],"pattern":"^[0-9a-f]{32}$"},"status":{"type":"string"},"tradingCapabilities":{"$ref":"#/components/schemas/RobinhoodTradingCapabilities"}}},"RobinhoodTradingSessionCapabilities":{"type":"object","required":["whole","fractional"],"properties":{"whole":{"type":["string","null"]},"fractional":{"type":["string","null"]}}},"RobinhoodTradingCapabilities":{"type":"object","required":["fractionalTradability","allDayTradability","extendedHoursFractionalTradability","market","extended","overnight"],"properties":{"fractionalTradability":{"type":["string","null"]},"allDayTradability":{"type":["string","null"]},"extendedHoursFractionalTradability":{"type":["boolean","null"]},"market":{"$ref":"#/components/schemas/RobinhoodTradingSessionCapabilities"},"extended":{"$ref":"#/components/schemas/RobinhoodTradingSessionCapabilities"},"overnight":{"$ref":"#/components/schemas/RobinhoodTradingSessionCapabilities"}}},"RobinhoodReferenceQuote":{"type":"object","required":["symbol","contractAddress","bidUsd","askUsd","midpointUsd","rawBidUsd","rawAskUsd","multiplier","dailyTradingVolume","tradingHalted","generatedAt","currency"],"properties":{"symbol":{"type":"string"},"contractAddress":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"bidUsd":{"type":"number","exclusiveMinimum":0},"askUsd":{"type":"number","exclusiveMinimum":0},"midpointUsd":{"type":"number","exclusiveMinimum":0},"rawBidUsd":{"type":"number","exclusiveMinimum":0},"rawAskUsd":{"type":"number","exclusiveMinimum":0},"multiplier":{"type":"string"},"dailyTradingVolume":{"type":["number","null"],"minimum":0},"tradingHalted":{"type":"boolean"},"generatedAt":{"type":"string","format":"date-time"},"currency":{"type":"string","enum":["USD"]}}},"RobinhoodCorporateAction":{"type":"object","required":["id","type","status","tokenSymbol","contractAddress","processDate","details"],"properties":{"id":{"type":"string"},"type":{"type":"string"},"status":{"type":"string"},"tokenSymbol":{"type":"string"},"contractAddress":{"type":"string","pattern":"^0x[0-9a-fA-F]{40}$"},"processDate":{"oneOf":[{"type":"object","required":["year","month","day"],"properties":{"year":{"type":"integer","minimum":1900,"maximum":9999},"month":{"type":"integer","minimum":1,"maximum":12},"day":{"type":"integer","minimum":1,"maximum":31}}},{"type":"null"}]},"details":{"type":"object","additionalProperties":true}}},"Updates":{"type":"object","description":"A change delta for one device. `changes` is a discriminated union keyed on\n`type`; a client MUST ignore entries with an unknown type so new change\nkinds can ship without a new API version.\n","required":["cursor","hasMore","reset","asOf","changes"],"properties":{"cursor":{"type":"string","description":"Opaque. Store verbatim and send back as `since`.","example":"u1_01K2C8ZR4G0000000000000000"},"hasMore":{"type":"boolean","description":"The window was capped — poll again immediately."},"reset":{"type":"boolean","description":"The supplied cursor was unusable; do a full refresh."},"asOf":{"type":"string","format":"date-time"},"changes":{"type":"array","items":{"$ref":"#/components/schemas/UpdateChange"}}}},"UpdateChange":{"type":"object","description":"One account with new activity — an idempotent refresh hint.","required":["type","network","address","records","latestAt","tokens"],"properties":{"type":{"type":"string","enum":["transfers"],"description":"Discriminator. Unknown values must be ignored."},"network":{"type":"string","example":"eth-mainnet"},"address":{"type":"string"},"records":{"type":"integer","description":"Rows new or re-statused in this window — not a running total."},"latestAt":{"type":"string","format":"date-time","description":"Newest transfer time among them."},"tokens":{"type":"array","description":"Token ids that moved (capped); empty for native-only activity.","items":{"type":"string"}}}},"NewsFeed":{"type":"object","description":"A page of aggregated stories plus the wire's own freshness.","required":["items","asOf","stale"],"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/NewsItem"}},"asOf":{"type":"string","format":"date-time","nullable":true,"description":"When the wire was last ingested. Null on a deployment whose\ningester has never completed a run — reported as null rather than\nas \"now\".\n"},"stale":{"type":"boolean","description":"No ingest completed recently: what follows may be behind. Render\nthis rather than implying freshness.\n"}}},"NewsItem":{"type":"object","description":"One story. `id` is stable across re-fetches as later pickups join it,\nso it is safe as a client-side dedupe or read-mark key.\n","required":["id","headline","summary","topics","impact","tickers","publisher","url","imageMediaKey","publishedAt","sourceCount"],"properties":{"id":{"type":"string","example":"01K2C8ZR4G0000000000000000"},"headline":{"type":"string"},"summary":{"type":"string","description":"A short extractive excerpt from the publisher, with boilerplate\nremoved. Empty when the feed carried nothing usable — never\ngenerated text, and never the article body.\n"},"topics":{"type":"array","description":"Ignore unknown values; do not drop the item.","items":{"type":"string","enum":["trend","macro","chains","policy","security","flows","protocol"]}},"impact":{"type":"string","enum":["breaking","watch","normal"],"description":"`breaking` is corroborated (two or more publishers) and recent;\n`watch` is a security story or a dated event to act before.\n"},"tickers":{"type":"array","items":{"$ref":"#/components/schemas/NewsTicker"}},"publisher":{"type":"string","description":"The representative member's publisher. Always display it."},"url":{"type":"string","description":"Canonical article URL at that publisher."},"imageMediaKey":{"type":"string","nullable":true,"description":"Key for `GET /v1/media/{key}` — the lead image, proxied. Null when\nthe story has no usable image. Clients must not be given, and\nshould not seek, the publisher's own CDN URL: fetching it directly\nwould tell that CDN which stories the user reads.\n"},"publishedAt":{"type":"string","format":"date-time","description":"When the story broke — the earliest member's stamp."},"sourceCount":{"type":"integer","description":"How many publishers carried this story, this one included."}}},"NewsItemDetail":{"allOf":[{"$ref":"#/components/schemas/NewsItem"},{"type":"object","required":["sources"],"properties":{"sources":{"type":"array","items":{"$ref":"#/components/schemas/NewsSource"}}}}]},"NewsSource":{"type":"object","description":"One publisher's article within a story.","required":["publisher","url","title","publishedAt","subtitle","abstract","body","summary","imageMediaKey"],"properties":{"publisher":{"type":"string"},"url":{"type":"string"},"title":{"type":"string"},"publishedAt":{"type":"string","format":"date-time"},"subtitle":{"type":"string","nullable":true,"description":"Reserved for feeds that carry a deck. Always null today."},"abstract":{"type":"string","nullable":true,"description":"The publisher's own excerpt, attributed to them. Null when the feed\ncarried nothing usable — never another outlet's text.\n"},"body":{"type":"string","nullable":true,"description":"Always null. Article bodies are not licensed, so they are neither\nstored nor served; link out to `url` instead of rendering in-app.\n"},"summary":{"type":"string","nullable":true,"description":"Reserved for a generated per-article summary. Always null today —\n`abstract` is the publisher's text, this would not be.\n"},"imageMediaKey":{"type":"string","nullable":true,"description":"Key for `GET /v1/media/{key}`, set only when this article supplied\nthe story's lead image. Null otherwise, including when the article\nhas a picture the story did not adopt — the proxy holds one image\nper story, and pointing here at a key it does not hold would 404.\n"}}},"NewsReactions":{"type":"object","description":"Per-asset price observations around one story.","required":["eventId","publishedAt","asOf","currency","source","benchmark","assets"],"properties":{"eventId":{"type":"string","example":"01K2C8ZR4G0000000000000000"},"publishedAt":{"type":"string","format":"date-time","description":"The story stamp every window is measured from."},"asOf":{"type":"string","format":"date-time","description":"When the measurement ran; what makes `pending` readable."},"currency":{"type":"string","example":"USD"},"source":{"type":"string","example":"CoinGecko","description":"Who supplied the observations. Display it."},"benchmark":{"type":"object","description":"The asset every `benchmark*` field is measured against.","required":["coinId","symbol"],"properties":{"coinId":{"type":"string","example":"bitcoin"},"symbol":{"type":"string","example":"BTC"}}},"assets":{"type":"array","items":{"$ref":"#/components/schemas/NewsReactionAsset"}},"unavailable":{"type":"boolean","description":"The deployment serving this has no price source wired, so `assets`\nis empty and says nothing about the market. Absent on a server that\ncan measure.\n"}}},"NewsReactionAsset":{"type":"object","description":"One ticker from the story, measured over every window.","required":["coinId","symbol","points","windows"],"properties":{"coinId":{"type":"string","nullable":true,"description":"Same id space as `/v1/prices`. Null when the ticker resolved to no\ncoin — `points` and every window are then empty or `unavailable`,\nnever zero.\n"},"symbol":{"type":"string","description":"Uppercase display ticker."},"points":{"type":"array","description":"The observations the windows were computed from, oldest first, so a\nclient can draw the span rather than trust the numbers blind. Spans\nthe half hour before the stamp to at most 24 hours after it.\n","items":{"$ref":"#/components/schemas/PriceSample"}},"windows":{"type":"array","items":{"$ref":"#/components/schemas/NewsReactionWindow"}}}},"NewsReactionWindow":{"type":"object","description":"One span starting at the publish stamp. Report `status` before any\nnumber: a null `returnPct` is unknown, never flat.\n","required":["seconds","status","returnPct","baseline","endpoint","benchmarkReturnPct","benchmarkBaseline","benchmarkEndpoint","differencePp"],"properties":{"seconds":{"type":"integer","enum":[300,900,3600,86400],"description":"Window length after the publish stamp."},"status":{"type":"string","enum":["measured","pending","unavailable"],"description":"`measured` — both endpoints observed within tolerance.\n`pending` — the window has not closed yet; ask again later.\n`unavailable` — no usable observation near an endpoint. Every\nnumber below is null unless this is `measured`.\n"},"returnPct":{"type":"number","nullable":true,"description":"Move from `baseline` to `endpoint`, in percent."},"baseline":{"allOf":[{"$ref":"#/components/schemas/PriceSample"}],"nullable":true,"description":"The last observation at or before the publish stamp — the actual\none used, not the stamp itself, so the lag is auditable.\n"},"endpoint":{"allOf":[{"$ref":"#/components/schemas/PriceSample"}],"nullable":true,"description":"The last observation at or before the window's end."},"benchmarkReturnPct":{"type":"number","nullable":true,"description":"The benchmark's move over the same window. Null when its endpoints\nare not within a minute of this asset's, because differencing\nspans that do not line up would invent a number. Also null when\nthe asset *is* the benchmark.\n"},"benchmarkBaseline":{"allOf":[{"$ref":"#/components/schemas/PriceSample"}],"nullable":true},"benchmarkEndpoint":{"allOf":[{"$ref":"#/components/schemas/PriceSample"}],"nullable":true},"differencePp":{"type":"number","nullable":true,"description":"`returnPct - benchmarkReturnPct`, in percentage points: how far the\nasset moved against the market. The nearest honest thing to a\nstory-specific signal, and still not causation.\n"}}},"PriceSample":{"type":"array","description":"One observation — `[epochMilliseconds, priceUsd]`.","minItems":2,"maxItems":2,"items":{"type":"number"},"example":[1789334074000,64250.12]},"NewsTicker":{"type":"object","description":"An asset a story is about.","required":["symbol","coinId","change24hPct"],"properties":{"symbol":{"type":"string","description":"Uppercase display ticker. Not a join key — tickers collide."},"coinId":{"type":"string","nullable":true,"description":"Canonical coin id, the same id space as `/v1/prices`. This is the\njoin value against a client's own assets.\n"},"change24hPct":{"type":"number","nullable":true,"description":"The **asset's** 24-hour move, joined on `coinId`. Deliberately not\n\"the move this headline caused\": that needs a window around the\npublish stamp, and naming a 24-hour figure that way would be false.\nNull when no quote is on hand.\n"}}},"TrafficWindow":{"type":"object","description":"Aggregate traffic over a sliding window (landing page stats).","required":["clients","requests","errors"],"properties":{"clients":{"type":"integer","description":"Distinct authenticated devices seen in the window."},"requests":{"type":"integer"},"errors":{"type":"integer","description":"Responses with status 500 or above."}}},"Interval":{"type":"string","enum":["1h","1d"],"default":"1h"},"Ticker":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,20}$"},"DecimalAmount":{"type":"string","pattern":"^(?:0|[1-9]\\d*)(?:\\.\\d{1,18})?$","maxLength":80,"example":"1.25"},"ApiError":{"type":"object","required":["error"],"properties":{"error":{"type":"string","example":"BAD_REQUEST"},"detail":{"description":"Safe validation detail. Upstream response bodies and secrets are never exposed.","nullable":true},"topics":{"type":"array","items":{"type":"string"}}},"additionalProperties":true},"CacheInfo":{"type":"object","required":["hit","timestamp"],"description":"Provenance for the returned payload, never a promise that all upstream data exists.","properties":{"hit":{"type":"boolean","description":"True only when the complete response was served from cached data."},"timestamp":{"type":"string","format":"date-time","nullable":true,"description":"Timestamp of the newest cached material used, or null when no cache contributed."},"partial":{"type":"boolean","description":"True when cached and newly fetched or unavailable portions were combined."}}},"AttestationChallenge":{"type":"object","required":["challenge","expiresIn"],"properties":{"challenge":{"type":"string","minLength":16},"expiresIn":{"type":"integer","example":300,"description":"Lifetime in seconds."}}},"DeviceEnrollment":{"type":"object","required":["platform"],"additionalProperties":false,"properties":{"platform":{"type":"string","enum":["ios","android","macos","windows","linux"]},"appVersion":{"type":"string","maxLength":50},"attestation":{"type":"object","required":["provider","challenge"],"additionalProperties":false,"properties":{"provider":{"type":"string","enum":["development","apple-app-attest","play-integrity"]},"challenge":{"type":"string","minLength":16,"maxLength":200},"token":{"type":"string","maxLength":32000,"writeOnly":true}}}}},"CrashReportRequest":{"type":"object","additionalProperties":false,"required":["platform","buildMode","source","fatal","errorType","message","stack","occurredAt"],"properties":{"platform":{"type":"string","minLength":1,"maxLength":32,"example":"ios"},"appVersion":{"type":"string","maxLength":64,"example":"1.0.0"},"buildMode":{"type":"string","enum":["debug","profile","release"]},"source":{"type":"string","enum":["flutter","platform"]},"fatal":{"type":"boolean"},"errorType":{"type":"string","minLength":1,"maxLength":160},"message":{"type":"string","maxLength":4000},"stack":{"type":"string","maxLength":24000},"occurredAt":{"type":"string","format":"date-time"}}},"NetworkOverview":{"type":"object","additionalProperties":false,"required":["network","news","popularTokens"],"properties":{"network":{"type":"object","additionalProperties":false,"required":["id","name","description","websiteUrl"],"properties":{"id":{"type":"string","example":"base"},"name":{"type":"string","example":"Base"},"description":{"type":"string"},"websiteUrl":{"type":"string","format":"uri","nullable":true}}},"news":{"type":"object","additionalProperties":false,"required":["available","items","asOf","stale"],"properties":{"available":{"type":"boolean"},"items":{"type":"array","maxItems":4,"items":{"$ref":"#/components/schemas/NewsItem"}},"asOf":{"type":"string","format":"date-time","nullable":true},"stale":{"type":"boolean"}}},"popularTokens":{"type":"object","additionalProperties":false,"required":["available","items","asOf","stale","metric","source"],"properties":{"available":{"type":"boolean"},"items":{"type":"array","maxItems":5,"items":{"$ref":"#/components/schemas/PopularNetworkToken"}},"asOf":{"type":"string","format":"date-time","nullable":true},"stale":{"type":"boolean"},"metric":{"type":"string","enum":["on_chain_holders"]},"source":{"type":"string","enum":["coingecko"],"nullable":true}}}}},"PopularNetworkToken":{"type":"object","additionalProperties":false,"required":["tokenId","address","symbol","name","decimals","logoMediaKey","logoUrl","coingeckoId","marketCapUsd","holderCount","holderCountAtLeast","priceUsd","change24hPct","rank","source"],"properties":{"tokenId":{"type":"string"},"address":{"type":"string"},"symbol":{"type":"string"},"name":{"type":"string"},"decimals":{"type":"integer","minimum":0,"maximum":255},"logoMediaKey":{"type":"string","nullable":true},"logoUrl":{"type":"string","format":"uri","nullable":true},"coingeckoId":{"type":"string","nullable":true},"marketCapUsd":{"type":"number","format":"double","minimum":0},"holderCount":{"type":"integer","minimum":0,"nullable":true},"holderCountAtLeast":{"type":"boolean"},"priceUsd":{"type":"number","format":"double","nullable":true},"change24hPct":{"type":"number","format":"double","nullable":true},"rank":{"type":"integer","minimum":1},"source":{"type":"string","enum":["coingecko"]}}},"NetworkCapability":{"type":"object","required":["id","family","capabilities"],"properties":{"id":{"type":"string","example":"ethereum"},"family":{"type":"string","example":"evm"},"name":{"type":"string"},"native":{"type":"object","additionalProperties":true},"capabilities":{"type":"object","description":"Feature states such as `ok`, `none`, `rpc` or degraded modes.","additionalProperties":true}},"additionalProperties":true},"SpotPriceResponse":{"type":"object","required":["fiat","prices","missing","invalid"],"properties":{"fiat":{"type":"string","example":"usd"},"prices":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/SpotPrice"}},"missing":{"type":"array","description":"Syntactically valid IDs for which no price was available.","items":{"type":"string"}},"invalid":{"type":"array","description":"IDs rejected by the server's price-ID grammar.","items":{"type":"string"}}}},"SpotPrice":{"type":"object","required":["sourceId","price","change24hPct","asOf","stale","source","cache"],"properties":{"sourceId":{"type":"string"},"price":{"type":"number","format":"double"},"change24hPct":{"type":"number","format":"double","nullable":true},"asOf":{"type":"string","format":"date-time"},"stale":{"type":"boolean"},"source":{"type":"string"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"PricePoint":{"type":"array","description":"Two-item tuple `[unixTimestampSeconds, value]`; used for both close price and volume series.","minItems":2,"maxItems":2,"items":{"type":"number","format":"double"},"example":[1753000000,3012.44]},"PriceResolutionAvailability":{"type":"object","required":["interval","from","to","days"],"properties":{"interval":{"$ref":"#/components/schemas/Interval"},"from":{"type":"integer","format":"int64"},"to":{"type":"integer","format":"int64"},"days":{"type":"number","minimum":0}}},"PriceAvailability":{"type":"object","required":["from","to","days","resolutions"],"properties":{"from":{"type":"integer","format":"int64","nullable":true},"to":{"type":"integer","format":"int64","nullable":true},"days":{"type":"number","minimum":0,"description":"Available time span expressed in days."},"resolutions":{"type":"array","description":"Exact time coverage available for each stored resolution.","items":{"$ref":"#/components/schemas/PriceResolutionAvailability"}}}},"PriceHistory":{"type":"object","required":["id","interval","points","volumes","cache","coverage","window","availability"],"properties":{"id":{"type":"string"},"interval":{"$ref":"#/components/schemas/Interval"},"points":{"type":"array","items":{"$ref":"#/components/schemas/PricePoint"}},"volumes":{"type":"array","description":"Parallel 24-hour rolling-volume tuples where the provider supplied volume.","items":{"$ref":"#/components/schemas/PricePoint"}},"coverage":{"type":"object","required":["cachedPoints","fetchedPoints"],"properties":{"cachedPoints":{"type":"integer","minimum":0},"fetchedPoints":{"type":"integer","minimum":0}}},"window":{"type":"object","required":["from","to","days"],"properties":{"from":{"type":"integer","format":"int64","nullable":true},"to":{"type":"integer","format":"int64","nullable":true},"days":{"type":"number","minimum":0}}},"availability":{"$ref":"#/components/schemas/PriceAvailability"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"PriceHistoryFailure":{"type":"object","required":["error","availability"],"properties":{"error":{"type":"string","enum":["UNRECOGNIZED_ID","UPSTREAM_UNAVAILABLE"]},"availability":{"$ref":"#/components/schemas/PriceAvailability"}}},"PriceHistoryBatch":{"type":"object","required":["from","to","interval","series","cache"],"properties":{"from":{"type":"integer","format":"int64"},"to":{"type":"integer","format":"int64"},"interval":{"$ref":"#/components/schemas/Interval"},"series":{"type":"object","additionalProperties":{"oneOf":[{"$ref":"#/components/schemas/PriceHistory"},{"$ref":"#/components/schemas/PriceHistoryFailure"}]}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"AccountReference":{"type":"object","required":["network","address"],"properties":{"network":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","minLength":1,"maxLength":128}}},"PortfolioSnapshotRequest":{"type":"object","required":["accounts"],"properties":{"accounts":{"type":"array","minItems":1,"maxItems":200,"items":{"allOf":[{"$ref":"#/components/schemas/AccountReference"},{"type":"object","properties":{"tokens":{"type":"array","maxItems":200,"default":[],"items":{"type":"string","maxLength":120}}}}]}},"fiat":{"type":"string","enum":["usd"],"default":"usd"},"refresh":{"type":"boolean","default":false,"description":"Invalidates the requested balance envelopes before reading. Intended for an explicit foreground refresh."}}},"PortfolioRangeRequest":{"type":"object","required":["accounts"],"properties":{"accounts":{"type":"array","minItems":1,"maxItems":200,"items":{"$ref":"#/components/schemas/AccountReference"}},"range":{"type":"string","enum":["7d","30d","90d","1y"],"default":"30d"}}},"PortfolioSnapshot":{"type":"object","required":["totalFiat","byNetwork","accounts","etag"],"properties":{"totalFiat":{"type":"number","format":"double"},"byNetwork":{"type":"array","items":{"type":"object","required":["network","fiat"],"properties":{"network":{"type":"string"},"fiat":{"type":"number","format":"double"}}}},"accounts":{"type":"array","items":{"type":"object","additionalProperties":true}},"etag":{"type":"string"}}},"AccountBalances":{"type":"object","required":["network","address","native","tokens","asOf","stale","cache"],"properties":{"network":{"type":"string"},"address":{"type":"string"},"native":{"type":"object","additionalProperties":true},"tokens":{"type":"array","description":"Each token's `balanceRaw` is on-chain units. A token that scales the amount it displays (a Solana ScaledUiAmount or InterestBearing mint) also carries `displayUnits`, the amount as displayed; `price` is per displayed unit, so `fiat` is `displayUnits × price`.","items":{"type":"object","additionalProperties":true}},"asOf":{"type":"string","format":"date-time"},"reference":{"$ref":"#/components/schemas/BlockchainReference"},"finality":{"type":"string","enum":["unknown","latest","confirmed","safe","finalized"]},"stale":{"type":"boolean"},"cache":{"$ref":"#/components/schemas/CacheInfo"}},"additionalProperties":true},"BlockchainReference":{"type":"object","required":["kind","value"],"description":"Optional chain-native position shared by all balances in the account response. Omitted unless the read was pinned to that exact state.","properties":{"kind":{"type":"string","enum":["block","slot","round","ledger","ledgerVersion","checkpoint","consensusTimestamp","certifiedHeight","sequence"]},"value":{"type":"string","minLength":1,"description":"Text rather than a JSON number so positions above 2^53 remain exact."},"hash":{"type":"string"}}},"AnalyticsPayload":{"type":"object","description":"Shape is endpoint-specific; consult the endpoint summary and examples in the Flutter integration guide.","properties":{"asOf":{"type":"string","format":"date-time"},"stale":{"type":"boolean"},"cache":{"$ref":"#/components/schemas/CacheInfo"}},"additionalProperties":true},"AccountCoverage":{"type":"object","required":["covered","excluded"],"properties":{"covered":{"type":"integer","minimum":0},"excluded":{"type":"integer","minimum":0},"unknown":{"type":"integer","minimum":0}}},"PortfolioValue":{"type":"object","required":["range","from","points","accounts","cache"],"properties":{"range":{"type":"string","enum":["7d","30d","90d","365d"]},"from":{"type":"integer","format":"int64","nullable":true},"points":{"type":"array","description":"Oldest-to-newest `[unixTimestampSeconds, totalUsd]` tuples.","items":{"$ref":"#/components/schemas/PricePoint"}},"accounts":{"$ref":"#/components/schemas/AccountCoverage"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"FlowBucket":{"type":"object","required":["count","fiat","unpriced"],"properties":{"count":{"type":"integer","minimum":0},"fiat":{"type":"number","format":"double","nullable":true,"description":"Null when no transfer in this direction could be priced; never a fabricated zero."},"unpriced":{"type":"integer","minimum":0}}},"ActivityPoint":{"type":"object","required":["t","in","out"],"properties":{"t":{"type":"integer","format":"int64","description":"UTC day in Unix seconds."},"in":{"type":"integer","minimum":0},"out":{"type":"integer","minimum":0}}},"PortfolioFlows":{"type":"object","required":["range","in","out","points","accounts","cache"],"properties":{"range":{"type":"string","enum":["7d","30d","90d","365d"]},"in":{"$ref":"#/components/schemas/FlowBucket"},"out":{"$ref":"#/components/schemas/FlowBucket"},"points":{"type":"array","description":"Days with no activity are omitted.","items":{"$ref":"#/components/schemas/ActivityPoint"}},"accounts":{"$ref":"#/components/schemas/AccountCoverage"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"TransferAmount":{"type":"object","nullable":true,"required":["raw","decimals"],"properties":{"raw":{"type":"string","description":"Integer base-unit amount."},"decimals":{"type":"integer","minimum":0}}},"TransferAsset":{"type":"object","nullable":true,"required":["chainId","symbol","name","decimals","contractAddress"],"properties":{"chainId":{"type":"string"},"symbol":{"type":"string"},"name":{"type":"string"},"decimals":{"type":"integer","minimum":0},"contractAddress":{"type":"string","nullable":true}}},"Transfer":{"type":"object","required":["id","type","status","direction","timestamp","chainId","family","confirmations","metadata"],"properties":{"id":{"type":"string"},"type":{"type":"string","enum":["send","receive","swap","bridge","approve","associate","contractCall","mint","burn","stake","unstake","reward","fee","unknown"]},"status":{"type":"string","enum":["pending","confirmed","failed","dropped"]},"direction":{"type":"string","enum":["incoming","outgoing","selfTransfer"]},"timestamp":{"type":"string","format":"date-time"},"chainId":{"type":"string"},"family":{"type":"string"},"hash":{"type":"string","nullable":true},"blockNumber":{"type":"integer","format":"int64","nullable":true},"confirmations":{"type":"integer","minimum":0},"fromAddress":{"type":"string","nullable":true},"toAddress":{"type":"string","nullable":true},"asset":{"$ref":"#/components/schemas/TransferAsset"},"amount":{"$ref":"#/components/schemas/TransferAmount"},"toAsset":{"$ref":"#/components/schemas/TransferAsset"},"toAmount":{"$ref":"#/components/schemas/TransferAmount"},"destinationChainId":{"type":"string","nullable":true},"destinationHash":{"type":"string","nullable":true},"fee":{"$ref":"#/components/schemas/TransferAmount"},"feeSymbol":{"type":"string","nullable":true},"fiatValue":{"type":"number","format":"double","nullable":true},"fiatCurrency":{"type":"string","nullable":true},"memo":{"type":"string","nullable":true},"error":{"type":"string","nullable":true},"metadata":{"type":"object","additionalProperties":true}}},"TransfersPage":{"type":"object","required":["network","address","items","operations","cursor","hasMore","nextBefore","historyComplete","window","cache"],"properties":{"network":{"type":"string"},"address":{"type":"string"},"items":{"type":"array","items":{"$ref":"#/components/schemas/Transfer"}},"operations":{"type":"array","description":"Page-aligned economic read models; independent of the stable transfer items.","items":{"$ref":"#/components/schemas/EconomicOperation"}},"cursor":{"type":"string","nullable":true,"description":"Account high-water cursor for subsequent delta sync."},"hasMore":{"type":"boolean"},"nextBefore":{"type":"string","nullable":true,"description":"Cursor for the next display page."},"historyComplete":{"type":"boolean","description":"Whether upstream history backfill reached its end."},"window":{"type":"object","required":["from","to","flow"],"properties":{"from":{"type":"integer","format":"int64","nullable":true},"to":{"type":"integer","format":"int64","nullable":true},"flow":{"type":"string","enum":["all","in","out","neutral"]}}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"EconomicOperation":{"type":"object","required":["id","recordId","kind","triggeredAt","settledAt","status","hash","venue","confidence","legs"],"properties":{"id":{"type":"string"},"recordId":{"type":"string"},"kind":{"type":"string","enum":["buy","sell","swap","transfer","bridge","mint","burn","reward","fee","unknown"]},"triggeredAt":{"type":"string","format":"date-time"},"settledAt":{"type":"string","format":"date-time","nullable":true},"status":{"type":"string","enum":["pending","confirmed","failed","dropped"]},"hash":{"type":"string","nullable":true},"venue":{"type":"string","nullable":true},"confidence":{"type":"string","enum":["source","derived","estimated"]},"legs":{"type":"array","items":{"$ref":"#/components/schemas/EconomicOperationLeg"}}}},"EconomicOperationLeg":{"type":"object","required":["index","role","tokenId","asset","amount","direction","unitPriceUsd","totalUsd","valuationSource","valuationSourceId","valuationAsOf"],"properties":{"index":{"type":"integer","minimum":0},"role":{"type":"string","enum":["input","output","fee"]},"tokenId":{"type":"string"},"asset":{"$ref":"#/components/schemas/TransferAsset"},"amount":{"$ref":"#/components/schemas/TransferAmount"},"direction":{"type":"string","enum":["in","out","neutral"]},"unitPriceUsd":{"type":"number","format":"double","nullable":true},"totalUsd":{"type":"number","format":"double","nullable":true},"valuationSource":{"type":"string","nullable":true,"enum":["execution","appSnapshot","1h","1d","unknownEstimate","manual"]},"valuationSourceId":{"type":"string","nullable":true},"valuationAsOf":{"type":"string","format":"date-time","nullable":true}}},"OperationLegIdentity":{"type":"object","additionalProperties":false,"required":["operationId","legIndex"],"properties":{"operationId":{"type":"string","minLength":1,"maxLength":600},"legIndex":{"type":"integer","minimum":0,"maximum":32}}},"OperationBasisWrite":{"allOf":[{"$ref":"#/components/schemas/OperationLegIdentity"},{"type":"object","required":["unitPriceUsd"],"properties":{"unitPriceUsd":{"type":"number","format":"double","exclusiveMinimum":0,"maximum":1000000000000000000}}}]},"TransferSummary":{"type":"object","required":["range","in","out","cache"],"properties":{"range":{"type":"string"},"in":{"$ref":"#/components/schemas/FlowBucket"},"out":{"$ref":"#/components/schemas/FlowBucket"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"ActivityChart":{"type":"object","required":["range","interval","points","cache"],"properties":{"range":{"type":"string"},"interval":{"type":"string","enum":["1d"]},"points":{"type":"array","items":{"$ref":"#/components/schemas/ActivityPoint"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"ValueChart":{"type":"object","required":["range","points","cache"],"properties":{"range":{"type":"string"},"points":{"type":"array","items":{"$ref":"#/components/schemas/PricePoint"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"NftMedia":{"type":"object","required":["image","imageProxy"],"properties":{"image":{"type":"string","nullable":true,"description":"Original provider media URL."},"imageProxy":{"type":"string","nullable":true,"description":"Relative verified-media proxy path."}}},"NftItem":{"type":"object","required":["id","contractAddress","tokenId","standard","name","collectionName","media","flags","firstSeenAt"],"properties":{"id":{"type":"string"},"contractAddress":{"type":"string","nullable":true},"tokenId":{"type":"string"},"standard":{"type":"string","nullable":true},"name":{"type":"string","nullable":true},"collectionName":{"type":"string","nullable":true},"media":{"$ref":"#/components/schemas/NftMedia"},"flags":{"type":"object","additionalProperties":true},"firstSeenAt":{"type":"string","format":"date-time"}}},"NftInventory":{"type":"object","required":["network","address","items","stale","cache"],"properties":{"network":{"type":"string"},"address":{"type":"string"},"items":{"type":"array","items":{"$ref":"#/components/schemas/NftItem"}},"stale":{"type":"boolean","description":"True when a failed rescan caused the durable inventory to be served."},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"Trustline":{"type":"object","required":["tokenId","symbol","balanceRaw","decimals","limit"],"properties":{"tokenId":{"type":"string"},"symbol":{"type":"string","nullable":true},"balanceRaw":{"type":"string","nullable":true},"decimals":{"type":"integer","nullable":true,"minimum":0},"limit":{"type":"string","nullable":true}}},"TrustlineInventory":{"type":"object","required":["network","address","trustlines"],"properties":{"network":{"type":"string"},"address":{"type":"string"},"trustlines":{"type":"array","items":{"$ref":"#/components/schemas/Trustline"}}}},"AddressInsight":{"type":"object","required":["exists","kind","txCount","txCountFloor","asOf","stale","cache"],"properties":{"exists":{"type":"boolean"},"kind":{"type":"string","enum":["eoa","contract","account","unknown"]},"txCount":{"type":"integer","nullable":true,"minimum":0},"txCountFloor":{"type":"boolean"},"asOf":{"type":"string","format":"date-time"},"stale":{"type":"boolean"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"TransactionDetail":{"type":"object","required":["status","blockNumber","detail","raw","fetchedAt","cache"],"properties":{"status":{"type":"string","enum":["pending","confirmed","failed","unknown"]},"blockNumber":{"type":"integer","format":"int64","nullable":true},"detail":{"type":"object","additionalProperties":true},"raw":{"nullable":true},"fetchedAt":{"type":"string","format":"date-time"},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"SafetySignal":{"type":"object","required":["label","detail","sentiment"],"properties":{"label":{"type":"string"},"detail":{"type":"string"},"sentiment":{"type":"string","enum":["good","caution","bad","neutral"]}}},"TokenSafety":{"type":"object","required":["score","level","signals"],"properties":{"score":{"type":"integer","minimum":0,"maximum":100},"level":{"type":"string","enum":["high","medium","low","unknown"]},"signals":{"type":"array","items":{"$ref":"#/components/schemas/SafetySignal"}}}},"TokenPage":{"type":"object","required":["network","ref","input","asOf","included","identity","quote","market","profile","liquidity","holders","safety","comparison","insight","series","errors","cache"],"properties":{"network":{"type":"string","nullable":true},"ref":{"type":"string","description":"Canonical spelling of the requested ref — cache under this, and ask with it next time."},"input":{"type":"string","description":"What the caller wrote, before normalization."},"asOf":{"type":"string","format":"date-time","description":"The oldest available timestamp among included cached sections; live sections contribute response time."},"included":{"type":"array","items":{"type":"string","enum":["identity","quote","market","profile","liquidity","holders","safety","comparison","insight","series"]}},"identity":{"$ref":"#/components/schemas/TokenIdentity"},"quote":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/TokenQuote"}]},"market":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/TokenMarketView"}]},"profile":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/TokenProfileView"}]},"liquidity":{"type":"object","nullable":true,"additionalProperties":true},"holders":{"type":"object","nullable":true,"required":["count","atLeast","source"],"description":"Each `change*Pct` window is OMITTED rather than null when the\nobservation history has no trustworthy baseline for it — a token\nwatched for two days has a 24h figure and no 30d one, and an absent\nkey is how a client tells that from \"flat\". There is deliberately\nno 1h/6h window: counts are recorded once per UTC day.\n","properties":{"count":{"type":"integer","minimum":0},"atLeast":{"type":"boolean","description":"True when the count is a floor (the source reported \"at least N\")."},"source":{"type":"string","description":"Which counter produced this figure (`ethplorer`, `goplus`,\n`jupiter`, …). Not cosmetic: two indexers count different\npopulations, so a change here is why a growth window can\ndisappear.\n"},"change24hPct":{"type":"number"},"change7dPct":{"type":"number"},"change30dPct":{"type":"number"},"change90dPct":{"type":"number"},"change365dPct":{"type":"number"}}},"safety":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/TokenSafety"}]},"comparison":{"type":"object","nullable":true,"description":"The viewed token followed by the fixed BTC and BNB benchmarks, de-duplicated when the viewed token is itself a benchmark.","required":["fiat","items"],"properties":{"fiat":{"type":"string","enum":["usd"]},"items":{"type":"array","maxItems":3,"items":{"$ref":"#/components/schemas/TokenComparisonItem"}}}},"insight":{"type":"array","description":"What the token's OWN chain says about it, as titled sections ready to\nrender in order. Empty — never absent — for a family with no\nchain-native token index, since \"the chain has no such record\" and\n\"we didn't ask\" must not look the same to a client.\n","items":{"$ref":"#/components/schemas/TokenInsightSection"}},"series":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/TokenSeries"}]},"errors":{"type":"object","description":"Section name → error code, for sections that could not be read.","additionalProperties":{"type":"string"}},"cache":{"type":"object","description":"Per-section provenance; only requested sections appear.","additionalProperties":{"$ref":"#/components/schemas/CacheInfo"}}}},"TokenIdentity":{"type":"object","required":["tokenId","transferTokenId","kind","network","address","issuer","symbol","name","decimals","native","logoMediaKey","coingeckoId","coingeckoIdSource","ambiguous","verified","priceId","input"],"properties":{"tokenId":{"type":"string"},"transferTokenId":{"type":"string","nullable":true,"description":"Canonical transfer-store identifier, when this ref uniquely identifies an asset."},"kind":{"type":"string","enum":["native","erc20","trc10","trc20","spl","asa","cardano","stellar","hts","xrpl","symbol","coingecko"]},"network":{"type":"string","nullable":true},"address":{"type":"string","nullable":true,"description":"The chain's own identifier; null for a native coin or a ticker ref."},"issuer":{"type":"string","nullable":true},"symbol":{"type":"string","nullable":true},"name":{"type":"string","nullable":true},"decimals":{"type":"integer","minimum":0,"nullable":true},"native":{"type":"boolean"},"logoMediaKey":{"type":"string","nullable":true,"pattern":"^[0-9a-f]{32}$"},"coingeckoId":{"type":"string","nullable":true},"coingeckoIdSource":{"type":"string","nullable":true,"enum":["ref","registry","contract","search","hint"],"description":"How the coin id was found; null when the token is not listed anywhere visible."},"ambiguous":{"type":"boolean","description":"True when a ticker matched several listed coins and the first was taken."},"verified":{"type":"boolean","nullable":true,"description":"The family's own verification flag, where it has one."},"priceId":{"type":"string","nullable":true,"description":"`GET /v1/prices?ids=` id, or null when the price plane has no grammar for this family."},"input":{"type":"string"}}},"TokenComparisonRequest":{"type":"object","additionalProperties":false,"required":["tokens"],"properties":{"tokens":{"type":"array","minItems":1,"maxItems":20,"items":{"$ref":"#/components/schemas/TokenComparisonReference"}},"fiat":{"type":"string","enum":["usd"],"default":"usd"}}},"TokenComparisonReference":{"type":"object","additionalProperties":false,"required":["network","tokenId"],"properties":{"network":{"type":"string","minLength":1,"maxLength":64},"tokenId":{"type":"string","minLength":1,"maxLength":200}}},"TokenComparisonMetric":{"type":"object","required":["value","asOf","source","status"],"properties":{"value":{"type":"number","format":"double","nullable":true},"asOf":{"type":"string","format":"date-time","nullable":true},"source":{"type":"string","nullable":true},"status":{"type":"string","enum":["available","stale","unavailable","unsupported","error"]}}},"TokenComparisonItem":{"type":"object","required":["network","tokenId","identity","metrics","changes","liquidityQuality","derived","ranks","warnings"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string","description":"Canonical token identifier."},"identity":{"type":"object","required":["symbol","name","logoMediaKey","marketId"],"properties":{"symbol":{"type":"string","nullable":true},"name":{"type":"string","nullable":true},"logoMediaKey":{"type":"string","nullable":true},"marketId":{"type":"string","nullable":true}}},"metrics":{"type":"object","required":["priceUsd","marketCapUsd","volume24hUsd","liquidityUsd"],"properties":{"priceUsd":{"$ref":"#/components/schemas/TokenComparisonMetric"},"marketCapUsd":{"$ref":"#/components/schemas/TokenComparisonMetric"},"volume24hUsd":{"$ref":"#/components/schemas/TokenComparisonMetric"},"liquidityUsd":{"$ref":"#/components/schemas/TokenComparisonMetric"}}},"changes":{"type":"object","required":["price1hPct","price24hPct","price7dPct","price30dPct"],"properties":{"price1hPct":{"type":"number","nullable":true},"price24hPct":{"type":"number","nullable":true},"price7dPct":{"type":"number","nullable":true},"price30dPct":{"type":"number","nullable":true}}},"liquidityQuality":{"type":"object","required":["spreadPct","topPoolShare","poolCount"],"properties":{"spreadPct":{"type":"number","nullable":true},"topPoolShare":{"type":"number","nullable":true},"poolCount":{"type":"integer","nullable":true}}},"derived":{"type":"object","required":["turnoverPct","liquidityToMarketCapPct","volumeToLiquidityRatio"],"properties":{"turnoverPct":{"type":"number","nullable":true},"liquidityToMarketCapPct":{"type":"number","nullable":true},"volumeToLiquidityRatio":{"type":"number","nullable":true}}},"ranks":{"type":"object","required":["marketCap","volume24h","liquidity"],"properties":{"marketCap":{"type":"integer","nullable":true,"minimum":1},"volume24h":{"type":"integer","nullable":true,"minimum":1},"liquidity":{"type":"integer","nullable":true,"minimum":1}}},"warnings":{"type":"array","items":{"type":"string"}}}},"TokenComparisonError":{"type":"object","required":["inputIndex","network","tokenId","code"],"properties":{"inputIndex":{"type":"integer","minimum":0},"network":{"type":"string"},"tokenId":{"type":"string"},"code":{"type":"string","enum":["INVALID_TOKEN","DUPLICATE_TOKEN"]}}},"TokenComparisonResponse":{"type":"object","required":["fiat","computedAt","items","errors"],"properties":{"fiat":{"type":"string","enum":["usd"]},"computedAt":{"type":"string","format":"date-time"},"items":{"type":"array","maxItems":20,"items":{"$ref":"#/components/schemas/TokenComparisonItem"}},"errors":{"type":"array","items":{"$ref":"#/components/schemas/TokenComparisonError"}}}},"TokenQuote":{"type":"object","required":["priceUsd","change24hPct","source","asOf"],"description":"The one price a header should show, with the source that won.","properties":{"priceUsd":{"type":"number"},"change24hPct":{"type":"number","nullable":true},"source":{"type":"string","enum":["market","spot","dex"]},"asOf":{"type":"string","format":"date-time","nullable":true}}},"TokenMarketView":{"type":"object","description":"Market figures in the app's vocabulary. Every field is nullable; null means unknown, never zero.","required":["symbol","name","priceUsd","change1hPct","change24hPct","change7dPct","change14dPct","change30dPct","change200dPct","change1yPct","marketCapUsd","marketCapRank","fdvUsd","volume24hUsd","high24hUsd","low24hUsd","circulatingSupply","totalSupply","maxSupply","athUsd","athAt","athChangePct","atlUsd","atlAt","atlChangePct","sparkline7d"],"properties":{"symbol":{"type":"string","nullable":true},"name":{"type":"string","nullable":true},"priceUsd":{"type":"number","nullable":true},"change1hPct":{"type":"number","nullable":true},"change24hPct":{"type":"number","nullable":true},"change7dPct":{"type":"number","nullable":true},"change14dPct":{"type":"number","nullable":true},"change30dPct":{"type":"number","nullable":true},"change200dPct":{"type":"number","nullable":true},"change1yPct":{"type":"number","nullable":true},"marketCapUsd":{"type":"number","nullable":true},"marketCapRank":{"type":"integer","nullable":true},"fdvUsd":{"type":"number","nullable":true},"volume24hUsd":{"type":"number","nullable":true},"high24hUsd":{"type":"number","nullable":true},"low24hUsd":{"type":"number","nullable":true},"circulatingSupply":{"type":"number","nullable":true},"totalSupply":{"type":"number","nullable":true},"maxSupply":{"type":"number","nullable":true},"athUsd":{"type":"number","nullable":true},"athAt":{"type":"string","format":"date-time","nullable":true},"athChangePct":{"type":"number","nullable":true},"atlUsd":{"type":"number","nullable":true},"atlAt":{"type":"string","format":"date-time","nullable":true},"atlChangePct":{"type":"number","nullable":true},"sparkline7d":{"type":"array","description":"Oldest → newest closes over the last 7 days; empty when unknown. Capped at 400 points.","items":{"type":"number"}}}},"TokenProfileView":{"type":"object","required":["description","categories","links","marketsCount","sentimentUpPct","logoMediaKey"],"properties":{"description":{"type":"string","nullable":true},"categories":{"type":"array","items":{"type":"string"}},"links":{"type":"array","description":"Labelled pairs, so a new link kind needs no client change to render.","items":{"type":"object","required":["label","url"],"properties":{"label":{"type":"string"},"url":{"type":"string"}}}},"marketsCount":{"type":"integer","nullable":true},"sentimentUpPct":{"type":"number","nullable":true},"logoMediaKey":{"type":"string","nullable":true,"pattern":"^[0-9a-f]{32}$"}}},"TokenInsightSection":{"type":"object","description":"One chain-native panel. Deliberately presentational — label/value rows\nrather than typed fields — because each family knows different things\n(Stellar issuer flags, Solana list verification), and forcing them into a\ncommon shape would mean dropping whatever didn't fit.\n","required":["title","summary","ok","rows"],"properties":{"title":{"type":"string","example":"Issuer controls"},"summary":{"type":"string","description":"One line for the collapsed state.","example":"clawback enabled · can be frozen · approval required"},"ok":{"type":"boolean","description":"False when the chain was read but had no record of this token."},"rows":{"type":"array","items":{"type":"object","required":["label","value"],"properties":{"label":{"type":"string","example":"Can claw back"},"value":{"type":"string","example":"Yes"},"sentiment":{"type":"string","enum":["good","caution","bad"],"description":"How to colour the value. Absent means neutral — a fact with no verdict."}}}}}},"TokenSeries":{"type":"object","required":["interval","points","volumes","window"],"properties":{"interval":{"type":"string","enum":["1h","1d"]},"points":{"type":"array","description":"`[epochSeconds, close]`, oldest → newest.","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"volumes":{"type":"array","description":"Parallel `[epochSeconds, volume]`; empty means unknown, not zero.","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"window":{"type":"object","required":["from","to","days"],"properties":{"from":{"type":"integer","nullable":true},"to":{"type":"integer","nullable":true},"days":{"type":"integer"}}}}},"Token360":{"type":"object","required":["network","tokenId","meta","market","profile","liquidity","holders","safety","errors","cache"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string"},"meta":{"type":"object","nullable":true,"additionalProperties":true},"market":{"type":"object","nullable":true,"additionalProperties":true},"profile":{"type":"object","nullable":true,"additionalProperties":true},"liquidity":{"type":"object","nullable":true,"additionalProperties":true},"holders":{"type":"object","nullable":true,"required":["count","floor"],"properties":{"count":{"type":"integer","minimum":0},"floor":{"type":"boolean"}}},"safety":{"$ref":"#/components/schemas/TokenSafety"},"errors":{"type":"object","additionalProperties":{"type":"string"}},"cache":{"type":"object","required":["market","profile","liquidity","holders"],"properties":{"market":{"$ref":"#/components/schemas/CacheInfo"},"profile":{"$ref":"#/components/schemas/CacheInfo"},"liquidity":{"$ref":"#/components/schemas/CacheInfo"},"holders":{"$ref":"#/components/schemas/CacheInfo"}}}}},"TokenSearchItem":{"type":"object","required":["network","tokenId","address","symbol","name","decimals","verified","holderCount","logoMediaKey"],"properties":{"network":{"type":"string"},"tokenId":{"type":"string"},"address":{"type":"string"},"symbol":{"type":"string"},"name":{"type":"string"},"decimals":{"type":"integer","minimum":0},"verified":{"type":"boolean"},"holderCount":{"type":"integer","minimum":0,"nullable":true},"logoMediaKey":{"type":"string","nullable":true,"pattern":"^[0-9a-f]{32}$"}}},"TokenSearchResponse":{"type":"object","required":["items","cache"],"properties":{"items":{"type":"array","maxItems":20,"items":{"$ref":"#/components/schemas/TokenSearchItem"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"IntelligenceMessage":{"type":"object","required":["id","role","body","createdAt"],"properties":{"id":{"type":"string"},"role":{"type":"string","description":"Author of the message, e.g. `user`."},"body":{"type":"string"},"createdAt":{"type":"string","format":"date-time"}}},"TokenMarketsResponse":{"type":"object","required":["markets","pending","cache"],"properties":{"pending":{"type":"array","description":"Requested ids with no cached row whose fetch failed this time. Not \"unlisted\" — retry later.","items":{"type":"string"}},"markets":{"type":"array","items":{"allOf":[{"$ref":"#/components/schemas/TokenMarketView"},{"type":"object","description":"Provider-independent market row enriched with a Fortis media-proxy key.","required":["id","logoMediaKey"],"properties":{"id":{"type":"string"},"logoMediaKey":{"type":"string","nullable":true,"pattern":"^[0-9a-f]{32}$"}}}]}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"OhlcPoint":{"type":"array","description":"`[unixTimestampMilliseconds, open, high, low, close]`.","minItems":5,"maxItems":5,"items":{"type":"number","format":"double"}},"OhlcResponse":{"type":"object","required":["points","cache"],"properties":{"points":{"type":"array","items":{"$ref":"#/components/schemas/OhlcPoint"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"ProviderEnvelope":{"type":"object","required":["payload","cache"],"properties":{"payload":{"description":"Provider-compatible JSON constrained and sanitized by the server adapter.","nullable":true},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"CrossChainProvider":{"type":"object","required":["id","name","websiteUrl","configured","custody","capabilities"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,31}$"},"name":{"type":"string"},"websiteUrl":{"type":"string","format":"uri"},"configured":{"type":"boolean"},"custody":{"type":"string","enum":["non-custodial","custodial","mixed","unknown"]},"capabilities":{"type":"object","required":["quote","execution","status"],"additionalProperties":false,"properties":{"quote":{"type":"boolean"},"execution":{"type":"boolean"},"status":{"type":"boolean"}}}}},"CrossChainEndpoint":{"type":"object","required":["chainId","token","decimals","address"],"additionalProperties":false,"properties":{"chainId":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$","description":"Fortis routing key; decimal EIP-155 id on EVM networks. Provider adapters translate non-EVM keys."},"token":{"type":"string","minLength":1,"maxLength":256},"decimals":{"type":"integer","minimum":0,"maximum":36},"address":{"type":"string","minLength":1,"maxLength":256}}},"CrossChainQuoteRequest":{"type":"object","required":["from","to","amountIn"],"additionalProperties":false,"properties":{"from":{"$ref":"#/components/schemas/CrossChainEndpoint"},"to":{"$ref":"#/components/schemas/CrossChainEndpoint"},"amountIn":{"type":"string","pattern":"^[1-9]\\d{0,79}$","description":"Exact source amount in the token's smallest unit."},"slippageBps":{"type":"integer","minimum":0,"maximum":5000,"default":50},"providers":{"type":"array","minItems":1,"maxItems":10,"uniqueItems":true,"items":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,31}$"}}}},"CrossChainStep":{"type":"object","required":["kind","tool","fromChainId","toChainId","fromToken","toToken"],"additionalProperties":false,"properties":{"kind":{"type":"string","enum":["swap","bridge","fee","protocol","other"]},"tool":{"type":"string"},"fromChainId":{"type":"string","nullable":true},"toChainId":{"type":"string","nullable":true},"fromToken":{"type":"string","nullable":true},"toToken":{"type":"string","nullable":true}}},"CrossChainExecution":{"type":"object","required":["kind","to","data","value","gasLimit","approvalAddress"],"additionalProperties":false,"properties":{"kind":{"type":"string","enum":["evm-calldata","utxo-psbt","serialized-transaction","deposit","unknown"]},"to":{"type":"string","nullable":true},"data":{"type":"string","nullable":true},"value":{"type":"string","nullable":true},"gasLimit":{"type":"string","nullable":true},"approvalAddress":{"type":"string","nullable":true}}},"CrossChainRoute":{"type":"object","required":["id","rank","providerId","providerName","providerUrl","providerQuoteId","bridgeId","bridge","bridgeUrl","riskKey","custody","amountIn","amountOut","amountOutMin","decimalsIn","decimalsOut","feeUsd","sourceNetworkFee","etaSeconds","quotedAt","expiresAt","steps","execution"],"additionalProperties":false,"properties":{"id":{"type":"string"},"rank":{"type":"integer","minimum":1},"providerId":{"type":"string"},"providerName":{"type":"string"},"providerUrl":{"type":"string","format":"uri"},"providerQuoteId":{"type":"string","nullable":true},"bridgeId":{"type":"string","nullable":true,"description":"Exact provider bridge/tool identifier used for status lookup; distinct from the display name."},"bridge":{"type":"string"},"bridgeUrl":{"type":"string","format":"uri","nullable":true,"description":"Trusted official bridge website from the Fortis bridge directory; null when not verified."},"riskKey":{"type":"string","description":"Settlement dependency key; equal values are not independent routes."},"custody":{"type":"string","enum":["non-custodial","custodial","mixed","unknown"]},"amountIn":{"type":"string","pattern":"^\\d+$"},"amountOut":{"type":"string","pattern":"^\\d+$"},"amountOutMin":{"type":"string","pattern":"^\\d+$"},"decimalsIn":{"type":"integer","minimum":0,"maximum":36},"decimalsOut":{"type":"integer","minimum":0,"maximum":36},"feeUsd":{"type":"number","format":"double","nullable":true},"sourceNetworkFee":{"type":"string","pattern":"^\\d+$","nullable":true},"etaSeconds":{"type":"integer","minimum":0,"nullable":true},"quotedAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"steps":{"type":"array","items":{"$ref":"#/components/schemas/CrossChainStep"}},"execution":{"$ref":"#/components/schemas/CrossChainExecution"}}},"CrossChainProviderAttempt":{"type":"object","required":["providerId","status","routeCount"],"additionalProperties":false,"properties":{"providerId":{"type":"string"},"status":{"type":"string","enum":["quoted","no-route","not-configured","failed"]},"routeCount":{"type":"integer","minimum":0}}},"CrossChainQuoteResponse":{"type":"object","required":["routes","bestRouteId","attempts","cache"],"additionalProperties":false,"properties":{"routes":{"type":"array","maxItems":5,"items":{"$ref":"#/components/schemas/CrossChainRoute"}},"bestRouteId":{"type":"string","nullable":true},"attempts":{"type":"array","items":{"$ref":"#/components/schemas/CrossChainProviderAttempt"}},"cache":{"$ref":"#/components/schemas/CacheInfo"}}},"CrossChainStatusRequest":{"type":"object","required":["providerId","txHash","fromChainId","toChainId"],"additionalProperties":false,"properties":{"providerId":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,31}$"},"txHash":{"type":"string","minLength":1,"maxLength":256},"fromChainId":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"},"toChainId":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"},"providerQuoteId":{"type":"string","minLength":1,"maxLength":256},"bridgeId":{"type":"string","minLength":1,"maxLength":256,"description":"Exact bridge/tool identifier returned with the selected route."},"bridge":{"type":"string","minLength":1,"maxLength":256,"deprecated":true,"description":"Legacy display-name field; accepted and ignored for compatibility."}}},"CrossChainStatus":{"type":"object","required":["providerId","state","substatus","message","sourceHash","destinationHash","providerExplorerUrl","bridgeExplorerUrl","elapsedSeconds","actualReceived","progress","recovery","providerData"],"additionalProperties":false,"properties":{"providerId":{"type":"string"},"state":{"type":"string","enum":["not-found","pending","completed","partial","refunded","failed","needs-action"]},"substatus":{"type":"string","nullable":true},"message":{"type":"string","nullable":true},"sourceHash":{"type":"string"},"destinationHash":{"type":"string","nullable":true},"providerExplorerUrl":{"type":"string","format":"uri","nullable":true},"bridgeExplorerUrl":{"type":"string","format":"uri","nullable":true},"elapsedSeconds":{"type":"integer","minimum":0,"nullable":true},"actualReceived":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/CrossChainReceivedAsset"}]},"progress":{"type":"array","maxItems":32,"items":{"$ref":"#/components/schemas/CrossChainProgressStep"}},"recovery":{"nullable":true,"allOf":[{"$ref":"#/components/schemas/CrossChainRecovery"}]},"providerData":{"type":"object","description":"Bounded latest upstream status response retained for support diagnostics.","additionalProperties":true}}},"CrossChainReceivedAsset":{"type":"object","required":["chainId","amount","tokenAddress","symbol","decimals"],"additionalProperties":false,"properties":{"chainId":{"type":"string","nullable":true},"amount":{"type":"string","pattern":"^\\d+$"},"tokenAddress":{"type":"string","nullable":true},"symbol":{"type":"string","nullable":true},"decimals":{"type":"integer","minimum":0,"maximum":36,"nullable":true}}},"CrossChainProgressStep":{"type":"object","required":["id","kind","label","state","chainId","txHash","explorerUrl","startedAt","completedAt","durationSeconds","timingSource","detail","errorCode","errorMessage"],"additionalProperties":false,"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["source","bridge","destination","refund"]},"label":{"type":"string"},"state":{"type":"string","enum":["not-started","pending","finalizing","completed","failed","refunded","needs-action"]},"chainId":{"type":"string","nullable":true},"txHash":{"type":"string","nullable":true},"explorerUrl":{"type":"string","format":"uri","nullable":true},"startedAt":{"type":"string","format":"date-time","nullable":true},"completedAt":{"type":"string","format":"date-time","nullable":true},"durationSeconds":{"type":"integer","minimum":0,"nullable":true},"timingSource":{"type":"string","enum":["provider","inferred","wallet-observed"],"nullable":true},"detail":{"type":"string","nullable":true},"errorCode":{"type":"string","nullable":true},"errorMessage":{"type":"string","nullable":true}}},"CrossChainRecovery":{"type":"object","required":["kind","title","description","actionLabel","actionUrl"],"additionalProperties":false,"properties":{"kind":{"type":"string","enum":["wait","add-gas","track-refund","swap-received-asset","contact-support"]},"title":{"type":"string"},"description":{"type":"string"},"actionLabel":{"type":"string","nullable":true},"actionUrl":{"type":"string","format":"uri","nullable":true}}},"RequestPerformance":{"type":"object","description":"Server-side response completion timings in ms, including error responses. Percentiles estimate histogram boundaries (5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 ms; final bucket uses observed max). They exclude client network/setup/rendering overhead. Empty aggregates serialize zero timings for compatibility; readers must show no sample when requests is zero. Queue and owner timings overlap other phases and must not be added.","required":["requests","errors5xx","errors4xx","rateLimited","avgMs","p50Ms","p95Ms","p99Ms","maxMs","avgQueueMs","maxQueueMs","ownerSamples","avgOwnerMs","maxOwnerMs"],"properties":{"requests":{"type":"integer","minimum":0},"errors5xx":{"type":"integer","minimum":0},"errors4xx":{"type":"integer","minimum":0},"rateLimited":{"type":"integer","minimum":0},"avgMs":{"type":"number","minimum":0},"p50Ms":{"type":"number","minimum":0},"p95Ms":{"type":"number","minimum":0},"p99Ms":{"type":"number","minimum":0},"maxMs":{"type":"number","minimum":0},"avgQueueMs":{"type":"number","minimum":0},"maxQueueMs":{"type":"number","minimum":0},"ownerSamples":{"type":"integer","minimum":0},"avgOwnerMs":{"type":"number","minimum":0},"maxOwnerMs":{"type":"number","minimum":0}}},"ResourceRange":{"type":"object","description":"Min, average and max of the samples taken within one minute.","required":["min","avg","max","samples"],"properties":{"min":{"type":"number"},"avg":{"type":"number"},"max":{"type":"number"},"samples":{"type":"integer"}}}},"responses":{"MutationAccepted":{"description":"The private accounting overlay was updated.","content":{"application/json":{"schema":{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean","enum":[true]}}}}}},"AnalyticsResult":{"description":"Endpoint-specific analytical JSON. Cacheable facets include cache provenance and an observation timestamp.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AnalyticsPayload"}}}},"BadRequest":{"description":"Invalid input, unsupported capability or unknown network/token grammar.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}},"Unauthorized":{"description":"Missing, invalid, expired or unacceptable device evidence/token.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}},"Forbidden":{"description":"The authenticated device is not allowed to access this resource.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}},"NotFound":{"description":"Resource is unknown or not yet available.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}},"RateLimited":{"description":"Device or source-IP request threshold exceeded.","headers":{"Retry-After":{"schema":{"type":"integer","description":"Seconds until retry."}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}},"UpstreamUnavailable":{"description":"A required blockchain or data provider could not be reached and no usable cache floor existed.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApiError"}}}},"ProviderNotConfigured":{"description":"The server has no credential/configuration for this exchange provider.","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/ApiError"},{"type":"object","properties":{"provider":{"type":"string"}}}]}}}}},"requestBodies":{"PortfolioRange":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PortfolioRangeRequest"}}}}},"parameters":{"Network":{"name":"network","in":"path","required":true,"description":"Network ID from `GET /v1/networks`.","schema":{"type":"string","minLength":1,"maxLength":64}},"Address":{"name":"address","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":128}},"Hash":{"name":"hash","in":"path","required":true,"schema":{"type":"string","minLength":1,"maxLength":200}},"TokenId":{"name":"tokenId","in":"path","required":true,"description":"`native` or a network-supported token identifier.","schema":{"type":"string","minLength":1,"maxLength":200}},"TokenRef":{"name":"ref","in":"path","required":true,"description":"A network-agnostic token ref: `symbol:BTC`, `cg:{coinId}`, or a bare ticker.","schema":{"type":"string","minLength":1,"maxLength":160}},"TokenPageInclude":{"name":"include","in":"query","description":"Comma-separated sections, or `all`. Defaults to everything except\n`series`, which is the only section that can trigger a candle backfill.\n`insight` reads the token's own chain and is priced like any other\nsection: ask for it only when the panel is on screen.\nAn unrecognised name is a 400 — a silently dropped section is\nindistinguishable from missing data.\n","schema":{"type":"string","maxLength":200,"example":"identity,quote,market,series"}},"TokenPageDays":{"name":"days","in":"query","description":"Days of history for the `series` section.","schema":{"type":"integer","minimum":1,"maximum":365,"default":200}},"TokenPageInterval":{"name":"interval","in":"query","description":"Candle interval for the `series` section.","schema":{"type":"string","enum":["1h","1d"],"default":"1d"}},"TokenPageCoingeckoId":{"name":"coingeckoId","in":"query","description":"A coin id the client already recorded, used ONLY when the server cannot\nresolve one itself. Client-supplied, so it never enters the shared cache\nscope or the token registry.\n","schema":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,99}$"}},"Fiat":{"name":"fiat","in":"query","schema":{"type":"string","pattern":"^[a-z]{3,5}$","default":"usd"}},"From":{"name":"from","in":"query","required":true,"description":"Inclusive Unix time in seconds.","schema":{"type":"integer","format":"int64","minimum":1}},"To":{"name":"to","in":"query","required":true,"description":"Exclusive Unix time in seconds; must be later than `from`.","schema":{"type":"integer","format":"int64","minimum":1}},"Interval":{"name":"interval","in":"query","schema":{"$ref":"#/components/schemas/Interval"}},"Range":{"name":"range","in":"query","schema":{"type":"string","enum":["7d","30d","90d","1y"],"default":"30d"}},"IfNoneMatch":{"name":"If-None-Match","in":"header","required":false,"description":"Weak ETag from an earlier response for the same request.","schema":{"type":"string"}}}}})FORTIS_EXPLORER";
+constexpr char explorer_asset_4[] = R"FORTIS_EXPLORER([data-service-traffic] { box-sizing:border-box; min-width:0; margin:1.6rem 0; padding:clamp(.65rem, 3vw, 1rem); border:1px solid #35445d; border-radius:12px; background:#151d2f; color:#eef2fb; text-align:left }
+[data-service-traffic] h2 { margin:0 0 .7rem; font-size:1.15rem }
+[data-service-traffic] .traffic-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.6rem }
+[data-service-traffic] label { display:grid; grid-template-columns:minmax(0, 1fr); gap:.2rem; min-width:0; max-width:100%; font-size:.83rem }
+[data-service-traffic] label:first-child { flex:1 1 14rem }
+[data-service-traffic] select,[data-service-traffic] button { min-width:0; max-width:100%; min-height:44px; color:inherit; background:#212c43; border:1px solid #50607a; border-radius:6px; padding:.3rem .55rem; font:inherit }
+[data-service-traffic] select { width:100%; text-overflow:ellipsis }
+[data-service-traffic] button:disabled { opacity:.55 }
+[data-service-traffic] .traffic-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem, 100%),1fr)); gap:.4rem; margin:.8rem 0 }
+[data-service-traffic] .traffic-totals div { min-width:0; background:#101829; border-radius:7px; padding:.45rem .6rem }
+[data-service-traffic] dt { color:#b9c6dd; font-size:.8rem }
+[data-service-traffic] dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums }
+[data-service-traffic] canvas { display:block; width:100%; height:175px }
+[data-service-traffic] .traffic-note { color:#b9c6dd; font-size:.83rem; margin:.5rem 0 }
+[data-service-traffic] .traffic-legend { display:flex; gap:.7rem; flex-wrap:wrap; font-size:.8rem }
+[data-service-traffic] .traffic-legend span::before { content:""; display:inline-block; width:.65rem; height:.65rem; margin-right:.25rem; background:var(--series-color) }
+[data-service-traffic] .traffic-table { min-width:0; max-width:100%; overflow:auto; max-height:18rem; margin-top:.5rem; overscroll-behavior-x:contain }
+[data-service-traffic] .traffic-table table { width:100%; border-collapse:collapse; font-size:.78rem; font-variant-numeric:tabular-nums }
+[data-service-traffic] .traffic-table th,[data-service-traffic] .traffic-table td { padding:.3rem .45rem; text-align:right; border-bottom:1px solid #35445d; white-space:nowrap }
+[data-service-traffic] .traffic-table :is(th,td):first-child { text-align:left }
+)FORTIS_EXPLORER";
+constexpr char explorer_asset_5[] = R"FORTIS_EXPLORER(import { element, readJson } from './node-ui.js';
+
+(() => {
+  const bucketMs = 300000;
+  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  const dateTime = new Intl.DateTimeFormat(undefined, {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+  });
+  const requests = (bucket) => bucket.ok + bucket.error + bucket.other;
+  const avg = (value, count) => count ? number.format(value / count) : '—';
+  const perRequest = (bucket, field) => requests(bucket) ? bucket[field] / requests(bucket) : 0;
+  const metrics = {
+    requests: { title: 'Requests', stacked: true, series: [
+      ['2xx', '#65dcb3', (b) => b.ok], ['4xx / 5xx', '#ff8b94', (b) => b.error],
+      ['Other HTTP', '#92aeeb', (b) => b.other],
+    ] },
+    size: { title: 'Average body size', series: [
+      ['Request (B)', '#92aeeb', (b) => perRequest(b, 'requestBodyBytes')],
+      ['Response (B)', '#65dcb3', (b) => perRequest(b, 'responseBodyBytes')],
+    ] },
+    duration: { title: 'Average duration', series: [
+      ['Milliseconds', '#92aeeb', (b) => perRequest(b, 'durationUs') / 1000],
+    ] },
+    cache: { title: 'Reported cache hits and misses', stacked: true, series: [
+      ['Cache hits', '#65dcb3', (b) => b.cacheHits], ['Cache misses', '#ff8b94', (b) => b.cacheMisses],
+    ] },
+    rows: { title: 'Reported cached rows served', series: [
+      ['Cached rows', '#65dcb3', (b) => b.cachedRowsServed],
+    ] },
+  };
+
+  function addSelect(parent, caption, items) {
+    const label = element('label', caption);
+    const select = document.createElement('select');
+    items.forEach(([value, title]) => select.add(new Option(title, value)));
+    label.append(select);
+    parent.append(label);
+    return select;
+  }
+
+  function codes(bucket) {
+    const entries = Object.entries(bucket.errorCodes).map(([code, count]) => `${code} × ${number.format(count)}`);
+    if (bucket.otherErrorCodes) entries.push(`Other × ${number.format(bucket.otherErrorCodes)}`);
+    return entries.join(', ') || '—';
+  }
+
+  function draw(canvas, buckets, selected, metric) {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height || !buckets.length) return;
+    const scale = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(scale, scale);
+    const values = buckets.map((bucket) => metric.series.map(([, , measure]) => measure(bucket)));
+    const max = Math.max(1, ...values.map((items) => metric.stacked
+      ? items.reduce((sum, value) => sum + value, 0) : Math.max(...items)));
+    const left = Math.min(58, width / 4);
+    const top = 14;
+    const bottom = height - 27;
+    const plot = width - left - 12;
+    const step = plot / buckets.length;
+    const ticks = max === 1 ? [0, 1] : [0, max / 2, max];
+    ctx.font = '11px system-ui';
+    ctx.fillStyle = '#c3cee1';
+    ctx.textAlign = 'right';
+    for (const tick of ticks) {
+      const y = bottom - (tick / max) * (bottom - top);
+      ctx.fillText(number.format(tick), left - 6, y + 4);
+      ctx.fillStyle = '#35445d';
+      ctx.fillRect(left, y, plot, 1);
+      ctx.fillStyle = '#c3cee1';
+    }
+    values.forEach((items, index) => {
+      const x = left + index * step;
+      let y = bottom;
+      const groupWidth = metric.stacked ? step : step / items.length;
+      items.forEach((value, item) => {
+        const size = (value / max) * (bottom - top);
+        y = metric.stacked ? y - size : bottom - size;
+        const barX = metric.stacked ? x : x + groupWidth * item;
+        if (size) {
+          ctx.fillStyle = metric.series[item][1];
+          ctx.fillRect(barX, y, Math.max(.75, groupWidth - 1), Math.max(1, size));
+        }
+      });
+      if (index === selected) {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(x, top, 1, bottom - top);
+      }
+    });
+    ctx.fillStyle = '#c3cee1';
+    ctx.textAlign = 'left';
+    ctx.fillText(time.format(buckets[0].startMs), left, height - 7);
+    ctx.textAlign = 'right';
+    ctx.fillText(time.format(buckets.at(-1).startMs), width - 12, height - 7);
+  }
+
+  function summarize(container, buckets) {
+    const total = { requests: 0, error: 0, requestBodyBytes: 0, responseBodyBytes: 0, durationUs: 0,
+      cacheHits: 0, cacheMisses: 0, cachedRowsServed: 0 };
+    for (const bucket of buckets) {
+      total.requests += requests(bucket);
+      for (const key of Object.keys(total)) {
+        if (key !== 'requests') total[key] += bucket[key];
+      }
+    }
+    const cacheMeasured = total.cacheHits + total.cacheMisses > 0;
+    const rows = [
+      ['Requests', number.format(total.requests)], ['HTTP errors', number.format(total.error)],
+      ['Avg. request body (B)', avg(total.requestBodyBytes, total.requests)],
+      ['Avg. response body (B)', avg(total.responseBodyBytes, total.requests)],
+      ['Avg. duration (ms)', avg(total.durationUs / 1000, total.requests)],
+      ['Cache hits / misses', cacheMeasured ? `${number.format(total.cacheHits)} / ${number.format(total.cacheMisses)}` : 'Unreported'],
+      ['Reported cached rows served', cacheMeasured ? number.format(total.cachedRowsServed) : 'Unreported'],
+    ];
+    container.replaceChildren(...rows.map(([label, value]) => {
+      const item = element('div');
+      item.append(element('dt', label), element('dd', value));
+      return item;
+    }));
+  }
+
+  function addRows(table, buckets) {
+    const head = table.createTHead().insertRow();
+    for (const label of ['Bucket start', '2xx', 'Errors', 'Other', 'Error codes', 'Avg. in (B)', 'Avg. out (B)',
+      'Avg. ms', 'Cache hits', 'Cache misses', 'Reported cached rows']) {
+      const cell = element('th', label);
+      cell.scope = 'col';
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const bucket of [...buckets].reverse()) {
+      const count = requests(bucket);
+      const row = body.insertRow();
+      for (const value of [dateTime.format(bucket.startMs), bucket.ok, bucket.error, bucket.other, codes(bucket),
+        avg(bucket.requestBodyBytes, count), avg(bucket.responseBodyBytes, count),
+        avg(bucket.durationUs / 1000, count), bucket.cacheHits, bucket.cacheMisses, bucket.cachedRowsServed]) {
+        row.insertCell().textContent = value;
+      }
+    }
+  }
+
+  function mount(section) {
+    const controls = element('div', null, 'traffic-controls');
+    const route = addSelect(controls, 'Route', [['', 'All service traffic']]);
+    const range = addSelect(controls, 'Time range', [
+      [15, '15 min'], [30, '30 min'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'],
+      [480, '8 hours'], [720, '12 hours'], [1440, '24 hours'],
+    ]);
+    range.value = '480';
+    const metric = addSelect(controls, 'Chart', Object.entries(metrics).map(([key, item]) => [key, item.title]));
+    const older = element('button', 'Older');
+    const newer = element('button', 'Newer');
+    older.type = newer.type = 'button';
+    controls.append(older, newer);
+    const totals = element('dl', null, 'traffic-totals');
+    const legend = element('div', null, 'traffic-legend');
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('role', 'img');
+    const status = element('p', 'Loading traffic…', 'traffic-note');
+    status.setAttribute('role', 'status');
+    const point = element('p', 'Select a bar to inspect its bucket.', 'traffic-note');
+    const details = document.createElement('details');
+    const tableWrap = element('div', null, 'traffic-table');
+    tableWrap.tabIndex = 0;
+    tableWrap.setAttribute('role', 'region');
+    tableWrap.setAttribute('aria-label', 'Scrollable traffic history');
+    const table = document.createElement('table');
+    tableWrap.append(table);
+    details.append(element('summary', 'View five-minute buckets'), tableWrap);
+    section.append(controls, totals, legend, canvas, status, point, details);
+
+    let buckets = [];
+    let offset = 0;
+    let retention = 72 * 60;
+    let selected = -1;
+    let pending;
+    const redraw = () => draw(canvas, buckets, selected, metrics[metric.value]);
+    const showMetric = () => {
+      const chart = metrics[metric.value];
+      canvas.setAttribute('aria-label', `${chart.title} by five-minute bucket. Data table below.`);
+      legend.replaceChildren(...chart.series.map(([title, color]) => {
+        const item = element('span', title);
+        item.style.setProperty('--series-color', color);
+        return item;
+      }));
+      selected = -1;
+      point.textContent = 'Select a bar to inspect its bucket.';
+      redraw();
+    };
+    metric.addEventListener('change', showMetric);
+    showMetric();
+    const updateTable = () => {
+      table.replaceChildren();
+      if (details.open) addRows(table, buckets);
+    };
+    details.addEventListener('toggle', updateTable);
+    if ('ResizeObserver' in window) new ResizeObserver(redraw).observe(canvas);
+    canvas.addEventListener('click', (event) => {
+      const width = canvas.clientWidth;
+      const left = Math.min(58, width / 4);
+      const x = event.clientX - canvas.getBoundingClientRect().left - left;
+      if (x < 0 || x >= width - left - 12 || !buckets.length) return;
+      selected = Math.floor(x / (width - left - 12) * buckets.length);
+      const bucket = buckets[selected];
+      const breakdown = metrics[metric.value].series.map(([label, , measure]) => `${label}: ${number.format(measure(bucket))}`);
+      point.textContent = [dateTime.format(bucket.startMs), ...breakdown, `Errors ${codes(bucket)}`].join(' · ');
+      redraw();
+    });
+
+    async function refresh() {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      const query = new URLSearchParams({ minutes: range.value, offset: String(offset) });
+      if (route.value) query.set('route', route.value);
+      try {
+        const service = encodeURIComponent(section.dataset.serviceTraffic);
+        const data = await readJson(`/api/v1/${service}/traffic?${query}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const previousRoute = route.value;
+        route.replaceChildren(new Option('All service traffic', ''));
+        for (const endpoint of data.routes) route.add(new Option(`${endpoint.method} ${endpoint.path}`, endpoint.id));
+        if ([...route.options].some((option) => option.value === previousRoute)) route.value = previousRoute;
+        buckets = data.buckets;
+        retention = data.retentionHours * 60;
+        const first = buckets[0].startMs;
+        const last = Math.min(Date.now(), buckets.at(-1).startMs + bucketMs);
+        status.textContent = `${dateTime.format(first)} – ${dateTime.format(last)} local time · Five-minute buckets${offset ? '' : ' · Latest bucket in progress'}`;
+        if (!buckets.some(requests)) status.textContent += ' · No matching requests recorded';
+        older.disabled = offset >= retention - Number(range.value);
+        newer.disabled = offset === 0;
+        selected = -1;
+        point.textContent = 'Select a bar to inspect its bucket.';
+        summarize(totals, buckets);
+        updateTable();
+        redraw();
+      } catch (error) {
+        if (!controller.signal.aborted) status.textContent = `Traffic unavailable (${error.message}).`;
+      }
+    }
+
+    route.addEventListener('change', refresh);
+    range.addEventListener('change', () => { offset = Math.min(offset, retention - Number(range.value)); refresh(); });
+    older.addEventListener('click', () => { offset = Math.min(retention - Number(range.value), offset + Number(range.value)); refresh(); });
+    newer.addEventListener('click', () => { offset = Math.max(0, offset - Number(range.value)); refresh(); });
+    window.setInterval(() => { if (!document.hidden && offset === 0) refresh(); }, 60000);
+    refresh();
+  }
+
+  document.querySelectorAll('[data-service-traffic]').forEach(mount);
+})();
+)FORTIS_EXPLORER";
+
+const ApiExplorerAsset kApiExplorerAssets[] = {
+    {"/assets/node-ui.js", "text/javascript; charset=utf-8", explorer_asset_0, sizeof(explorer_asset_0) - 1},
+    {"/assets/api-explorer.css", "text/css; charset=utf-8", explorer_asset_1, sizeof(explorer_asset_1) - 1},
+    {"/assets/api-explorer.js", "text/javascript; charset=utf-8", explorer_asset_2, sizeof(explorer_asset_2) - 1},
+    {"/assets/api-explorer.json", "application/json; charset=utf-8", explorer_asset_3, sizeof(explorer_asset_3) - 1},
+    {"/assets/service-traffic.css", "text/css; charset=utf-8", explorer_asset_4, sizeof(explorer_asset_4) - 1},
+    {"/assets/service-traffic.js", "text/javascript; charset=utf-8", explorer_asset_5, sizeof(explorer_asset_5) - 1},
+};
+const size_t kApiExplorerAssetCount = sizeof(kApiExplorerAssets) / sizeof(kApiExplorerAssets[0]);
 
 }  // namespace fortis::operations

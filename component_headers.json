@@ -21,6 +21,7 @@
         "app/application.h",
         "app/composition_hooks.h",
         "app/http_listener.h",
+        "app/http_worker_scaling.h",
         "app/https_listener.h",
         "app/module_configs.h",
         "app/probe_routes.h",
@@ -214,12 +215,14 @@
         "operations/token_prices_route.h",
         "operations/release_routes.h",
         "operations/sandbox_control.h",
-        "operations/sandbox_socket.h"
+        "operations/sandbox_socket.h",
+        "operations/service_traffic.h"
       ],
       "private": [
         "operations/benchmark_reports.inc",
         "operations/dashboard_page.inc",
         "operations/telemetry_aggregate.h",
+        "operations/wireguard_gate.h",
         "operations/node_home.inc",
         "operations/node_assets.inc",
         "operations/release_page.inc"

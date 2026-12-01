@@ -50,6 +50,8 @@ struct OperationsRouteContext {
   void* request_cache_context = nullptr;
   ErrorBoard* errors = nullptr;
   bool error_reports_attestation_required = false;
+  const char* wireguard_socket = nullptr;
+  bool wireguard_attestation_required = false;
 };
 
 // CLOCK_MONOTONIC in milliseconds (0 if the clock cannot be read).

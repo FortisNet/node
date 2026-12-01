@@ -1,0 +1,106 @@
+name: Node OS compatibility
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/node-os-compatibility.yml'
+      - 'contracts/**'
+      - 'openapi.native.yaml'
+      - 'src/app/**'
+      - 'src/http/**'
+      - 'src/operations/**'
+      - 'scripts/*native-release.sh'
+      - 'scripts/native_release.py'
+      - 'scripts/verify.py'
+      - 'Dockerfile.native-build'
+      - 'Dockerfile.verify'
+      - 'Makefile'
+      - 'sources.mk'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-os-compatibility-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    name: Upgrade the published Node OS image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: node
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FortisNet/node-os
+          ref: main
+          path: node-os
+          persist-credentials: false
+      - name: Verify and build the candidate node
+        working-directory: node
+        run: |
+          # The shared harness is maintained in Node OS.
+          grep -q 'FORTIS_TEST_MODE' ../node-os/image/test-container.sh
+          make lean-verify
+          ./scripts/build-native-release.sh "compat-${GITHUB_SHA:0:12}" x86_64
+      - name: Sign the test package and install it on published Node OS
+        id: host
+        working-directory: node
+        run: |
+          set -euo pipefail
+          test_keys=$(mktemp -d)
+          trap 'rm -f "$test_keys/private.pem" "$test_keys/public.pem"; rmdir "$test_keys"' EXIT
+          (
+            umask 077
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$test_keys/private.pem"
+          )
+          openssl pkey -in "$test_keys/private.pem" -pubout -out "$test_keys/public.pem"
+          release="$PWD/dist/native-releases/compat-${GITHUB_SHA:0:12}/x86_64"
+          ./scripts/sign-native-release.sh "$release" "$test_keys/private.pem"
+          rm "$test_keys/private.pem"
+          docker pull ghcr.io/fortisnet/node-os:edge
+          host_image=$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/fortisnet/node-os:edge)
+          echo "image=$host_image" >> "$GITHUB_OUTPUT"
+          {
+            echo "Node commit: $(git rev-parse HEAD)"
+            echo "Node OS harness commit: $(git -C ../node-os rev-parse HEAD)"
+            echo "Node OS image: $host_image"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          FORTIS_TEST_MODE=candidate FORTIS_TEST_RELEASE_DIR="$release" \
+            FORTIS_TEST_PUBLIC_KEY="$test_keys/public.pem" \
+            ../node-os/image/test-container.sh "$host_image" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Replay crash-loop rollback on the same image
+        working-directory: node
+        env:
+          HOST_IMAGE: ${{ steps.host.outputs.image }}
+        run: |
+          set -euo pipefail
+          baseline=$(mktemp -d)
+          container=
+          trap 'if [[ -n "$container" ]]; then docker rm "$container" >/dev/null; fi
+                rm -f "$baseline/fortis-node" "$baseline/manifest"; rmdir "$baseline"' EXIT
+          container=$(docker create "$HOST_IMAGE")
+          for file in fortis-node manifest; do
+            docker cp "$container:/usr/share/fortis/node-release/$file" "$baseline/$file"
+          done
+          candidate="$PWD/dist/native-releases/compat-${GITHUB_SHA:0:12}/x86_64"
+          if cmp -s "$baseline/fortis-node" "$candidate/fortis-node"; then
+            echo "The node executable is unchanged. Crash-loop rollback needs two distinct builds." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 ../node-os/tests/post_promotion_rollback_smoke.py \
+            --image "$HOST_IMAGE" --baseline "$baseline" --candidate "$candidate" \
+            --report "$RUNNER_TEMP/rollback.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the rollback report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-os-rollback
+          path: ${{ runner.temp }}/rollback.json
+          retention-days: 14
+          if-no-files-found: ignore

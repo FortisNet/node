@@ -67,21 +67,30 @@ def checkout_provenance():
         return None, None  # Standalone source archives have no Git metadata.
 
 
-def docker(stage, jobs):
+def verification_image():
     recipe = PROJECT / 'Dockerfile.verify'
     tag = 'fortis-node-verify:' + hashlib.sha256(recipe.read_bytes()).hexdigest()[:12]
     if subprocess.run(['docker', 'image', 'inspect', tag], capture_output=True).returncode:
         with recipe.open('rb') as source:
             subprocess.run(['docker', 'build', '-t', tag, '-'], stdin=source, check=True)
-    # The project owns all its generator inputs; nothing is fetched for them.
+    return tag
+
+
+def docker_command():
     command = ['docker', 'run', '--rm', '--init', '-v', f'{PROJECT}:/work',
                '-w', '/work', '-e', 'FORTIS_VERIFY_CONTAINER=1',
                '-e', 'PYTHONDONTWRITEBYTECODE=1']
+    if sys.platform.startswith('linux'):
+        command += ['--user', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp']
+    return command
+
+
+def docker(stage, jobs):
+    tag = verification_image()
+    command = docker_command()
     commit, diff = checkout_provenance()
     if commit:
         command += ['-e', f'FORTIS_VERIFY_COMMIT={commit}', '-e', f'FORTIS_VERIFY_DIFF_SHA256={diff}']
-    if sys.platform.startswith('linux'):
-        command += ['--user', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp']
     return subprocess.run(command + [tag, 'python3', 'scripts/verify.py',
                                     '--stage', stage, '--jobs', str(jobs)]).returncode
 

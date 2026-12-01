@@ -380,13 +380,14 @@ bool send_all_until(int fd, const char* data, size_t length,
 
 
 
-void write_error(int fd, int status, const char* reason, const char* body,
-                 bool head, const timespec& request_start) {
+size_t write_error(int fd, int status, const char* reason, const char* body,
+                   bool head, const timespec& request_start) {
   const HttpResponse response = JsonResponse(status, reason, body);
   ResponseWriter::Write(fd, response, head, request_start);
+  return head ? 0 : response.body_length;
 }
 
-void write_handoff_overload(int fd, bool head, const timespec& request_start) {
+size_t write_handoff_overload(int fd, bool head, const timespec& request_start) {
   // The one response head not built by write_timed_response; it appends the
   // same single Server-Timing line itself (see format_server_timing).
   static constexpr char kHead[] =
@@ -395,7 +396,7 @@ void write_handoff_overload(int fd, bool head, const timespec& request_start) {
       "Retry-After: 1\r\nCache-Control: no-store\r\n";
   static constexpr char kBody[] = "{\"error\":\"OVERLOADED\"}";
   char timing[kServerTimingLineBytes];
-  if (!format_server_timing(request_start, timing, sizeof(timing))) return;
+  if (!format_server_timing(request_start, timing, sizeof(timing))) return 0;
   char response[sizeof(kHead) + kServerTimingLineBytes + 2 + sizeof(kBody)];
   size_t length = sizeof(kHead) - 1;
   memcpy(response, kHead, length);
@@ -422,6 +423,7 @@ void write_handoff_overload(int fd, bool head, const timespec& request_start) {
     timespec deadline{};
     if (make_deadline(&deadline, 100)) transport->Written(transport->Write(response, length, deadline));
   } else send(fd, response, length, flags);
+  return head ? 0 : sizeof(kBody) - 1;
 }
 
 bool safe_header_value(const char* value, size_t maximum, bool allow_empty = false) {
@@ -530,10 +532,16 @@ void audit_request(int descriptor, const char* peer, const char* method, int sta
   }
 }
 
-void report_completion(const HttpCompletionTag& tag, int status) {
+void report_completion(HttpCompletionTag tag, int status,
+                       const HttpResponse* response = nullptr, bool head = false) {
   if (!tag.route || status <= 0) return;
   audit_request(tag.audit_fd, tag.audit_peer, tag.method, status, tag.route);
   if (!tag.hook && !tag.details) return;
+  if (response) {
+    tag.response_bytes = head || status == 204 || status == 304 ? 0 : response->body_length;
+    tag.cache_result = response->cache_result;
+    tag.cached_rows = tag.response_bytes ? response->cached_rows : 0;
+  }
   const double duration = static_cast<double>(elapsed_microseconds(tag.start)) / 1000.0;
   if (tag.hook) fortis::base::FatalBoundary("HTTP completion hook", [&] {
     tag.hook(tag.context, tag.route, status, tag.device_id[0] ? tag.device_id : nullptr, duration);
@@ -1043,16 +1051,12 @@ void ResponseHandoff::WriterLoop(size_t index) {
     // Writer threads never have an active capture; the explicit start makes
     // Server-Timing cover the dispatch, the owner's work or the deferral
     // delay, and the wait for this writer.
-    if (item.ready) {
-      ResponseWriter::Write(item.client, item.response, item.head, item.request_start);
-    } else {
-      const HttpResponse timeout = JsonResponse(504, "Gateway Timeout",
-                                                "{\"error\":\"TIMEOUT\"}");
-      ResponseWriter::Write(item.client, timeout, item.head, item.request_start);
-    }
+    const HttpResponse timeout = JsonResponse(504, "Gateway Timeout", "{\"error\":\"TIMEOUT\"}");
+    const auto& response = item.ready ? item.response : timeout;
+    ResponseWriter::Write(item.client, response, item.head, item.request_start);
     // A reserved socket's final status is known only here; submitted
     // (deferred) responses carry no tag and were reported at dispatch.
-    report_completion(item.completion, item.ready ? item.response.status : 504);
+    report_completion(item.completion, response.status, &response, item.head);
     lock.Lock();
     active_clients_[index] = -1;
     available_.Broadcast();
@@ -1685,6 +1689,7 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
                                     strcmp(match->path, "/stats") == 0 ||
                                     strcmp(match->path, "/benchmark") == 0 ||
                                     strcmp(match->path, "/statsz") == 0 ||
+                                    strcmp(match->path, "/api/v1/:service/traffic") == 0 ||
                                     strcmp(match->path, "/errors") == 0 ||
                                     strcmp(match->path, "/error") == 0 ||
                                     strcmp(match->path, "/errorsz") == 0 ||
@@ -1711,6 +1716,8 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
       capture.completion_.hook = completion_hook_;
       capture.completion_.context = completion_context_;
       capture.completion_.route = match->path;
+      capture.completion_.route_index = match_index;
+      capture.completion_.request_bytes = request.body_length;
       capture.completion_.start = dispatch_start;
     }
     if (audit_fd >= 0) {
@@ -1778,14 +1785,14 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
     }
 
     if (capture.overflow_) {
-      write_error(client, capture.allocation_failed_ ? 503 : 500,
+      capture.completion_.response_bytes = write_error(client, capture.allocation_failed_ ? 503 : 500,
                   capture.allocation_failed_ ? "Service Unavailable" : "Internal Server Error",
                   capture.allocation_failed_ ? "{\"error\":\"UNAVAILABLE\"}" :
                                              "{\"error\":\"RESPONSE_TOO_LARGE\"}", head,
                   dispatch_start);
     } else if (!capture.written_ && !capture.reserved_) {
-      write_error(client, 500, "Internal Server Error", "{\"error\":\"NO_RESPONSE\"}", head,
-                  dispatch_start);
+      capture.completion_.response_bytes = write_error(
+          client, 500, "Internal Server Error", "{\"error\":\"NO_RESPONSE\"}", head, dispatch_start);
     }
     // Every head below goes out through write_timed_response or
     // write_handoff_overload with dispatch_start, so each carries one
@@ -1796,13 +1803,13 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
       transferred = handoff_->Submit(client, capture.response_, capture.head_,
                                      capture.delay_ms_, &dispatch_start);
       if (!transferred) {
-        write_handoff_overload(client, capture.head_, dispatch_start);
+        capture.completion_.response_bytes = write_handoff_overload(client, capture.head_, dispatch_start);
       }
     }
     if (capture.written_ && !capture.overflow_ && !transferred && !capture.deferred_)
       ResponseWriter::Write(client, capture.response_, capture.head_, dispatch_start);
     if (capture.deferred_ && !transferred && !capture.overflow_ && !handoff_)
-      write_handoff_overload(client, capture.head_, dispatch_start);
+      capture.completion_.response_bytes = write_handoff_overload(client, capture.head_, dispatch_start);
     // For a reserved socket the final HTTP status is not known at dispatch
     // time; metrics record route acceptance and elapsed dispatch time only.
     const int status = capture.reserved_ ? 0 :
@@ -1814,7 +1821,10 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
     if (!scraped) {
       router_.RecordMetrics(match_index, status, elapsed_microseconds(dispatch_start));
     }
-    if (!capture.reserved_) report_completion(capture.completion_, status);
+    if (!capture.reserved_) {
+      const bool sent_capture = transferred || (capture.written_ && !capture.overflow_ && !capture.deferred_);
+      report_completion(capture.completion_, status, sent_capture ? &capture.response_ : nullptr, head);
+    }
     return transferred;
   }
   return false;

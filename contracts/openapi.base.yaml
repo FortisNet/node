@@ -13,8 +13,8 @@ info:
 
     All `/v1` operations except enrollment and media require a short-lived device
     bearer token. Obtain it through the attestation challenge and device enrollment
-    flow. This browser documentation is read-only; use a native client or `curl` for
-    authenticated requests. Production enrollment requires Apple App Attest or Play
+    flow. The browser explorer can send public read requests. Use a native
+    client or `curl` for authenticated requests. Production enrollment requires Apple App Attest or Play
     Integrity; development enrollment is private-network only.
 
     Cache-aware responses expose `cache.hit` and `cache.timestamp`. A response may
@@ -33,6 +33,8 @@ tags:
     description: Liveness and public media delivery.
   - name: Device authentication
     description: Device attestation, enrollment and bearer-token rotation.
+  - name: WireGuard
+    description: Optional Node OS peer enrollment for private access to this node's HTTPS service.
   - name: Diagnostics
     description: Privacy-minimized, write-only client crash reports.
   - name: Capabilities
@@ -64,6 +66,203 @@ tags:
 security:
   - deviceBearer: []
 paths:
+  /api/v1/wireguard/peers:
+    post:
+      tags: [WireGuard]
+      operationId: enrollWireGuardPeer
+      summary: Claim an operator-approved WireGuard peer lease
+      description: The device generates a WireGuard key pair locally. The host can require operator approval or delegate enrollment to the authenticated node application. Retrying with the same key returns the same lease without extending it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publicKey]
+              additionalProperties: false
+              properties:
+                publicKey: { type: string, minLength: 44, maxLength: 44 }
+                renew: { type: boolean, description: "True asks for a new term on the lease this device holds with this key. The peer, its address and its session stay. While more than half of the term is left the lease is returned unchanged. Delegated mode only." }
+      responses:
+        '200':
+          description: Peer lease and the public configuration needed to reach this node.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [serverPublicKey, endpoint, address, allowedIps, expiresAtMs]
+                properties:
+                  serverPublicKey: { type: string }
+                  endpoint: { type: string }
+                  address: { type: string }
+                  allowedIps:
+                    type: array
+                    items: { type: string }
+                  expiresAtMs: { type: integer, format: int64 }
+        '400': { description: Invalid enrollment body or public key. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: The device or key has no active operator approval, or browser origin is forbidden. }
+        '404': { description: "The host has not enabled the WireGuard API, or a renewal named a device without a lease." }
+        '409': { description: The host is full or this key is already assigned. }
+        '413': { description: Enrollment body exceeds 128 bytes. }
+        '415': { description: The request body must use application/json. }
+        '429': { description: "The device request quota was exceeded, or the host makes this device wait before its next fresh lease (WIREGUARD_ENROLL_COOLDOWN, with Retry-After)." }
+        '503': { description: The host enrollment service is unavailable or busy. A repeated request with the same key is safe. }
+  /api/v1/wireguard/peers/me:
+    get:
+      tags: [WireGuard]
+      operationId: getOwnWireGuardPeer
+      summary: Read the authenticated device's WireGuard statistics
+      description: Returns the device's lease, allowed IPs, last successful handshake in Unix seconds, current byte and peer-drop counters, and any observed five-minute buckets in the requested history page. Pages are relative to the current bucket. The host can retain up to 72 hours.
+      parameters:
+        - name: page
+          in: query
+          description: Zero is the most recent 24 five-minute buckets.
+          schema: { type: integer, minimum: 0, maximum: 35, default: 0 }
+      responses:
+        '200':
+          description: Statistics belonging to the authenticated device.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deviceId: { type: string }
+                  publicKey: { type: string }
+                  address: { type: string }
+                  allowedIps: { type: array, items: { type: string } }
+                  expiresAtMs: { type: integer, format: int64 }
+                  lastHandshake: { type: integer, format: int64 }
+                  rxBytes: { type: integer, format: int64 }
+                  txBytes: { type: integer, format: int64 }
+                  peerDrops: { type: integer, format: int64 }
+                  keepaliveSeconds: { type: integer }
+                  hasPresharedKey: { type: boolean }
+                  bucketMs: { type: integer }
+                  historyBuckets: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  buckets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startMs: { type: integer, format: int64 }
+                        rxBytes: { type: integer, format: int64 }
+                        txBytes: { type: integer, format: int64 }
+                        peerDrops: { type: integer, format: int64 }
+        '400': { description: Invalid page. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: Browser origin is forbidden. }
+        '404': { description: The authenticated device has no active lease or WireGuard is disabled. }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host statistics are unavailable. }
+    delete:
+      tags: [WireGuard]
+      operationId: revokeOwnWireGuardPeer
+      summary: Remove the authenticated device's WireGuard lease
+      description: Available when the operator delegates peer management to the node application. Repeating the request is safe.
+      responses:
+        '200': { description: The device's lease is absent. }
+        '401': { description: A valid device bearer token is required. }
+        '403': { description: The host requires operator management or browser origin is forbidden. }
+        '404': { description: WireGuard is disabled. }
+        '429': { description: The device request quota was exceeded. }
+        '503': { description: The host enrollment service is unavailable. }
+  /wireguard:
+    get:
+      tags: [WireGuard]
+      operationId: getWireGuardDashboard
+      summary: View the host's aggregate WireGuard dashboard
+      security: []
+      responses:
+        '200': { description: HTML service dashboard. }
+        '503': { description: Host publication unavailable. }
+  /wireguard.json:
+    get:
+      tags: [WireGuard]
+      operationId: getWireGuardPublicStatistics
+      summary: Read aggregate WireGuard statistics and history
+      security: []
+      responses:
+        '200': { description: "Aggregate counters, the current five-minute bucket, and historyPath for the closed buckets. With fewer configured peers than publicMinPeers, traffic and handshake figures are left out and trafficWithheld is true." }
+        '503': { description: Host publication unavailable. }
+  /wireguard-history.json:
+    get:
+      tags: [WireGuard]
+      operationId: getWireGuardPublicHistory
+      summary: Read the closed five-minute buckets of the aggregate WireGuard statistics
+      security: []
+      responses:
+        '200': { description: Up to 863 closed five-minute buckets. Written once per bucket. }
+        '503': { description: Host publication unavailable. }
+  /api/v1/{service}/traffic:
+    get:
+      tags: [System]
+      operationId: serviceTraffic
+      summary: Five-minute traffic statistics for one service
+      description: Public aggregates from registered routes on this node. Up to 72 hours live in memory and reset on restart. A route ID is valid only for the service and process that supplied it. The current bucket is partial. Cache observations cover instrumented routes.
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [prices, news, ai, networks, wallet, cross-chain, stocks, dash-payments]
+        - name: minutes
+          in: query
+          schema: { type: integer, minimum: 15, maximum: 1440, multipleOf: 5, default: 480 }
+        - name: offset
+          in: query
+          description: Minutes before the current bucket. The offset and requested width together cannot exceed 4320 minutes.
+          schema: { type: integer, minimum: 0, maximum: 4305, multipleOf: 5, default: 0 }
+        - name: route
+          in: query
+          description: Optional numeric ID from the response's routes list. Omit to aggregate the service.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Route selectors and five-minute buckets ordered oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bucketMinutes, retentionHours, routes, buckets]
+                properties:
+                  bucketMinutes: { type: integer, example: 5 }
+                  retentionHours: { type: integer, example: 72 }
+                  routes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        method: { type: string }
+                        path: { type: string }
+                  buckets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        startMs: { type: integer, format: int64 }
+                        ok: { type: integer, description: 2xx responses }
+                        error: { type: integer, description: 4xx and 5xx responses }
+                        other: { type: integer }
+                        errorCodes:
+                          type: object
+                          additionalProperties: { type: integer }
+                        otherErrorCodes: { type: integer }
+                        requestBodyBytes: { type: number }
+                        responseBodyBytes: { type: number }
+                        durationUs: { type: number }
+                        cacheHits: { type: integer }
+                        cacheMisses: { type: integer }
+                        cachedRowsServed: { type: number }
+        '400':
+          description: The time window or route ID parameter is invalid.
+        '404':
+          description: The service or requested route does not exist.
   /:
     get:
       tags: [System]

@@ -29,6 +29,8 @@ enum class HttpAdmission : uint8_t {
   AcceptResourceExhaustion, SnapshotAuthorityBusy, ConnectionQueueExpired, Count
 };
 
+enum class HttpCacheResult : uint8_t { Unknown, Hit, Miss };
+
 struct HttpResponse {
   int status = 200;
   const char* reason = "OK";
@@ -59,6 +61,8 @@ struct HttpResponse {
   HttpAdmission admission = HttpAdmission::None;
   unsigned write_timeout_ms = 3000;
   double owner_ms = 0;
+  HttpCacheResult cache_result = HttpCacheResult::Unknown;
+  uint32_t cached_rows = 0;
 };
 
 // Called once per finished response of a matched route other than /metrics,
@@ -83,6 +87,11 @@ struct HttpCompletionTag {
   void* details_context = nullptr;
   int audit_fd = -1;
   char audit_peer[48]{};
+  size_t route_index = SIZE_MAX;
+  size_t request_bytes = 0;
+  size_t response_bytes = 0;
+  HttpCacheResult cache_result = HttpCacheResult::Unknown;
+  uint32_t cached_rows = 0;
 };
 
 // Valid only inside a route handler: notes the device a protected route
@@ -299,9 +308,19 @@ bool ConditionalStructuredResponse(const HttpRequest& request,
 class HttpRouter {
  public:
   // Leave room for all service routes and optional diagnostics together.
-  // On 64-bit targets the fixed Route table uses 6 KiB.
-  static constexpr size_t kMaxRoutes = 128;
-  static constexpr size_t kMetricsOutputCapacity = 64 * 1024;
+  // The fullest configuration (every service, the WireGuard peer routes, the
+  // price snapshot and FORTIS_ENABLE_DIAGNOSTIC_PROBES=1) registers 135
+  // routes; without the diagnostic probes it registers 123. Startup logs the
+  // count, and tests/incoming_https_test.py fails when fewer than 16 entries
+  // would stay free in the fullest configuration. On 64-bit targets the fixed
+  // Route table uses 9 KiB and the counters beside it 6 KiB. Raising this
+  // also raises the bounds that are checked against it: the traffic rings
+  // (operations/service_traffic.h) and the scrape budget below.
+  static constexpr size_t kMaxRoutes = 192;
+  // One /metrics body. 135 routes need 52 KiB of the route budget below when
+  // every counter is saturated (about 385 bytes a route), so a full table of
+  // routes like today's needs about 74 KiB of the 96 KiB.
+  static constexpr size_t kMetricsOutputCapacity = 128 * 1024;
   // RenderPrometheus never needs more than this, even with every counter of
   // every registered route saturated: Add refuses a route that would exceed
   // it. The remaining quarter of kMetricsOutputCapacity is left for the
@@ -343,6 +362,11 @@ class HttpRouter {
   RouteAlias RouteAliasAt(size_t index) const {
     if (index >= route_count_) return {};
     return {routes_[index].method, routes_[index].alias};
+  }
+  RouteAlias RouteTemplateAt(size_t index) const {
+    if (index >= route_count_) return {};
+    const auto& route = routes_[index];
+    return {route.method, route.alias ? route.alias : route.path};
   }
   // One more route template whose handlers run without the route state lock,
   // beside the audited list in Dispatch: for a handler that only enqueues

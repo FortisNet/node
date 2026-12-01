@@ -54,6 +54,22 @@ void registry_capacity_collisions_and_reuse() {
   Require(RegisterHttpTransport(100256, &two) && FindHttpTransport(100256) == &two, "free slot reused after overflow");
   for (int i = 0; i < 256; ++i) if (i != 100) Require(FindHttpTransport(100000 + i) == &one, "unrelated registry entries preserved");
 }
+void registry_grows_only_while_empty() {
+  Transport one, two;
+  struct Cleanup { ~Cleanup() { for (int i = 0; i < 1001; ++i) RegisterHttpTransport(200000 + i, nullptr); } } cleanup;
+  Require(ReserveHttpTransports(1) && ReserveHttpTransports(256), "a reservation within the table changes nothing");
+  Require(RegisterHttpTransport(200000, &one), "register in the default table");
+  Require(!ReserveHttpTransports(1000) && FindHttpTransport(200000) == &one, "a table in use is never replaced");
+  Require(RegisterHttpTransport(200000, nullptr) && ReserveHttpTransports(1000), "an empty table grows");
+  for (int i = 0; i < 1000; ++i) Require(RegisterHttpTransport(200000 + i, &one), "every reserved slot usable");
+  Require(!RegisterHttpTransport(201000, &one), "the larger table is bounded too");
+  Require(ReserveHttpTransports(512), "the table never shrinks");
+  for (int i = 0; i < 1000; ++i) Require(FindHttpTransport(200000 + i) == &one, "every entry found in the larger table");
+  // Two descriptors with the same home slot (they differ by the capacity).
+  Require(RegisterHttpTransport(200007, nullptr) && RegisterHttpTransport(201007, &two), "reuse a freed slot");
+  Require(FindHttpTransport(201007) == &two && !FindHttpTransport(200007), "a shared home slot keeps descriptors apart");
+  Require(!FindHttpTransport(-1) && !FindHttpTransport(205000), "absent descriptors are not found");
+}
 void close_transfers_borrowed_ownership() {
   Registered registered;
   CloseHttpConnection(registered.fd);
@@ -174,6 +190,7 @@ void metadata_head_and_failed_writes() {
 int main() {
   fortis::testing::UnitSuite suite;
   suite.Run("registry capacity/collision/reuse", registry_capacity_collisions_and_reuse);
+  suite.Run("registry growth", registry_grows_only_while_empty);
   suite.Run("borrowed close ownership", close_transfers_borrowed_ownership);
   suite.Run("registry concurrent publication", registry_thread_safety);
   suite.Run("borrowed fragmented parser", borrowed_request_parser);

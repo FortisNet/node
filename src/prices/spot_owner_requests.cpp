@@ -115,10 +115,13 @@ void SpotRequestProcessor::EmitSerialized(size_t index, SpotResolutionCompletion
     return;
   }
   ReportMissingPrices(runtime_.errors, *response);
+  uint32_t cached_rows = 0;
+  for (size_t i = 0; i < response->price_count; ++i)
+    if (response->prices[i].cache_hit) ++cached_rows;
   Release(index);
   if (handle.callback) {
     const SpotProviderOwnerResult result{handle.request_id, handle.status,
-        resolution, content_type, serialized, length};
+        resolution, content_type, serialized, length, cached_rows};
     fortis::base::FatalBoundary("spot completion", [&] { handle.callback(handle.context, result); });
   }
 }

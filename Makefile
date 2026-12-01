@@ -293,10 +293,10 @@ build/resource_snapshot_test: tests/resource_snapshot_test.cpp build/resource_sn
 # Opt-in measurement; timing is evidence, never a correctness threshold.
 test-prereqs: build/mexc_price_test build/price_fallback_warmer_test build/defillama_price_test build/kraken_price_test build/api_telemetry_benchmark
 
-build/api_telemetry_benchmark: tests/api_telemetry_benchmark.cpp build/api_telemetry.o build/price_history_batch_codec.o build/proto_wire.o
+build/api_telemetry_benchmark: tests/api_telemetry_benchmark.cpp build/api_telemetry.o build/service_traffic.o build/price_history_batch_codec.o build/proto_wire.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(filter %.cpp %.o,$^) -o $@
 
-build/api_telemetry_test: tests/api_telemetry_test.cpp build/api_telemetry.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o
+build/api_telemetry_test: tests/api_telemetry_test.cpp build/api_telemetry.o build/service_traffic.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(LINK_INPUTS) -o $@
 build/crash_report_codec_test: tests/crash_report_codec_test.cpp build/crash_report_codec.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
@@ -494,6 +494,17 @@ build/file_descriptor_test: tests/file_descriptor_test.cpp src/base/file_descrip
 build/base_sync_test: tests/base_sync_test.cpp $(FLAGS_STAMP)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/base_sync_test.cpp -o $@
+# The admission gate of the WireGuard host helper is header-only as well.
+build/wireguard_gate_test: tests/wireguard_gate_test.cpp src/operations/wireguard_gate.h $(FLAGS_STAMP)
+	@mkdir -p build
+	$(CXX) $(CPPFLAGS) -Isrc/base -Isrc/operations $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/wireguard_gate_test.cpp -o $@
+# The growth and retirement rule of the HTTP worker pool is header-only; the
+# pool test runs the same rule with real threads.
+build/http_worker_scaling_test: tests/http_worker_scaling_test.cpp src/app/http_worker_scaling.h $(FLAGS_STAMP)
+	@mkdir -p build
+	$(CXX) $(CPPFLAGS) -Isrc/app $(CXXFLAGS) tests/http_worker_scaling_test.cpp -o $@
+build/http_worker_pool_test: tests/http_worker_pool_test.cpp tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 # The ownership helpers are header-only too.
 build/base_ownership_test: tests/base_ownership_test.cpp $(FLAGS_STAMP)
 	@mkdir -p build
@@ -1108,7 +1119,7 @@ build/%.pb.o: proto/generated/fortisnet/intelligence/v1/%.pb.c $(FLAGS_STAMP) | 
 
 test-prereqs: build/ingress_raii_failure_test build/file_descriptor_test build/http_transport_unit_test build/https_tls_unit_test build/https_listener_unit_test build/http_resource_test build/http_boundary_fuzz_test build/incoming_https_fixture
 
-test-prereqs: build/resource_snapshot_test build/error_board_test build/test_support_test build/history_ownership_test build/infrastructure_components_test build/content_components_test build/price_exchange_components_test build/chain_wallet_components_test build/token_group1_test build/token_identity_resolver_test build/token_facet_planner_test build/fixed_string_test build/adapter_factory_test build/price_factory_test build/history_factory_test build/discovery_factory_test build/news_factory_test build/token_factory_test build/address_factory_test build/ai_factory_test build/cross_chain_factory_test build/robinhood_factory_test build/dashpay_factory_test build/factory_contract_test build/chain_id_set_test build/repair_candidates_test build/boundary_value_test build/callable_binding_test build/exception_boundary_test build/cache_contract_test build/sync_scope_unit_test build/http_reply_unit_test build/unicode_contract_test build/app_post_decode_test build/proto_request_reader_test build/query_string_test build/device_transaction_contract_test build/price_snapshot_test build/fortis_node build/fortis_node_probe_test build/fortis_node_price_route_test build/fortis_node_network_route_test build/fortis_node_history_route_test build/fortis_node_combined_price_routes_test build/network_registry_catalog_test build/network_route_unit_test build/network_catalog_concurrency_test build/spot_read_concurrency_test build/outbound_https_test build/provider_lane_test build/provider_execution_test build/provider_execution_coordinator_test build/ohlc_provider_owner_test build/ohlc_cache_policy_test build/price_history_batch_codec_test build/coingecko_price_test build/coingecko_contract_price_test build/jupiter_price_test build/vestige_price_test build/tronscan_price_test build/robinhood_price_test build/kv_store_test build/kv_concurrency_test build/kv_failure_test build/kv_compaction_test build/kv_commit_slots_test build/kv_checksum_test build/kv_compaction_soak build/kv_backup_fixture build/kv_runtime_test build/kv_runtime_concurrency_test build/price_spot_cache_test build/price_series_store_test build/price_history_coverage_test build/price_history_backfill_test build/price_history_backfill_owner_test build/combined_provider_owners_test build/price_provider_batch_test build/price_id_parser_test build/price_spot_query_test build/price_history_query_test build/price_ohlc_query_test build/spot_response_serializer_test build/spot_resolution_test build/spot_provider_owner_test build/evm_proof_test build/device_auth_test build/device_challenge_test build/device_enrollment_test build/device_attestation_foundation_test build/device_rotation_test build/fortis_node_rotation_test build/apple_app_attest_test build/apple_app_attest_release_test build/apple_attest_fixture_tool build/fortis_node_apple_attest_test build/play_integrity_enrollment_test build/fortis_node_play_integrity_test build/http_server_test build/native_config_test build/guest_allocator_metrics_test build/metrics_auth_test build/fortis_node_operations_test build/diagnostic_redaction_test build/api_telemetry_test build/crash_report_codec_test build/operations_pages_test build/fortis_node_discovery_route_test build/base_sync_test build/base_ownership_test build/base_status_test build/base_log_test build/ascii_case_test build/date_parse_test build/wallet_contract_test build/json_document_writer_test build/proto_wire_golden_test build/market_view_test build/token_ref_test build/token_comparison_test build/token_comparison_edges_test build/token_atomicity_test build/token_bittensor_unit_test build/token_robinhood_unit_test build/url_test build/fortis_node_news_route_test build/news_reads_test build/media_get_test build/fortis_node_token_route_test build/fortis_node_address_route_test build/chain_core_test build/sync_request_test build/sync_edges_test build/address_balances_test build/address_insight_test build/address_nfts_test build/tron_token_holdings_test build/address_transfers_test build/transaction_test build/transaction_view_test build/network_overview_test build/token360_test build/token_history_test build/token_page_test build/token_search_test build/bittensor_analytics_test build/price_markets_test build/fortis_node_ai_route_test build/ai_conversation_test build/ai_messages_test build/fortis_node_cross_chain_route_test build/cross_chain_corpus_test build/cross_chain_providers_test build/cross_chain_post_test build/fortis_node_robinhood_route_test build/robinhood_corpus_test build/robinhood_capabilities_test build/robinhood_stock_catalog_test build/robinhood_instrument_test build/robinhood_writes_test build/dashpay_proof_test build/dashpay_resolve_test build/fortis_node_dashpay_route_test build/price_jobs_fixture build/coin_popularity_fixture
+test-prereqs: build/resource_snapshot_test build/error_board_test build/test_support_test build/history_ownership_test build/infrastructure_components_test build/content_components_test build/price_exchange_components_test build/chain_wallet_components_test build/token_group1_test build/token_identity_resolver_test build/token_facet_planner_test build/fixed_string_test build/adapter_factory_test build/price_factory_test build/history_factory_test build/discovery_factory_test build/news_factory_test build/token_factory_test build/address_factory_test build/ai_factory_test build/cross_chain_factory_test build/robinhood_factory_test build/dashpay_factory_test build/factory_contract_test build/chain_id_set_test build/repair_candidates_test build/boundary_value_test build/callable_binding_test build/exception_boundary_test build/cache_contract_test build/sync_scope_unit_test build/http_reply_unit_test build/unicode_contract_test build/app_post_decode_test build/proto_request_reader_test build/query_string_test build/device_transaction_contract_test build/price_snapshot_test build/fortis_node build/fortis_node_probe_test build/fortis_node_price_route_test build/fortis_node_network_route_test build/fortis_node_history_route_test build/fortis_node_combined_price_routes_test build/network_registry_catalog_test build/network_route_unit_test build/network_catalog_concurrency_test build/spot_read_concurrency_test build/outbound_https_test build/provider_lane_test build/provider_execution_test build/provider_execution_coordinator_test build/ohlc_provider_owner_test build/ohlc_cache_policy_test build/price_history_batch_codec_test build/coingecko_price_test build/coingecko_contract_price_test build/jupiter_price_test build/vestige_price_test build/tronscan_price_test build/robinhood_price_test build/kv_store_test build/kv_concurrency_test build/kv_failure_test build/kv_compaction_test build/kv_commit_slots_test build/kv_checksum_test build/kv_compaction_soak build/kv_backup_fixture build/kv_runtime_test build/kv_runtime_concurrency_test build/price_spot_cache_test build/price_series_store_test build/price_history_coverage_test build/price_history_backfill_test build/price_history_backfill_owner_test build/combined_provider_owners_test build/price_provider_batch_test build/price_id_parser_test build/price_spot_query_test build/price_history_query_test build/price_ohlc_query_test build/spot_response_serializer_test build/spot_resolution_test build/spot_provider_owner_test build/evm_proof_test build/device_auth_test build/device_challenge_test build/device_enrollment_test build/device_attestation_foundation_test build/device_rotation_test build/fortis_node_rotation_test build/apple_app_attest_test build/apple_app_attest_release_test build/apple_attest_fixture_tool build/fortis_node_apple_attest_test build/play_integrity_enrollment_test build/fortis_node_play_integrity_test build/http_server_test build/native_config_test build/guest_allocator_metrics_test build/metrics_auth_test build/fortis_node_operations_test build/diagnostic_redaction_test build/api_telemetry_test build/crash_report_codec_test build/operations_pages_test build/fortis_node_discovery_route_test build/base_sync_test build/wireguard_gate_test build/http_worker_scaling_test build/http_worker_pool_test build/base_ownership_test build/base_status_test build/base_log_test build/ascii_case_test build/date_parse_test build/wallet_contract_test build/json_document_writer_test build/proto_wire_golden_test build/market_view_test build/token_ref_test build/token_comparison_test build/token_comparison_edges_test build/token_atomicity_test build/token_bittensor_unit_test build/token_robinhood_unit_test build/url_test build/fortis_node_news_route_test build/news_reads_test build/media_get_test build/fortis_node_token_route_test build/fortis_node_address_route_test build/chain_core_test build/sync_request_test build/sync_edges_test build/address_balances_test build/address_insight_test build/address_nfts_test build/tron_token_holdings_test build/address_transfers_test build/transaction_test build/transaction_view_test build/network_overview_test build/token360_test build/token_history_test build/token_page_test build/token_search_test build/bittensor_analytics_test build/price_markets_test build/fortis_node_ai_route_test build/ai_conversation_test build/ai_messages_test build/fortis_node_cross_chain_route_test build/cross_chain_corpus_test build/cross_chain_providers_test build/cross_chain_post_test build/fortis_node_robinhood_route_test build/robinhood_corpus_test build/robinhood_capabilities_test build/robinhood_stock_catalog_test build/robinhood_instrument_test build/robinhood_writes_test build/dashpay_proof_test build/dashpay_resolve_test build/fortis_node_dashpay_route_test build/price_jobs_fixture build/coin_popularity_fixture
 
 .PHONY: test-prereqs
 test: test-prereqs test-current-contracts
@@ -1260,6 +1271,9 @@ test: test-prereqs test-current-contracts
 	./build/ingress_raii_failure_test
 	./build/file_descriptor_test
 	./build/base_sync_test
+	./build/wireguard_gate_test
+	./build/http_worker_scaling_test
+	./build/http_worker_pool_test
 	./build/base_ownership_test
 	./build/test_support_test
 	python3 tests/quote_contract_expectations_test.py
@@ -1440,7 +1454,12 @@ test-current-contracts: test-prereqs
 	python3 tests/price_spot_mixed_integration_route_test.py build/fortis_node_price_route_test
 	python3 tests/price_ohlc_back_pressure_test.py build/fortis_node_history_route_test
 
-.PHONY: verify lean-verify cppcheck verify-tool-tests
+.PHONY: verify lean-verify cppcheck verify-tool-tests dev-check
+
+AREA ?= docs
+PORT ?= 0
+dev-check:
+	python3 scripts/dev_check.py "$(AREA)" --port "$(PORT)"
 verify:
 	python3 scripts/verify.py
 # Clang build plus lint only; writes build-verify/report-lean.json.
@@ -1500,10 +1519,12 @@ native-release:
 	./scripts/build-native-release.sh "$(VERSION)" aarch64
 
 .PHONY: https-unit-tests https-unit-coverage
-https-unit-tests: build/https_listener_unit_test build/https_tls_unit_test build/http_transport_unit_test
+https-unit-tests: build/https_listener_unit_test build/https_tls_unit_test build/http_transport_unit_test build/http_worker_scaling_test build/http_worker_pool_test
 	./build/https_listener_unit_test
 	./build/https_tls_unit_test
 	./build/http_transport_unit_test
+	./build/http_worker_scaling_test
+	./build/http_worker_pool_test
 https-unit-coverage:
 	python3 scripts/https_unit_coverage.py
 

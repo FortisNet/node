@@ -21,6 +21,8 @@ namespace fortis::auth {
 
 namespace {
 bool g_android_attestation_required = true;
+// Set once at startup, before any worker handles a request.
+void (*device_revoked_hook)(const char* device_id) = nullptr;
 constexpr char kBadRequest[] = "{\"error\":\"BAD_REQUEST\"}";
 
 class JsonReader {
@@ -844,6 +846,7 @@ void handle_revocation(int client, const http::HttpRequest& request, bool, void*
                         policy.rate_limit_cost, policy.rate_limit_remaining);
     return;
   }
+  if (device_revoked_hook) device_revoked_hook(policy.device.id);
   http::HttpResponse response{204, "No Content", "application/json; charset=utf-8", nullptr, 0};
   response.rate_limit_cost = policy.rate_limit_cost;
   response.rate_limit_remaining = policy.rate_limit_remaining;
@@ -913,6 +916,8 @@ DevicePolicyResult authorize_device(const http::HttpRequest& request, uint32_t c
   return policy;
 }
 }  // namespace
+
+void SetDeviceRevokedHook(void (*hook)(const char* device_id)) { device_revoked_hook = hook; }
 
 DevicePolicyResult AuthorizeDeviceRequest(const http::HttpRequest& request, uint32_t cost,
                                           bool attestation_required) {

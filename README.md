@@ -12,6 +12,8 @@ serves prices, token and address views across many blockchains, wallet
 synchronization, news and asynchronous AI conversations.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![CodeQL](https://github.com/FortisNet/node/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/FortisNet/node/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/FortisNet/node/badge)](https://scorecard.dev/viewer/?uri=github.com/FortisNet/node)
 
 > **Status: development.** The current focus is a stable wallet API and
 > predictable updates through Node OS. See the
@@ -104,6 +106,15 @@ The API is described by [contracts/openapi.base.yaml](contracts/openapi.base.yam
 [openapi.native.yaml](openapi.native.yaml) and the schemas in
 [proto/schema/](proto/schema). The node serves the compiled reference at
 `/docs`.
+
+When the host enables the WireGuard pilot, `POST /api/v1/wireguard/peers`
+lets a device claim a lease for its public key. The node authenticates the
+device and applies application enrollment policy. When the host delegates
+peer management, the application can create and remove leases and replace a
+client key by removing the previous lease and requesting a new one. Node OS
+owns the kernel tunnel, stored leases, traffic limits, and the public
+`/wireguard` dashboard.
+[WireGuard host setup and Docker test](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md)
 
 ## Architecture
 
@@ -263,6 +274,11 @@ with both compilers, the checks against the answers pinned in `tests/corpus`
 and the HTTP and TLS replays. The result is
 `build-verify/report.json`: every stage must pass and `inputs_unchanged`
 must be true. `make lean-verify` is a quicker subset for small changes.
+
+For a focused developer check, use `make dev-check AREA=docs`, `AREA=routes`,
+or `AREA=runtime`. To review a page in your browser, use
+`make dev-check AREA=preview`. The Docker preview starts with an empty data
+directory and prints a local URL. [Developer checks](docs/verification.md#focused-developer-checks)
 [docs/verification.md](docs/verification.md) has the details, and
 [docs/sanitizers.md](docs/sanitizers.md) the sanitizer builds.
 

@@ -31,6 +31,11 @@ struct DevicePolicyResult {
 };
 // Applied only by handlers for matched protected routes. Public enrollment
 // and challenge handlers deliberately do not invoke this policy.
+// Called with the device ID after a device was revoked through the API, so a
+// higher layer can end what the device still holds on the host. One hook,
+// set before the workers start. Null clears it.
+void SetDeviceRevokedHook(void (*hook)(const char* device_id));
+
 DevicePolicyResult AuthorizeDeviceRequest(const http::HttpRequest& request, uint32_t cost,
                                           bool attestation_required = false);
 DevicePolicyResult AuthorizeSnapshotDeviceRequest(const http::HttpRequest& request,
