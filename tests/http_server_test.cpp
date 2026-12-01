@@ -119,6 +119,31 @@ std::string dispatch_raw(HttpRouter& router, const char* raw) {
   return response;
 }
 
+// A final "*" matches every path below the segment before it. It is how an
+// application behind the node gets all of its own paths.
+void test_route_rest() {
+  HttpRouter router;
+  assert(router.Add("GET", "/box/:id/*", health_response));
+  assert(router.Add("GET", "/box/:id", path_param_response));
+  assert(router.Add("GET", "/box/:id/fixed", path_param_response));
+  assert(!router.Add("GET", "/box/*/more", health_response));
+  assert(!router.Add("GET", "/box/a*", health_response));
+  assert(!router.Add("GET", "/box/:id/**", health_response));
+  for (const char* below : {"/box/a/", "/box/a/x", "/box/a/x/y/z", "/box/a/x/y/z/", "/box/a/x%2Fy", "/box/a/x?q=1"}) {
+    const auto raw = std::string("GET ") + below + " HTTP/1.1\r\nHost: test\r\n\r\n";
+    const std::string response = dispatch_raw(router, raw.c_str());
+    assert(response.find("HTTP/1.1 200") == 0 && response.find("\r\n\r\n{}") != std::string::npos);
+  }
+  // The path itself, and a route with a literal in that place, are not the rest's.
+  const std::string exact = dispatch_raw(router, "GET /box/a HTTP/1.1\r\nHost: test\r\n\r\n");
+  assert(exact.find("\r\n\r\n{\"id\":\"a\"}") != std::string::npos);
+  const std::string literal = dispatch_raw(router, "GET /box/b/fixed HTTP/1.1\r\nHost: test\r\n\r\n");
+  assert(literal.find("\r\n\r\n{\"id\":\"b\"}") != std::string::npos);
+  assert(dispatch_raw(router, "GET /box HTTP/1.1\r\nHost: test\r\n\r\n").find("HTTP/1.1 404") == 0);
+  assert(dispatch_raw(router, "POST /box/a/x HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n")
+             .find("HTTP/1.1 404") == 0);
+}
+
 void test_route_params() {
   HttpRouter router;
   assert(router.Add("GET", "/v1/:id/longliteral", health_response));
@@ -1693,6 +1718,7 @@ int main() try {
   test_enrollment_route_lock();
   test_probe_route_lock();
   test_route_params();
+  test_route_rest();
   test_prometheus_policy();
   test_prometheus_worst_case_budget();
   test_conditional_responses();

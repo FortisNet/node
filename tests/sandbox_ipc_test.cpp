@@ -12,7 +12,7 @@ using namespace fortis::codec::sandbox;
 namespace io = fortis::operations::sandbox;
 
 int main() try {
-  for (uint8_t operation = 1; operation <= 3; ++operation) {
+  for (uint8_t operation = 1; operation <= kLastOperation; ++operation) {
     for (uint32_t size : {1U, 48U}) {
       const auto header = Encode(false, operation, size);
       uint8_t parsed = 0;
@@ -23,8 +23,14 @@ int main() try {
   }
   uint8_t code = 99;
   uint32_t size = 99;
-  for (auto header : {Encode(false, 0, 1), Encode(false, 4, 1), Encode(false, 1, 0), Encode(false, 1, 16385),
-                      Encode(false, 1, UINT32_MAX), Encode(false, 2, 49), Encode(true, 8, 1), Encode(true, 0, 8193)}) {
+  // Each operation has its own largest body: a request, a job ID, or a job ID and one number.
+  static_assert(kLastOperation == 7 && RequestLimit(1) == 16384 && RequestLimit(2) == 48 && RequestLimit(4) == 69 &&
+                RequestLimit(5) == 69 && RequestLimit(6) == 48 && RequestLimit(7) == 48);
+  static_assert(ReplyLimit(Operation::Status) == 8192 && ReplyLimit(Operation::Output) == 65536 + 256);
+  for (auto header :
+       {Encode(false, 0, 1), Encode(false, 8, 1), Encode(false, 1, 0), Encode(false, 1, 16385),
+        Encode(false, 1, UINT32_MAX), Encode(false, 2, 49), Encode(false, 3, 49), Encode(false, 4, 70),
+        Encode(false, 5, 70), Encode(false, 6, 49), Encode(false, 7, 49), Encode(true, 8, 1), Encode(true, 0, 8193)}) {
     assert(!Decode(header, header[4] == 1, code, size));
     assert(code == 99 && size == 99);
   }
@@ -36,6 +42,14 @@ int main() try {
   }
   assert(Decode(valid, false, code, size) && size == 16384);
   for (uint8_t reply = 0; reply <= 7; ++reply) assert(Decode(Encode(true, reply, 8192), true, code, size));
+  assert(Decode(Encode(false, 4, 69), false, code, size) && Decode(Encode(false, 5, 69), false, code, size));
+  // Only the reply to Output may be larger than 8 KiB, and only as large as one chunk and its status line.
+  const auto chunk = Encode(true, 0, 65536 + 256);
+  assert(Decode(chunk, true, code, size, ReplyLimit(Operation::Output)) && size == 65536 + 256);
+  code = size = 99;
+  assert(!Decode(chunk, true, code, size) && !Decode(chunk, true, code, size, ReplyLimit(Operation::Status)));
+  assert(!Decode(Encode(true, 0, 65536 + 257), true, code, size, ReplyLimit(Operation::Output)));
+  assert(code == 99 && size == 99);
 #ifdef __linux__
   int pair[2]{};
   assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, pair) == 0);

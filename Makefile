@@ -1258,6 +1258,7 @@ test: test-prereqs test-current-contracts
 	./build/http_transport_unit_test
 	./build/native_config_test
 	./build/sandbox_ipc_test
+	./build/sandbox_service_test
 	./build/guest_allocator_metrics_test
 	./build/metrics_auth_test
 	./build/diagnostic_redaction_test tests/corpus/crash_redaction_corpus.json
@@ -1512,6 +1513,10 @@ tests/%.cpp: ;
 build/sandbox_ipc_test: tests/sandbox_ipc_test.cpp build/sandbox_socket.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -pthread -o $@
 test-prereqs: build/sandbox_ipc_test
+# What the sandbox service lets an application answer, and how it names jobs.
+build/sandbox_service_test: tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+test-prereqs: build/sandbox_service_test
 
 .PHONY: native-release
 native-release:
