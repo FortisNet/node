@@ -129,10 +129,11 @@ try {
   console.log('Browser smoke passed: 320px dialog, keyboard focus, traffic buckets, public API runner and /docs.');
 } finally {
   socket?.close();
-  if (chrome.pid && chrome.exitCode === null) {
+  if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
     const exited = new Promise(resolve => chrome.once('exit', resolve));
     chrome.kill();
     await exited;
   }
-  await rm(profile, { recursive: true, force: true });
+  // Chromium helper processes can still write to the profile after the browser exits.
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
