@@ -92,8 +92,10 @@ has its own counters.
 The same data is available at `GET /api/v1/{service}/traffic`. For example,
 `/api/v1/news/traffic?minutes=15` returns three recent buckets. Use a route
 ID from that response to filter further. Each registered route gets at most
-864 slots, allocated on its first request. In total the rings are bounded to
-12 MiB. Each bucket retains up to eight
+864 slots (94.5 KiB), allocated on its first request. The rings of all 135
+routes that the fullest configuration registers take 12.5 MiB; a full route
+table of 192 routes is bounded to 18 MiB
+([resource-budgets.md](resource-budgets.md#enforced-limits)). Each bucket retains up to eight
 distinct HTTP error codes and counts additional codes under **Other**. The
 total error count includes every recorded 4xx and 5xx response.
 

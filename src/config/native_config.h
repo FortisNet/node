@@ -9,11 +9,50 @@
 
 namespace fortis::config {
 
+// Bounds of the connection and worker settings below. src/app checks at
+// compile time that they agree with the listener's own constants.
+constexpr uint32_t kHttpsMaxConnectionsDefault = 256;
+constexpr uint32_t kHttpsMaxConnectionsMin = 64;
+constexpr uint32_t kHttpsMaxConnectionsHardMax = 4096;
+constexpr uint32_t kHttpsMaxConnectionsPerAddressDefault = 224;
+// Connection slots that one client address cannot take unless the operator
+// sets the per-address limit explicitly.
+constexpr uint32_t kHttpsConnectionReserve = 32;
+constexpr uint32_t kHttpWorkersMin = 4;
+constexpr uint32_t kHttpWorkersHardMax = 32;
+// The worker maximum of a host that does not set one: four per processor,
+// at least 8 and at most 32. Extra workers exist only while requests wait,
+// so the figure bounds a burst, not the steady state. The smallest host can
+// double its pool, and a larger one gets room in step with its size.
+constexpr uint32_t AutoHttpMaxWorkers(long processors) {
+  const long wanted = (processors < 1 ? 1 : processors) * 4;
+  return wanted < 8 ? 8 : wanted > static_cast<long>(kHttpWorkersHardMax) ? kHttpWorkersHardMax
+                                                                          : static_cast<uint32_t>(wanted);
+}
+
 struct NativeConfig : ProviderRuntimeConfig {
   // TypeScript PORT defaults to 8788. QEMU development launchers set PORT=8080
   // explicitly to preserve the repository's published probe port.
   uint16_t port = 8788;
   uint16_t health_port = 0;
+  // FORTIS_HTTPS_MAX_CONNECTIONS: how many connections the built-in HTTPS
+  // listener holds at once (TLS and plain redirect connections together), an
+  // integer from 64 to 4096. The queue of admitted requests has the same
+  // size (never below 256), in plain HTTP mode too. Unset or blank keeps
+  // 256. Each connection in use costs memory (docs/native-https.md, "Memory"),
+  // so raising it is the operator's choice.
+  uint32_t https_max_connections = kHttpsMaxConnectionsDefault;
+  // FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS: how many of them one client
+  // address may hold, an integer from 1 to the total. Unset or blank keeps
+  // 224, or the total less 32 when that is smaller: a larger total alone does
+  // not let one address take more than before.
+  uint32_t https_max_connections_per_address = kHttpsMaxConnectionsPerAddressDefault;
+  // FORTIS_HTTP_MAX_WORKERS: the most HTTP workers the pool may run, an
+  // integer from 4 to 32. Four always run; more start while accepted requests
+  // wait and every worker is busy, and retire when unused. Unset or blank
+  // takes the maximum from the machine (AutoHttpMaxWorkers). 4 keeps the
+  // pool fixed.
+  uint32_t http_max_workers = kHttpWorkersMin;
   char kv_dir[1024]{};
   // Read-only controller-owned public snapshots; absent on unmanaged/native guest runs.
   char release_status_dir[1024]{"/deployment"};

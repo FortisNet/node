@@ -13,6 +13,7 @@
 #include <cstring>
 #include <errno.h>
 #include <fcntl.h>
+#include <new>
 #include <netinet/in.h>
 #include <poll.h>
 #include <stdio.h>
@@ -47,23 +48,75 @@ static_assert(CONFIG_LIBPOSIX_FDTAB_MAXFDS > CONFIG_LWIP_NUM_TCPCON,
 
 namespace {
 
-struct HttpWorkerContext {
-  HttpWorkerPool* pool = nullptr;
-  size_t index = 0;
-};
+constexpr size_t kHttpWorkerStackBytes = 256 * 1024;
 
-void* http_worker(void* opaque) {
-  auto* context = static_cast<HttpWorkerContext*>(opaque);
+uint64_t MonotonicMs(const timespec& time) {
+  return static_cast<uint64_t>(time.tv_sec) * 1000 + static_cast<uint64_t>(time.tv_nsec) / 1000000;
+}
+
+uint64_t MonotonicNowMs() {
+  timespec now{};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return MonotonicMs(now);
+}
+
+// Joins the workers that have retired. The caller holds pool->mutex. A
+// retired worker marked its slot under this mutex as its last locked step,
+// so it no longer needs the mutex and the join only waits for its return.
+void ReapRetiredHttpWorkers(HttpWorkerPool* pool, size_t except) {
+  for (size_t i = 0; i < kHttpWorkerHardMax; ++i)
+    if (i != except && pool->slots[i] == HttpWorkerSlot::Exited && pool->workers[i].Join())
+      pool->slots[i] = HttpWorkerSlot::Empty;
+}
+
+// Waits for work, for shutdown or, while the pool is above its minimum, for
+// the end of the scaler's window. Returns false when this worker must leave:
+// the pool is stopping, or the scaler retired it (its slot is then Exited).
+bool AwaitHttpWork(HttpWorkerPool* pool, size_t index, fortis::base::UniqueLock& lock) {
+  for (;;) {
+    if (pool->stopping) return false;
+    if (pool->count != 0) return true;
+    if (pool->running <= kHttpWorkerCount) {
+      pool->available.Wait(lock);
+      continue;
+    }
+    const uint64_t now = MonotonicNowMs();
+    const size_t retired = pool->scaler.TakeRetirements(pool->running - pool->retiring, pool->busy, 0, now);
+    pool->retiring += retired;
+    if (pool->retiring > 0) {
+      --pool->retiring;
+      --pool->running;
+      // At most one retired thread stays unjoined: each one that leaves joins
+      // those that left before it. Growth and StopHttpWorkers join the last.
+      ReapRetiredHttpWorkers(pool, index);
+      pool->slots[index] = HttpWorkerSlot::Exited;
+      if (retired > 1) pool->available.Broadcast();
+      return false;
+    }
+    const uint64_t review = pool->scaler.NextReviewMs();
+    const uint64_t wait_ms = review > now ? review - now : 1;
+    timespec deadline{};
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += static_cast<time_t>(wait_ms / 1000);
+    deadline.tv_nsec += static_cast<long>(wait_ms % 1000) * 1000000;
+    if (deadline.tv_nsec >= 1000000000) {
+      ++deadline.tv_sec;
+      deadline.tv_nsec -= 1000000000;
+    }
+    (void)pool->available.WaitUntil(lock, deadline);
+  }
+}
+
+void http_worker(HttpWorkerContext* context) {
   HttpWorkerPool* pool = context->pool;
   for (;;) {
     fortis::base::UniqueLock lock(pool->mutex);
-    while (pool->count == 0 && !pool->stopping)
-      pool->available.Wait(lock);
-    if (pool->stopping && pool->count == 0) return nullptr;
+    if (!AwaitHttpWork(pool, context->index, lock)) return;
     PendingConnection connection = pool->pending[pool->head];
     pool->pending[pool->head] = PendingConnection{};
-    pool->head = (pool->head + 1) % kPendingConnectionCapacity;
+    pool->head = (pool->head + 1) % pool->pending_capacity;
     --pool->count;
+    ++pool->busy;
     pool->active_clients[context->index] = connection.client;
     lock.Unlock();
 
@@ -71,67 +124,137 @@ void* http_worker(void* opaque) {
     const bool transferred = router->Dispatch(connection.client, connection.remote_ip, &connection.accepted);
     lock.Lock();
     pool->active_clients[context->index] = -1;
+    --pool->busy;
     const bool stopping = pool->stopping;
     lock.Unlock();
     if (!transferred)
       http::CloseHttpConnection(connection.client);
-    if (stopping) return nullptr;
+    if (stopping) return;
   }
-  return nullptr;
+}
+
+// Starts one worker in a free slot. The caller holds pool->mutex.
+bool StartHttpWorker(HttpWorkerPool* pool) {
+  ReapRetiredHttpWorkers(pool, kHttpWorkerHardMax);
+  size_t slot = 0;
+  while (slot < kHttpWorkerHardMax && pool->slots[slot] != HttpWorkerSlot::Empty) ++slot;
+  if (slot == kHttpWorkerHardMax) return false;
+  pool->contexts[slot] = {pool, slot};
+  pool->active_clients[slot] = -1;
+  if (!pool->workers[slot].Start(http_worker, &pool->contexts[slot], kHttpWorkerStackBytes)) return false;
+  pool->slots[slot] = HttpWorkerSlot::Running;
+  ++pool->running;
+  return true;
 }
 
 }  // namespace
 
+bool ConfigureHttpWorkers(HttpWorkerPool* pool, size_t pending_capacity, size_t max_workers) {
+  if (pending_capacity < kPendingConnectionCapacity || pending_capacity > kPendingConnectionHardMax ||
+      max_workers < kHttpWorkerCount || max_workers > kHttpWorkerHardMax)
+    return false;
+#ifdef FORTIS_UNIKRAFT
+  // The guest's socket table is sized at build time for the default pipeline
+  // (the static assertion above); a larger one has no sockets to use.
+  if (pending_capacity != kPendingConnectionCapacity || max_workers != kHttpWorkerCount) return false;
+#endif
+  fortis::base::LockGuard lock(pool->mutex);
+  if (pool->running != 0 || pool->count != 0) return false;
+  if (pending_capacity != pool->pending_capacity) {
+    std::unique_ptr<PendingConnection[]> ring;
+    if (pending_capacity > kPendingConnectionCapacity) {
+      ring.reset(new (std::nothrow) PendingConnection[pending_capacity]);
+      if (!ring) return false;
+    }
+    pool->extended_pending = std::move(ring);
+    pool->pending = pool->extended_pending ? pool->extended_pending.get() : pool->default_pending;
+    pool->pending_capacity = pending_capacity;
+    pool->head = 0;
+  }
+  pool->max_workers = max_workers;
+  return true;
+}
+
 size_t StartHttpWorkers(HttpWorkerPool* pool) {
-  static HttpWorkerContext contexts[kHttpWorkerCount];
-  pthread_attr_t attributes;
-  if (pthread_attr_init(&attributes) != 0) return 0;
-  if (pthread_attr_setstacksize(&attributes, 256 * 1024) != 0) {
-    pthread_attr_destroy(&attributes);
+  fortis::base::UniqueLock lock(pool->mutex);
+  pool->scaler.Configure({kHttpWorkerCount, pool->max_workers, pool->idle_retire_ms}, MonotonicNowMs());
+  for (size_t i = 0; i < kHttpWorkerHardMax; ++i) {
+    pool->active_clients[i] = -1;
+    pool->slots[i] = HttpWorkerSlot::Empty;
+  }
+  pool->running = pool->busy = pool->retiring = 0;
+  // The workers wait for this mutex until every permanent worker has started.
+  while (pool->running < kHttpWorkerCount) {
+    if (StartHttpWorker(pool)) continue;
+    pool->stopping = true;
+    pool->available.Broadcast();
+    lock.Unlock();
+    for (auto& worker : pool->workers) worker.Join();
+    lock.Lock();
+    for (auto& slot : pool->slots) slot = HttpWorkerSlot::Empty;
+    pool->running = 0;
     return 0;
   }
-  size_t started = 0;
-  for (size_t i = 0; i < kHttpWorkerCount; ++i) pool->active_clients[i] = -1;
-  for (size_t i = 0; i < kHttpWorkerCount; ++i) {
-    contexts[i] = {pool, i};
-    const int result = (pool->workers[i].StartEntry<http_worker>(&contexts[i], &attributes) ? 0 : -1);
-    if (result != 0) {
-      pthread_attr_destroy(&attributes);
-      fortis::base::UniqueLock lock(pool->mutex);
-      pool->stopping = true;
-      pool->available.Broadcast();
-      lock.Unlock();
-      for (size_t j = 0; j < started; ++j) pool->workers[j].Join();
-      pool->started = 0;
-      return 0;
-    }
-    ++started;
-    pool->started = started;
+  return pool->running;
+}
+
+bool QueueHttpConnection(HttpWorkerPool* pool, int client, const char* remote_ip) {
+  if (pool->stopping || pool->count == pool->pending_capacity) return false;
+  PendingConnection& pending = pool->pending[(pool->head + pool->count) % pool->pending_capacity];
+  pending.client = client;
+  clock_gettime(CLOCK_MONOTONIC, &pending.accepted);
+  snprintf(pending.remote_ip, sizeof(pending.remote_ip), "%s", remote_ip ? remote_ip : "");
+  ++pool->count;
+  // With the default maximum the pool never grows and nothing below starts
+  // or keeps a thread; the scaler only records what it saw.
+  const size_t staying = pool->running - pool->retiring;
+  pool->scaler.Observe(staying, pool->busy, pool->count);
+  if (pool->scaler.ShouldGrow(staying, pool->busy, pool->count)) {
+    // Keep a worker that was about to retire before starting another thread.
+    if (pool->retiring > 0) --pool->retiring;
+    else (void)StartHttpWorker(pool);
   }
-  pthread_attr_destroy(&attributes);
-  return started;
+  pool->available.Signal();
+  return true;
 }
 
 void StopHttpWorkers(HttpWorkerPool* pool) {
-  int queued_clients[kPendingConnectionCapacity];
-  size_t queued_count = 0;
-  fortis::base::UniqueLock lock(pool->mutex);
-  pool->stopping = true;
-  while (pool->count) {
-    PendingConnection& connection = pool->pending[pool->head];
-    queued_clients[queued_count++] = connection.client;
-    connection = PendingConnection{};
-    pool->head = (pool->head + 1) % kPendingConnectionCapacity;
-    --pool->count;
+  // Queued connections are closed outside the mutex, a bounded batch at a
+  // time, whatever capacity was configured. No worker takes one meanwhile:
+  // a worker that sees `stopping` leaves without reading the queue.
+  constexpr size_t kBatch = 64;
+  bool joinable[kHttpWorkerHardMax]{};
+  for (bool first = true;; first = false) {
+    int queued_clients[kBatch];
+    size_t queued_count = 0;
+    fortis::base::UniqueLock lock(pool->mutex);
+    pool->stopping = true;
+    while (pool->count && queued_count < kBatch) {
+      PendingConnection& connection = pool->pending[pool->head];
+      queued_clients[queued_count++] = connection.client;
+      connection = PendingConnection{};
+      pool->head = (pool->head + 1) % pool->pending_capacity;
+      --pool->count;
+    }
+    if (first) {
+      for (size_t i = 0; i < kHttpWorkerHardMax; ++i) {
+        if (pool->active_clients[i] >= 0 && pool->slots[i] == HttpWorkerSlot::Running)
+          shutdown(pool->active_clients[i], SHUT_RDWR);
+        joinable[i] = pool->slots[i] != HttpWorkerSlot::Empty;
+      }
+      pool->available.Broadcast();
+    }
+    lock.Unlock();
+    for (size_t i = 0; i < queued_count; ++i) http::CloseHttpConnection(queued_clients[i]);
+    if (queued_count < kBatch) break;
   }
-  for (size_t i = 0; i < kHttpWorkerCount; ++i)
-    if (pool->active_clients[i] >= 0) shutdown(pool->active_clients[i], SHUT_RDWR);
-  pool->available.Broadcast();
-  const size_t started = pool->started;
-  lock.Unlock();
-  for (size_t i = 0; i < queued_count; ++i) http::CloseHttpConnection(queued_clients[i]);
-  for (size_t i = 0; i < started; ++i) pool->workers[i].Join();
-  pool->started = 0;
+  // `stopping` is set: no worker starts or retires any more, so the set of
+  // threads to join is final.
+  for (size_t i = 0; i < kHttpWorkerHardMax; ++i)
+    if (joinable[i]) pool->workers[i].Join();
+  fortis::base::LockGuard lock(pool->mutex);
+  for (auto& slot : pool->slots) slot = HttpWorkerSlot::Empty;
+  pool->running = pool->busy = pool->retiring = 0;
 }
 
 namespace {
@@ -292,7 +415,7 @@ bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* t
     if (!inet_ntop(AF_INET, &peer.sin_addr, remote_ip, sizeof(remote_ip)))
       remote_ip[0] = '\0';
     fortis::base::UniqueLock lock(worker_pool.mutex);
-    if (worker_pool.count == kPendingConnectionCapacity) {
+    if (!QueueHttpConnection(&worker_pool, client, remote_ip)) {
       lock.Unlock();
       api_telemetry.NoteAdmission(http::HttpAdmission::ConnectionQueue);
       worker_pool.router->NoteEarlyRequestRefusal(503);
@@ -300,20 +423,12 @@ bool RunAcceptLoop(int server, HttpWorkerPool* pool, operations::ApiTelemetry* t
       close(client);
       continue;
     }
-    const size_t tail = (worker_pool.head + worker_pool.count) % kPendingConnectionCapacity;
-    worker_pool.pending[tail].client = client;
-    clock_gettime(CLOCK_MONOTONIC, &worker_pool.pending[tail].accepted);
-    snprintf(worker_pool.pending[tail].remote_ip,
-             sizeof(worker_pool.pending[tail].remote_ip), "%s", remote_ip);
-    ++worker_pool.count;
-    worker_pool.available.Signal();
   }
   auto& clock = fortis::base::SystemClock();
   const auto deadline = clock.MonotonicMs() + kHttpDrainMs;
   while (clock.MonotonicMs() < deadline) {
     fortis::base::UniqueLock lock(pool->mutex);
-    bool idle = pool->count == 0;
-    for (int client : pool->active_clients) idle = idle && client < 0;
+    const bool idle = pool->count == 0 && pool->busy == 0;
     lock.Unlock();
     if (idle && !responses.HasPending()) break;
     (void)poll(nullptr, 0, 10);

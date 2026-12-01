@@ -15,6 +15,14 @@ built from.
 
 ### Added
 
+- **Connection and worker ceilings as settings.** `FORTIS_HTTPS_MAX_CONNECTIONS`
+  (default 256, at most 4,096), `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS`
+  (default 224) and `FORTIS_HTTP_MAX_WORKERS` (4 to 32). Four workers always
+  run. The pool starts more while requests wait and retires them when they
+  are unused. Without the setting the maximum is four per processor, at
+  least 8 and at most 32. `FORTIS_HTTP_MAX_WORKERS=4` keeps the fixed pool.
+  [docs/native-https.md](docs/native-https.md#connection-and-worker-ceilings)
+  states the ranges and what a connection costs in memory.
 - **A wallet contract test** (`tests/wallet_contract_test.cpp`) pinning what
   the wallet application needs from the node's formatting: millisecond
   fields are written as integer literals, and dates go out as ISO 8601 to

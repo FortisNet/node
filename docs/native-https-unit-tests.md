@@ -67,6 +67,13 @@ failures. The results use no production suppression and no failure baseline.
 - Global and per-peer upload and connection limits, accept fairness, worker
   queue saturation and shutdown, and application admission. Isolated health
   still succeeds.
+- Configured connection ceilings: the range checks, the table sizes that
+  follow from a ceiling, and the total, per-address and rate-table bounds
+  at a raised ceiling. The transport registry grows only while it is empty.
+- The worker pool (`http_worker_scaling_test`, `http_worker_pool_test`): no
+  growth while the minimum suffices, growth under a backlog up to the
+  maximum, retirement of unused workers, reuse of their slots, and a stop
+  while extra workers run.
 - Nonblocking reads and writes, reactor backpressure, idle and frame
   deadlines, ordered reuse, failed writes, request ownership through handoff
   and shutdown, and exactly 100 requests before a persistent TLS connection

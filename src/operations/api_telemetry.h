@@ -22,7 +22,8 @@ namespace fortis::operations {
  * counts only — never a URL, body or device identifier in clear.
  *
  * Bounds TypeScript does not have: at most kMaxRoutes distinct route
- * templates (the router's fixed table is smaller), kMaxRoutesPerMinute per
+ * templates (only API-scope templates are interned, and the router registers
+ * fewer of those than this), kMaxRoutesPerMinute per
  * slot, and kMaxDevicesPerMinute distinct devices per slot. Beyond the device
  * bound a slot's client count stops growing (a lower bound); devices are kept
  * as 64-bit hashes. Database operation timings (TypeScript

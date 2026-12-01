@@ -340,6 +340,23 @@ Ingress::~Ingress() {
                 static_cast<unsigned long long>(protocol_refusals));
 }
 
+bool Ingress::Configure(const HttpsLimits& limits) {
+  if (limits.max_connections < HttpsLimits::kMinConnections || limits.max_connections > HttpsLimits::kMaxConnections ||
+      limits.max_connections_per_address == 0 || limits.max_connections_per_address > limits.max_connections)
+    return false;
+  if (std::any_of(connections.begin(), connections.end(), [](const auto& connection) { return connection != nullptr; }))
+    return false;
+  // Every connection registers its transport, so the registry needs one entry
+  // per slot. It only grows: a smaller limit keeps the default table.
+  if (!http::ReserveHttpTransports(limits.max_connections)) return false;
+  connections = std::vector<std::unique_ptr<Connection>>(limits.max_connections);
+  rates = std::vector<Rate>(limits.max_connections * kRateEntriesPerConnection);
+  per_client_connections = limits.max_connections_per_address;
+  application_requests = limits.max_connections - kConnectionReserve;
+  handshakes = HandshakeLimit(limits.max_connections);
+  return true;
+}
+
 bool Ingress::Reload() {
   size_t free_slot = generations.size();
   for (size_t i = 0; i < generations.size(); ++i)
@@ -519,25 +536,17 @@ void Ingress::Dispatch(Connection& connection) {
     if (!health->Dispatch(connection.fd, connection.peer.c_str())) connection.Finish();
     return;
   }
-  size_t application_requests = 0;
+  size_t admitted = 0;
   for (const auto& other : connections)
-    if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++application_requests;
+    if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++admitted;
   base::LockGuard lock(pool->mutex);
-  if (application_requests >= kApplicationRequests || pool->count == kPendingConnectionCapacity || pool->stopping) {
-    Answer(connection, 503, "Service Unavailable");
-    return;
-  }
+  // The worker reads reactor_response only after this lock is released.
   connection.reactor_response = false;
-  auto& pending = pool->pending[(pool->head + pool->count) % kPendingConnectionCapacity];
-  pending.client = connection.fd;
-  if (connection.peer.size() >= sizeof(pending.remote_ip)) {
+  if (admitted >= application_requests || connection.peer.size() >= INET_ADDRSTRLEN ||
+      !QueueHttpConnection(pool, connection.fd, connection.peer.c_str())) {
+    connection.reactor_response = true;
     Answer(connection, 503, "Service Unavailable");
-    return;
   }
-  memcpy(pending.remote_ip, connection.peer.c_str(), connection.peer.size() + 1);
-  clock_gettime(CLOCK_MONOTONIC, &pending.accepted);
-  ++pool->count;
-  pool->available.Signal();
 }
 
 void Ingress::Advance(Connection& connection) {
@@ -618,7 +627,7 @@ void Ingress::Accept(int server, bool encrypted) {
       }
       if (connections[i]->peer == address) ++count;
     }
-    if (free_slot == connections.size() || count >= kPerClientConnections) {
+    if (free_slot == connections.size() || count >= per_client_connections) {
       ++rejected;
       continue;
     }
@@ -637,7 +646,7 @@ void Ingress::ScheduleHandshakes(uint64_t now) {
     if (connection && connection->phase == Phase::Handshake) ++active;
   // Admit oldest first. Queued sockets have no TLS buffers yet and share
   // the original absolute handshake deadline, including time in this queue.
-  while (active < kHandshakes) {
+  while (active < handshakes) {
     Connection* oldest = nullptr;
     for (const auto& connection : connections) {
       if (!connection || connection->phase != Phase::QueuedHandshake || connection->deadline <= now) continue;
@@ -681,10 +690,9 @@ bool Ingress::Run(AdmissionGate* gate) {
     const uint64_t now = now_ms();
     Reap(now);
     ScheduleHandshakes(now);
-    // Spell out the full capacity: Cppcheck 2.13 loses the +3 in a
-    // std::array template argument. Keep the real bound compiler-checked.
-    static_assert(kConnections + 3 == 259);
-    std::array<pollfd, 259> sockets{};
+    // The poll set is a member: its size follows the configured limit and it
+    // stays off the reactor's stack.
+    sockets.assign(connections.size() + 3, pollfd{});
     sockets[0] = {gate ? gate->Listener(listener) : listener, POLLIN, 0};
     sockets[1] = {redirect.get(), POLLIN, 0};
     sockets[2] = {completions.ReadFd(), POLLIN, 0};
@@ -721,13 +729,24 @@ bool Ingress::Run(AdmissionGate* gate) {
     }
     if (sockets[0].revents & POLLIN) Accept(sockets[0].fd, true);
     if (!ShutdownRequested() && (sockets[1].revents & POLLIN)) Accept(redirect.get(), false);
+    size_t handshake_steps = 0;
     for (size_t i = 0; i < connections.size() && !ShutdownRequested(); ++i) {
       auto& connection = connections[i];
       if (!connection || connection->phase == Phase::QueuedHandshake || connection->phase == Phase::Dispatched ||
           connection->phase == Phase::Finished)
         continue;
       // Try pending decrypted/retained bytes even without a socket event.
-      if (sockets[i + 3].revents || connection->HasBufferedInput()) Advance(*connection);
+      if (!sockets[i + 3].revents && !connection->HasBufferedInput()) continue;
+      const bool handshake = connection->phase == Phase::Handshake;
+      Advance(*connection);
+      // A handshake step can cost milliseconds of private-key work, and a
+      // raised connection total allows up to kMaxHandshakes of them in one
+      // turn. Take waiting clients from the listener after every kHandshakes
+      // steps, as often as a turn did when 32 was the limit, so that the
+      // kernel's accept queue does not overflow meanwhile. A connection
+      // accepted here only waits in its slot: its poll entry of this turn is
+      // empty, and it has no input yet.
+      if (handshake && ++handshake_steps % kHandshakes == 0 && !ShutdownRequested()) Accept(sockets[0].fd, true);
     }
   }
   // The reactor has stopped reading and accepting. Workers and response
@@ -751,9 +770,15 @@ bool Ingress::Run(AdmissionGate* gate) {
 HttpsListener::HttpsListener() : impl_(std::make_unique<https_detail::Ingress>()) {}
 HttpsListener::~HttpsListener() = default;
 bool HttpsListener::Enabled() { return !https_detail::environment("FORTIS_HTTPS_CERT_DIR").empty(); }
-bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& health) {
+bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& health, const HttpsLimits& limits) {
   if (impl_->started) return false;
   impl_->started = true;
+  try {
+    if (!impl_->Configure(limits)) return false;
+  } catch (const std::bad_alloc&) {
+    base::LogError("https", "Ingress allocation failed");
+    return false;
+  }
   impl_->listener = listener;
   impl_->pool = &pool;
   impl_->health = &health;
@@ -783,7 +808,9 @@ bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& 
     if (impl_->challenges.get() < 0) return false;
   }
   impl_->ready = true;
-  base::LogInfo("https", "Native HTTP/1.1 TLS ingress enabled; connections=256 handshakes=32 uploads=32");
+  base::LogInfo("https",
+                "Native HTTP/1.1 TLS ingress enabled; connections=%zu per_address=%zu handshakes=%zu uploads=%zu",
+                impl_->connections.size(), impl_->per_client_connections, impl_->handshakes, https_detail::kUploads);
   return true;
 }
 bool HttpsListener::Run(AdmissionGate* gate) {

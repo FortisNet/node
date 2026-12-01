@@ -11,6 +11,7 @@ from email.utils import parsedate_to_datetime
 import http.client
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -23,6 +24,38 @@ import tempfile
 import time
 from tls_ca import create_certificates, free_port
 import public_price_device_probe as device_probe
+
+
+# The node registers its routes in one fixed table (HttpRouter::kMaxRoutes in
+# src/http/http_server.h) and stops at startup when a route does not fit. This
+# test starts it with every service and the diagnostic probes, which is the
+# fullest table a test can build. Two groups of routes are still missing here:
+# the three WireGuard peer routes, which need the host's helper socket on
+# Linux, and the price snapshot route (FORTIS_PRICE_SNAPSHOT_ENABLED=1).
+ROUTES_NOT_REGISTERED_HERE = 4
+ROUTE_TABLE_RESERVE = 16
+# A long route template with every counter saturated, in /metrics bytes.
+METRICS_BYTES_PER_ROUTE = 512
+
+
+def check_route_table(log):
+    found = re.search(r'HTTP routes: registered=(\d+) capacity=(\d+) metrics_bytes=(\d+) metrics_budget=(\d+)', log)
+    assert found, 'the node did not log its route table (see "HTTP routes:" in src/app/server.cpp)'
+    registered, capacity, metrics_bytes, metrics_budget = map(int, found.groups())
+    fullest = registered + ROUTES_NOT_REGISTERED_HERE
+    free = capacity - fullest
+    assert free >= ROUTE_TABLE_RESERVE, (
+        f'The HTTP route table is nearly full: {registered} routes are registered with the diagnostic probes, '
+        f'{fullest} in the fullest configuration, and the table holds {capacity}. {free} entries would stay '
+        f'free, fewer than the {ROUTE_TABLE_RESERVE} this test requires. Raise HttpRouter::kMaxRoutes in '
+        'src/http/http_server.h together with the budgets that depend on it (the static_assert in '
+        'src/operations/service_traffic.h and docs/resource-budgets.md), or remove a route.')
+    needed = (ROUTES_NOT_REGISTERED_HERE + ROUTE_TABLE_RESERVE) * METRICS_BYTES_PER_ROUTE
+    assert metrics_budget - metrics_bytes >= needed, (
+        f'The /metrics budget is nearly full: the registered routes need {metrics_bytes} of {metrics_budget} '
+        f'bytes, which leaves less than the {needed} bytes that {ROUTES_NOT_REGISTERED_HERE + ROUTE_TABLE_RESERVE} '
+        'more routes may need. Raise HttpRouter::kMetricsOutputCapacity in src/http/http_server.h.')
+    print(f'route table: {registered} registered here, {fullest} in the fullest configuration, {capacity} capacity')
 
 
 def main():
@@ -131,6 +164,7 @@ def main():
                     time.sleep(0.03)
             else:
                 raise AssertionError('ingress did not start')
+            check_route_table((root / 'server.log').read_text())
             checks = []
             with socket.create_connection(('127.0.0.1', port), timeout=.2) as public:
                 try:

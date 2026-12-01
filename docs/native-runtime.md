@@ -101,6 +101,7 @@ The node is one process. It needs no root privileges, no Linux capabilities and 
 | CA bundle | `FORTIS_CA_BUNDLE_PATH`: PEM file used to verify providers. The executable can use the system bundle when this is unset. Restart the node after replacing the file |
 | Service controls | All eight services default to on. Use the startup settings or `--disable-service ID` before the port. See [service IDs and routes](node-home.md#service-list) |
 | HTTPS | `FORTIS_HTTPS_CERT_DIR` and related variables ([native-https.md](native-https.md#configuration)) |
+| Capacity | `FORTIS_HTTPS_MAX_CONNECTIONS`, `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` and `FORTIS_HTTP_MAX_WORKERS`: optional ceilings for a host that serves many clients at once, with the memory each connection costs ([native-https.md](native-https.md#connection-and-worker-ceilings)) |
 | Secrets | Provider keys as environment variables or as private key files, for example `FORTIS_COINGECKO_API_KEY_FILE` and `ANTHROPIC_API_KEY_PATH`. Never build them into an image |
 | Release and health reports | `FORTIS_RELEASE_STATUS_DIR` (default `/deployment`): optional read-only directory written by the host ([node-updates.md](node-updates.md)) |
 | Mode | `NODE_ENV` and `ATTESTATION_MODE` select development or production policy |
@@ -166,11 +167,29 @@ the replacement key.
 
 Node OS sets the delegation flag and retains operator controls. A host block
 prevents a device from re-enrolling. In the application, distinguish a missing
-or expired lease, an operator refusal, and an unavailable helper. A request
-waits up to 750 ms for the helper. After a request times out, the node
-answers `503 WIREGUARD_UNAVAILABLE` at once for the next two seconds and then
-lets one request try the helper again, so a stalled helper holds at most one
-HTTP worker at a time. An enrollment that timed out may still have been
-applied. Repeat it with the same key to read the lease. WireGuard
-connection timeouts alone do not distinguish those outcomes.
+or expired lease, an operator refusal, and an unavailable helper. At most two requests wait for the helper at the same time, each up to
+750 ms, and further requests get `503 WIREGUARD_UNAVAILABLE` at once. After a
+request times out, the node answers `503` at once for two seconds and then
+lets one request try the helper again. Only that request can end the pause,
+so a stalled helper holds at most two HTTP workers at first and one afterwards.
+An enrollment that timed out may still have been applied. Repeat it with the
+same key to read the lease.
+
+To keep a lease past its deadline in delegated mode, send the enrollment
+with `"renew": true` and the key of the current lease. The peer keeps its
+address and its WireGuard session, and the reply carries the new
+`expiresAtMs`. While more than half of the lease time is left, the reply is
+the unchanged lease, so a client can ask on every start. A renewal for a
+device without a lease returns `404`, and one the host refuses returns `403`.
+
+In delegated mode the host can make a device wait between two fresh leases.
+The enrollment then returns `429 WIREGUARD_ENROLL_COOLDOWN` with `Retry-After`.
+Repeating an enrollment for a lease the device already holds is never delayed.
+When a device is revoked through `POST /v1/devices/revoke`, the node asks the
+host to end that device's lease in either mode. This is best effort. The
+lease also ends at its own deadline.
+
+`/wireguard.json` holds the current counters and the current five-minute
+bucket. `/wireguard-history.json` holds the closed buckets and changes once
+per bucket.
 [WireGuard host setup and limits](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md)

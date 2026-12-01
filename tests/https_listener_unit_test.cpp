@@ -405,6 +405,52 @@ void accept_connection_limits_and_batch() {
   Require(value->accepted == 65, "remaining connections serviced by later batches");
 }
 
+void configured_connection_limits() {
+  using fortis::app::HttpsLimits;
+  auto defaults = ingress();
+  Require(defaults->connections.size() == 256 && defaults->per_client_connections == 224 &&
+              defaults->application_requests == 224 && defaults->rates.size() == 512 && defaults->handshakes == 32,
+          "an unconfigured ingress has the limits every host had");
+  Require(defaults->Configure(HttpsLimits{}) && defaults->connections.size() == 256 && defaults->rates.size() == 512 &&
+              defaults->per_client_connections == 224 && defaults->application_requests == 224 &&
+              defaults->handshakes == 32,
+          "the default limits change no table");
+  // One eighth of the connection total, from 32 to 256 handshakes at a time.
+  using fortis::app::https_detail::HandshakeLimit;
+  Require(HandshakeLimit(64) == 32 && HandshakeLimit(256) == 32 && HandshakeLimit(263) == 32 &&
+              HandshakeLimit(264) == 33 && HandshakeLimit(512) == 64 && HandshakeLimit(1024) == 128 &&
+              HandshakeLimit(2047) == 255 && HandshakeLimit(2048) == 256 && HandshakeLimit(4096) == 256,
+          "the handshake limit follows the connection total between its floor and its cap");
+  for (const HttpsLimits refused : {HttpsLimits{63, 1}, HttpsLimits{4097, 224}, HttpsLimits{256, 0}, HttpsLimits{256, 257}})
+    Require(!defaults->Configure(refused) && defaults->connections.size() == 256, "limits outside their range refused");
+  Require(defaults->Configure(HttpsLimits{64, 64}) && defaults->connections.size() == 64 &&
+              defaults->application_requests == 32 && defaults->rates.size() == 128 && defaults->handshakes == 32,
+          "the smallest ceiling keeps the handshake reserve and the 32 handshakes");
+  defaults->connections[0] = std::make_unique<Connection>(fortis::base::FileDescriptor{}, "peer", nullptr);
+  Require(!defaults->Configure(HttpsLimits{}), "tables are never resized under a connection");
+
+  TcpListener listener;
+  auto value = ingress();
+  Require(value->Configure(HttpsLimits{1024, 300}) && value->connections.size() == 1024 &&
+              value->rates.size() == 2048 && value->application_requests == 992 && value->handshakes == 128,
+          "a raised ceiling sizes the connection and rate tables and the handshake limit");
+  // The per-address limit holds below the total: 300 of 1,024 slots.
+  for (size_t i = 0; i < 300; ++i) value->connections[i] = std::make_unique<Connection>(fortis::base::FileDescriptor{}, "127.0.0.1", nullptr);
+  const int denied = listener.Connect(); listener.Ready(); value->Accept(listener.fd, false); close(denied);
+  Require(value->accepted == 0 && value->rejected == 1, "configured per-address ceiling enforced");
+  value->connections[0].reset();
+  const int allowed = listener.Connect(); listener.Ready(); value->Accept(listener.fd, false); close(allowed);
+  Require(value->accepted == 1, "a freed slot admits the address again");
+  // The total: other addresses fill the table past the old ceiling of 256.
+  for (auto& connection : value->connections)
+    if (!connection) connection = std::make_unique<Connection>(fortis::base::FileDescriptor{}, "other", nullptr);
+  const int full = listener.Connect(); listener.Ready(); value->Accept(listener.fd, false); close(full);
+  Require(value->accepted == 1 && value->rejected == 2, "configured total ceiling enforced");
+  // More distinct addresses than the old rate table of 512 are all served.
+  for (unsigned i = 0; i < 2048; ++i) Require(value->RateAllowed("10.1." + std::to_string(i / 256) + "." + std::to_string(i % 256), 1000), "rate state per address");
+  Require(!value->RateAllowed("10.2.0.0", 1000), "the rate table stays bounded");
+}
+
 void challenge_files_and_redirects() {
   TemporaryDirectory directory; const fs::path root(directory.path());
   std::ofstream(root / "valid") << "proof";
@@ -457,6 +503,7 @@ int main() {
   suite.Run("fragmented/pipelined frames", fragmented_request_and_pipeline);
   suite.Run("incomplete/oversized/EOF frames", incomplete_and_oversized_frames);
   suite.Run("connection caps/accept fairness", accept_connection_limits_and_batch);
+  suite.Run("configured connection limits", configured_connection_limits);
   suite.Run("ACME/redirect filesystem policy", challenge_files_and_redirects);
   suite.Run("orchestrator-owned listeners", inherited_listeners);
   return suite.Finish("https_listener_unit_test");

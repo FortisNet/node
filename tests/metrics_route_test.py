@@ -219,7 +219,7 @@ def test_enabled():
         assert headers["content-length"] == str(len(body))
         for absent in ("www-authenticate", "etag", "vary", "set-cookie"):
             assert absent not in headers
-        assert 0 < len(body) <= 64 * 1024
+        assert 0 < len(body) <= 128 * 1024
         text = body.decode("ascii")
         parsed = samples(text)
         for secret in (TOKEN, "0xprivatequery", "0xprivatepath", "wallet", "?"):

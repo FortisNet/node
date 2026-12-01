@@ -82,6 +82,7 @@ paths:
               additionalProperties: false
               properties:
                 publicKey: { type: string, minLength: 44, maxLength: 44 }
+                renew: { type: boolean, description: "True asks for a new term on the lease this device holds with this key. The peer, its address and its session stay. While more than half of the term is left the lease is returned unchanged. Delegated mode only." }
       responses:
         '200':
           description: Peer lease and the public configuration needed to reach this node.
@@ -101,12 +102,12 @@ paths:
         '400': { description: Invalid enrollment body or public key. }
         '401': { description: A valid device bearer token is required. }
         '403': { description: The device or key has no active operator approval, or browser origin is forbidden. }
-        '404': { description: The host has not enabled the WireGuard API. }
+        '404': { description: "The host has not enabled the WireGuard API, or a renewal named a device without a lease." }
         '409': { description: The host is full or this key is already assigned. }
         '413': { description: Enrollment body exceeds 128 bytes. }
         '415': { description: The request body must use application/json. }
-        '429': { description: The device request quota was exceeded. }
-        '503': { description: The host enrollment service is unavailable. }
+        '429': { description: "The device request quota was exceeded, or the host makes this device wait before its next fresh lease (WIREGUARD_ENROLL_COOLDOWN, with Retry-After)." }
+        '503': { description: The host enrollment service is unavailable or busy. A repeated request with the same key is safe. }
   /api/v1/wireguard/peers/me:
     get:
       tags: [WireGuard]
@@ -184,7 +185,16 @@ paths:
       summary: Read aggregate WireGuard statistics and history
       security: []
       responses:
-        '200': { description: Aggregate counters and up to 864 five-minute buckets. }
+        '200': { description: "Aggregate counters, the current five-minute bucket, and historyPath for the closed buckets. With fewer configured peers than publicMinPeers, traffic and handshake figures are left out and trafficWithheld is true." }
+        '503': { description: Host publication unavailable. }
+  /wireguard-history.json:
+    get:
+      tags: [WireGuard]
+      operationId: getWireGuardPublicHistory
+      summary: Read the closed five-minute buckets of the aggregate WireGuard statistics
+      security: []
+      responses:
+        '200': { description: Up to 863 closed five-minute buckets. Written once per bucket. }
         '503': { description: Host publication unavailable. }
   /api/v1/{service}/traffic:
     get:

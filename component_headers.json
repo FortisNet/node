@@ -21,6 +21,7 @@
         "app/application.h",
         "app/composition_hooks.h",
         "app/http_listener.h",
+        "app/http_worker_scaling.h",
         "app/https_listener.h",
         "app/module_configs.h",
         "app/probe_routes.h",
@@ -221,6 +222,7 @@
         "operations/benchmark_reports.inc",
         "operations/dashboard_page.inc",
         "operations/telemetry_aggregate.h",
+        "operations/wireguard_gate.h",
         "operations/node_home.inc",
         "operations/node_assets.inc",
         "operations/release_page.inc"

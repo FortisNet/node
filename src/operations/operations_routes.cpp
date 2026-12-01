@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include "ownership.h"
 #include <atomic>
+#include <charconv>
 #include <array>
 #include <string_view>
 #include "exception_boundary.h"
@@ -24,6 +25,7 @@
 #include <sys/un.h>
 #include "device_policy_step.h"
 #include "token_json.h"
+#include "wireguard_gate.h"
 #endif
 #include <sys/statvfs.h>
 #include <sys/stat.h>
@@ -54,32 +56,22 @@ namespace {
 constexpr char kWireGuardSocket[] = "/run/fortis-wireguard/control.sock";
 
 // A request waits up to kWireGuardReplyMs for the host helper, on one of the
-// few HTTP workers. When the helper accepts a request and does not answer
-// (it is stopped, or busy for seconds), the next requests would each hold a
-// worker that long. After one such timeout, requests fail at once for
-// kWireGuardPauseMs, then a single request tries the helper again.
+// few HTTP workers. WireGuardGate decides who may wait (wireguard_gate.h).
 constexpr int kWireGuardReplyMs = 750;
-constexpr int64_t kWireGuardPauseMs = 2000;
-std::atomic<int64_t> wireguard_retry_at_ms{0};
+WireGuardGate wireguard_gate;
 
 int64_t monotonic_ms() {
   timespec now{};
   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
-  // Never zero: zero means that the helper answered last time.
-  return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000 + 1;
+  return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
 }
 
 std::string_view request_wireguard(const char* operation, const char* device, std::string_view value,
                                    char* reply, size_t capacity) {
-  int64_t retry_at = wireguard_retry_at_ms.load();
-  if (retry_at) {
-    const int64_t now = monotonic_ms();
-    // The exchange lets one caller through when the pause ends. The others
-    // keep failing fast until that caller has its answer.
-    if (now < retry_at || !wireguard_retry_at_ms.compare_exchange_strong(retry_at, now + kWireGuardPauseMs)) return {};
-  }
+  const auto pass = wireguard_gate.Enter(monotonic_ms());
+  if (!pass.admitted) return {};
+  auto outcome = WireGuardGate::Outcome::kNotSent;
   const int socket_fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-  if (socket_fd < 0) return {};
   sockaddr_un address{};
   address.sun_family = AF_UNIX;
   memcpy(address.sun_path, kWireGuardSocket, sizeof(kWireGuardSocket));
@@ -87,20 +79,25 @@ std::string_view request_wireguard(const char* operation, const char* device, st
   const int length = snprintf(command, sizeof(command), "%s %s %.*s", operation, device,
                               static_cast<int>(value.size()), value.empty() ? "" : value.data());
   ssize_t received = 0;
-  if (length > 0 && static_cast<size_t>(length) < sizeof(command) &&
+  if (socket_fd >= 0 && length > 0 && static_cast<size_t>(length) < sizeof(command) &&
       connect(socket_fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 &&
       send(socket_fd, command, static_cast<size_t>(length), MSG_NOSIGNAL) == length) {
     pollfd ready{socket_fd, POLLIN, 0};
     if (poll(&ready, 1, kWireGuardReplyMs) > 0 && (ready.revents & POLLIN))
       received = recv(socket_fd, reply, capacity, MSG_TRUNC);
-    // An absent socket or a refused connection fails at once and needs no pause.
-    wireguard_retry_at_ms.store(received > 0 ? 0 : monotonic_ms() + kWireGuardPauseMs);
-  } else {
-    wireguard_retry_at_ms.store(0);
+    outcome = received > 0 ? WireGuardGate::Outcome::kAnswered : WireGuardGate::Outcome::kTimedOut;
   }
-  close(socket_fd);
+  if (socket_fd >= 0) close(socket_fd);
+  wireguard_gate.Leave(pass, outcome, monotonic_ms());
   return received > 0 && static_cast<size_t>(received) < capacity
       ? std::string_view(reply, static_cast<size_t>(received)) : std::string_view{};
+}
+
+// The device was revoked and can no longer authenticate. Its tunnel ends
+// too. Best effort: the lease also has its own deadline.
+void forget_wireguard_peer(const char* device) {
+  char reply[32]{};
+  (void)request_wireguard("forget", device, {}, reply, sizeof(reply));
 }
 
 void handle_wireguard_peer(const http::HttpRequest& request, http::HttpReply& reply, void* opaque) {
@@ -145,17 +142,36 @@ void handle_wireguard_peer(const http::HttpRequest& request, http::HttpReply& re
   const auto* body = codec::tj::Parse(arena, reinterpret_cast<const uint8_t*>(request.body), request.body_length);
   const auto* key = codec::tj::Get(body, "publicKey");
   constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  if (!codec::tj::IsObject(body) || body->count != 1 || !codec::tj::IsString(key) || key->length != 44 ||
+  // An optional "renew": true asks for a new term on the lease the device
+  // holds, without a new peer. Nothing else may be in the body.
+  const auto* renew = codec::tj::Get(body, "renew");
+  if (!codec::tj::IsObject(body) || body->count != (renew ? 2U : 1U) || (renew && !codec::tj::IsBool(renew)) ||
+      !codec::tj::IsString(key) || key->length != 44 ||
       key->text[43] != '=' || std::string_view(key->text, 43).find_first_not_of(alphabet) != std::string_view::npos)
     return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
   char buffer[512]{};
-  const auto answer = request_wireguard("enroll", policy.device.id, std::string_view(key->text, key->length),
+  const bool renewing = renew && renew->type == codec::tj::Type::kTrue;
+  const auto answer = request_wireguard(renewing ? "renew" : "enroll", policy.device.id, std::string_view(key->text, key->length),
                                         buffer, sizeof(buffer));
   if (answer.starts_with('{') && answer.back() == '}') return respond(200, "OK", buffer);
   if (answer == "INVALID") return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
+  if (answer == "MISSING") return respond(404, "Not Found", R"({"error":"WIREGUARD_PEER_NOT_FOUND"})");
   if (answer == "DENIED") return respond(403, "Forbidden", R"({"error":"WIREGUARD_APPROVAL_REQUIRED"})");
   if (answer == "FULL") return respond(409, "Conflict", R"({"error":"WIREGUARD_PEER_LIMIT"})");
   if (answer == "CONFLICT") return respond(409, "Conflict", R"({"error":"WIREGUARD_KEY_IN_USE"})");
+  if (answer.starts_with("COOLDOWN ")) {
+    // The host makes a device wait between two fresh leases. It names the seconds left.
+    auto response = http::JsonResponse(429, "Too Many Requests", R"({"error":"WIREGUARD_ENROLL_COOLDOWN"})");
+    unsigned seconds = 0;
+    const auto digits = answer.substr(9);
+    const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), seconds);
+    response.retry_after = parsed.ec == std::errc{} && seconds && seconds <= 86400 ? seconds : 60;
+    response.rate_limit_cost = policy.rate_limit_cost;
+    response.rate_limit_remaining = policy.rate_limit_remaining;
+    response.cache_control = "no-store";
+    reply.Send(response);
+    return;
+  }
   std::string host;
   if (CopyHostPage("wireguard.json", &host) && host.starts_with(R"({"enabled":false)"))
     return respond(404, "Not Found", R"({"error":"WIREGUARD_DISABLED"})");
@@ -1438,6 +1454,7 @@ bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* 
     if (!router.Add("POST", "/api/v1/wireguard/peers", handle_wireguard_peer, context) ||
         !router.Add("GET", "/api/v1/wireguard/peers/me", handle_wireguard_peer, context) ||
         !router.Add("DELETE", "/api/v1/wireguard/peers/me", handle_wireguard_peer, context)) return false;
+    auth::SetDeviceRevokedHook(forget_wireguard_peer);
   }
 #endif
   if (!context->started_monotonic_ms) context->started_monotonic_ms = StatusMonotonicMs();
