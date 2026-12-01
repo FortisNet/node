@@ -15,7 +15,7 @@ namespace fortis::operations {
 // Memory: a ring is kRetention slots of 112 bytes, 96,768 bytes, allocated on
 // the route's first recorded request and kept until the process exits. The
 // rings in use are therefore bounded by the routes that are registered, not
-// by the table: 13,063,680 bytes (12.5 MiB) if each of the 135 routes of the
+// by the table: 14,708,736 bytes (14 MiB) if each of the 152 routes of the
 // fullest configuration has served a request. The static_assert below bounds
 // a full route table instead, 192 rings or 18,579,456 bytes, so that a larger
 // table or a larger slot has to restate the figure here and in

@@ -8,6 +8,7 @@
 #include "provider_runtime_config.h"
 #include "device_enrollment.h"
 #include "exchange_config.h"
+#include "sandbox_service.h"
 #include "probe_routes.h"
 
 namespace fortis::config { struct NativeConfig; }
@@ -23,6 +24,7 @@ struct ModuleConfigs {
   exchange::CrossChainConfig cross_chain;
   exchange::RobinhoodConfig robinhood;
   exchange::DashPayConfig dashpay;
+  operations::SandboxServiceConfig sandbox;
   ProbeRoutesConfig probes;
 };
 
@@ -36,6 +38,7 @@ void BuildDeviceEnrollmentConfig(const config::NativeConfig& config, auth::Devic
 void BuildCrossChainConfig(const config::NativeConfig& config, exchange::CrossChainConfig* out);
 void BuildRobinhoodConfig(const config::NativeConfig& config, exchange::RobinhoodConfig* out);
 void BuildDashPayConfig(const config::NativeConfig& config, exchange::DashPayConfig* out);
+void BuildSandboxConfig(const config::NativeConfig& config, operations::SandboxServiceConfig* out);
 void BuildProbeRoutesConfig(const config::NativeConfig& config, ProbeRoutesConfig* out);
 
 }  // namespace fortis::app

@@ -61,6 +61,7 @@ paths:
               - cross-chain
               - stocks
               - dash-payments
+              - sandbox
       responses:
         '200':
           description: Service state and operation templates.

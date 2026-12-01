@@ -209,7 +209,8 @@ void wire_operations(operations::OperationsRouteContext& operations, operations:
   operations.services = {planes.price.has_value(), planes.news.has_value(),
                          planes.address.has_value(), planes.ai.has_value(),
                          planes.cross_chain.has_value(), planes.robinhood.has_value(),
-                         planes.dashpay.has_value(), config.network_catalog_enabled};
+                         planes.dashpay.has_value(), config.network_catalog_enabled,
+                         planes.sandbox.has_value()};
   if (auto* view = planes.price ? planes.price->snapshot_view() : nullptr) {
     operations.price_snapshot_context = view;
     operations.sample_price_snapshot = [](void* context, int64_t now) {

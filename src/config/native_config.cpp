@@ -818,6 +818,41 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
     config->native_dashpay_canary = true;
   }
+  const char* sandbox_canary = lookup(context, "FORTIS_NATIVE_SANDBOX_CANARY");
+  if (sandbox_canary && *sandbox_canary && strcmp(sandbox_canary, "0") != 0) {
+    if (strcmp(sandbox_canary, "1") != 0) {
+      set_error(error, error_capacity, "Invalid environment: FORTIS_NATIVE_SANDBOX_CANARY must be 0 or 1");
+      return false;
+    }
+    config->native_sandbox_canary = true;
+  }
+  struct SandboxPath {
+    const char* name;
+    char* target;
+    size_t capacity;
+  };
+  const SandboxPath sandbox_paths[] = {
+      {"FORTIS_SANDBOX_SOCKET", config->sandbox_socket, sizeof(config->sandbox_socket)},
+      {"FORTIS_SANDBOX_SPOOL", config->sandbox_spool, sizeof(config->sandbox_spool)}};
+  for (const SandboxPath& path : sandbox_paths) {
+    const char* text = lookup(context, path.name);
+    if (!text || !*text) continue;
+    const size_t length = strnlen(text, path.capacity);
+    if (length >= path.capacity || text[0] != '/' || strstr(text, "/../") || strstr(text, "//")) {
+      set_error(error, error_capacity, "Invalid environment: a sandbox path must be absolute and normalized");
+      return false;
+    }
+    memcpy(path.target, text, length + 1);
+  }
+  const char* sandbox_grant = lookup(context, "FORTIS_SANDBOX_GRANT_TOKEN");
+  if (sandbox_grant && *sandbox_grant) {
+    const size_t length = strnlen(sandbox_grant, sizeof(config->sandbox_grant_token));
+    if (length < 16 || length >= sizeof(config->sandbox_grant_token)) {
+      set_error(error, error_capacity, "Invalid environment: FORTIS_SANDBOX_GRANT_TOKEN must be 16 to 128 characters");
+      return false;
+    }
+    memcpy(config->sandbox_grant_token, sandbox_grant, length + 1);
+  }
   return true;
 }
 

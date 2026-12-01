@@ -9,6 +9,26 @@ built from.
 
 ### Added
 
+- **Sandbox service.** The node rents out sandboxes:
+  `POST /api/v1/sandbox/sandboxes` creates one, the owner uploads
+  applications with `PUT .../applications/APP`, and every path below
+  `/sandbox/SANDBOX/APP/` is answered by the application, which runs on the
+  host under gVisor without a network
+  ([docs/sandbox-control.md](docs/sandbox-control.md#the-sandbox-service)).
+  It is the ninth service: on by default, switched with
+  `--disable-service sandbox`, with a page at `/sandbox` that charts its
+  traffic. A grant token stands in for payment, and without one nobody can
+  create a sandbox.
+- The router matches every path below a route that ends in `/*`.
+- **Sandbox client: output, extension, removal and features.**
+  `fortis-node sandbox SOCKET output|extend|remove|features` read a job's
+  output from a position, extend a running job's time limit, delete a
+  finished job and ask a broker what it supports
+  ([docs/sandbox-control.md](docs/sandbox-control.md)). They need the
+  broker of a FortisNet Node OS that has these operations; an older broker
+  answers `bad_request`. The node still has no public route that runs a
+  workload.
+
 - The node as a public repository: the C++23 server, its tests, its release
   build and its documentation. It was developed privately and is published
   here without its earlier history.

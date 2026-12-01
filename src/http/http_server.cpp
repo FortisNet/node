@@ -1278,9 +1278,12 @@ bool valid_route_pattern(const char* path) {
           ++params > kHttpMaxPathParams) return false;
       for (size_t i = 0; i < length; ++i)
         if (!route_param_char(segment[i + 1], i == 0)) return false;
+    } else if (end - segment == 1 && *segment == '*') {
+      // "*" as the last segment matches every path below the one before it.
+      if (*end) return false;
     } else {
       for (const char* p = segment; p < end; ++p)
-        if (*p == ':') return false;
+        if (*p == ':' || *p == '*') return false;
     }
     segment = *end ? end + 1 : end;
     if (*end && !*segment) return false;
@@ -1339,6 +1342,11 @@ bool route_path_matches(const char* pattern, const char* path,
     const char* b_end = strchr(b, '/');
     if (!a_end) a_end = a + strlen(a);
     if (!b_end) b_end = b + strlen(b);
+    // A final "*" takes the rest of the path, slashes and an empty rest
+    // included. It captures nothing (the handler reads the request's
+    // target) and adds no specificity, so every route with a literal or a
+    // parameter in that place is preferred.
+    if (a_end - a == 1 && *a == '*' && !*a_end) return true;
     if (a == a_end || b == b_end)
       return a == a_end && b == b_end && !*a_end && !*b_end;
     if (*a == ':') {

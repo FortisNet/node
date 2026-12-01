@@ -397,6 +397,32 @@ int main() try {
   assert(!load(oversized_metrics, 1, &config, error));
   assert(strstr(error, "METRICS_TOKEN"));
 
+  // The sandbox service is off unless asked for, and nobody can create a
+  // sandbox until a grant token is set.
+  assert(load(blank_metrics, 1, &config, error));
+  assert(!config.native_sandbox_canary && config.sandbox_grant_token[0] == '\0' &&
+         strcmp(config.sandbox_socket, "/run/fortis-sandbox/node.sock") == 0 &&
+         strcmp(config.sandbox_spool, "/var/lib/fortis-sandbox-spool") == 0);
+  const Entry sandbox_on[] = {{"FORTIS_NATIVE_SANDBOX_CANARY", "1"},
+                              {"FORTIS_SANDBOX_SOCKET", "/run/other/node.sock"},
+                              {"FORTIS_SANDBOX_SPOOL", "/var/lib/other-spool"},
+                              {"FORTIS_SANDBOX_GRANT_TOKEN", "a-grant-token-of-28-chars"}};
+  assert(load(sandbox_on, 4, &config, error));
+  assert(config.native_sandbox_canary && strcmp(config.sandbox_socket, "/run/other/node.sock") == 0 &&
+         strcmp(config.sandbox_spool, "/var/lib/other-spool") == 0 &&
+         strcmp(config.sandbox_grant_token, "a-grant-token-of-28-chars") == 0);
+  const Entry sandbox_off[] = {{"FORTIS_NATIVE_SANDBOX_CANARY", "0"}};
+  assert(load(sandbox_off, 1, &config, error) && !config.native_sandbox_canary);
+  const std::string long_grant(129, 'g');
+  const Entry bad_sandbox[][1] = {{{"FORTIS_NATIVE_SANDBOX_CANARY", "2"}},      {{"FORTIS_SANDBOX_SOCKET", "relative.sock"}},
+                                  {{"FORTIS_SANDBOX_SOCKET", "/run/../x.sock"}}, {{"FORTIS_SANDBOX_SPOOL", "/var//spool"}},
+                                  {{"FORTIS_SANDBOX_GRANT_TOKEN", "too-short"}}, {{"FORTIS_SANDBOX_GRANT_TOKEN", long_grant.c_str()}}};
+  for (const auto& bad : bad_sandbox) {
+    assert(!load(bad, 1, &config, error));
+    assert(strstr(error, "FORTIS_NATIVE_SANDBOX_CANARY") || strstr(error, "sandbox path") ||
+           strstr(error, "FORTIS_SANDBOX_GRANT_TOKEN"));
+  }
+
   puts("native startup config defaults, overrides, and invalid-value matrix passed");
 } catch (...) {
   return fortis::test::ReportException();

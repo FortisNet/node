@@ -195,6 +195,16 @@ struct NativeConfig : ProviderRuntimeConfig {
   // Unset, blank or 0 leaves it absent. This is not a public production
   // switch.
   bool native_dashpay_canary = false;
+  // FORTIS_NATIVE_SANDBOX_CANARY=1 registers the sandbox routes (POST
+  // /sandbox, /sandbox/:sandbox and below). Unset, blank or 0 leaves them
+  // absent. This is not a public production switch.
+  bool native_sandbox_canary = false;
+  // FORTIS_SANDBOX_SOCKET and FORTIS_SANDBOX_SPOOL: the host broker's socket
+  // and the directory for program files. FORTIS_SANDBOX_GRANT_TOKEN, 16 to
+  // 128 characters: who presents it may create a sandbox. Without it nobody can.
+  char sandbox_socket[256] = "/run/fortis-sandbox/node.sock";
+  char sandbox_spool[256] = "/var/lib/fortis-sandbox-spool";
+  char sandbox_grant_token[129]{};
 };
 
 // This intentionally covers only settings used by current native routes. It

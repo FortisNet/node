@@ -194,7 +194,7 @@ struct Service {
   const char* details;
 };
 
-std::array<Service, 8> service_entries(const NodeServices& services) {
+std::array<Service, 9> service_entries(const NodeServices& services) {
   return {{
       {services.prices, "prices", "Price discovery", "Prices, history, market candles and token discovery.",
        "/prices",
@@ -229,6 +229,12 @@ std::array<Service, 8> service_entries(const NodeServices& services) {
       {services.payments, "dash-payments", "Dash payments", "Resolve Dash payment names.", "/dash-payments",
        "FortisWallet uses this service to look up a Dash payment name and verify the recipient's "
        "identity on Dash Platform. The wallet uses a DashPay contact channel to obtain payment details."},
+      {services.sandbox, "sandbox", "Sandboxes", "Isolated places where agents run their own applications.",
+       "/sandbox",
+       "An agent rents a sandbox, uploads a program and gets an address for it. The program runs on this "
+       "host in isolation, without a network, and answers requests that the node forwards to it. Each "
+       "sandbox has a page that lists the applications it offers. The traffic below covers the sandbox "
+       "API and every call to an application."},
   }};
 }
 
@@ -737,7 +743,9 @@ void handle_service_api(int client, const http::HttpRequest& request, bool head,
     out.Text(",\"operations\":[");
     bool comma = false;
     for (size_t i = 0; service.enabled && i < context->router->RouteCount(); ++i) {
-      const auto route = context->router->RouteAliasAt(i);
+      // A route's public form: its canonical alias, or its own path when it
+      // was registered under /api/v1 directly, as the sandbox routes are.
+      const auto route = context->router->RouteTemplateAt(i);
       if (!in_service(route.path, service)) continue;
       if (comma) out.Byte(',');
       comma = true;

@@ -11,6 +11,7 @@
 #include "coin_popularity.h"
 #include "cross_chain_service.h"
 #include "dashpay_service.h"
+#include "sandbox_service.h"
 #include "discovery_service.h"
 #include "kv_expiry_sweeper.h"
 #include "kv_store.h"
@@ -90,6 +91,7 @@ struct PlaneOptions {
   bool cross_chain = false;
   bool robinhood = false;
   bool dashpay = false;
+  bool sandbox = false;
   bool ai = false;
   // Loopback fixture servers do not share CoinGecko's anonymous quota.
   bool coingecko_loopback = false;
@@ -147,6 +149,7 @@ struct ModuleOwners {
   std::optional<exchange::CrossChainService> cross_chain;
   std::optional<exchange::RobinhoodService> robinhood;
   std::optional<exchange::DashPayService> dashpay;
+  std::optional<operations::SandboxService> sandbox;
   tokens::TokenComparisonRouteContext comparison_context{};
 
   // Owners stop before the coordinator they lease from, and both before the

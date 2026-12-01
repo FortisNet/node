@@ -84,6 +84,12 @@ void BuildDashPayConfig(const config::NativeConfig& config, exchange::DashPayCon
   copy_transport(config, &out->transport);
 }
 
+void BuildSandboxConfig(const config::NativeConfig& config, operations::SandboxServiceConfig* out) {
+  copy_array(out->socket, config.sandbox_socket);
+  copy_array(out->spool, config.sandbox_spool);
+  copy_array(out->grant_token, config.sandbox_grant_token);
+}
+
 void BuildProbeRoutesConfig(const config::NativeConfig& config, ProbeRoutesConfig* out) {
   out->diagnostic_probes_enabled = config.diagnostic_probes_enabled;
   out->tls_probe_configured = config.tls_probe_configured;
@@ -101,6 +107,7 @@ void BuildModuleConfigs(const config::NativeConfig& config, ModuleConfigs* out) 
   BuildCrossChainConfig(config, &out->cross_chain);
   BuildRobinhoodConfig(config, &out->robinhood);
   BuildDashPayConfig(config, &out->dashpay);
+  BuildSandboxConfig(config, &out->sandbox);
   BuildProbeRoutesConfig(config, &out->probes);
   out->probes.ai = &out->ai;
 }

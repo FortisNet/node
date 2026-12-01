@@ -89,7 +89,7 @@ def check_public_pages(port, pages):
     assert json.loads(catalog)["status"] == "possible"
     status, _, services = request(port, "/node-services.json")
     assert status == 200
-    assert len(json.loads(services)["services"]) == 8
+    assert len(json.loads(services)["services"]) == 9
     assert all(entry["enabled"] for entry in json.loads(services)["services"])
     status, _, versions = request(port, "/api")
     assert status == 200 and json.loads(versions)["versions"] == [{"version": "v1", "path": "/api/v1"}]
@@ -122,6 +122,7 @@ def check_public_pages(port, pages):
         "cross-chain": b"compare available routes",
         "stocks": b"tokenized stocks on Robinhood Chain",
         "dash-payments": b"look up a Dash payment name",
+        "sandbox": b"rents a sandbox, uploads a program",
     }
     for service in json.loads(services)["services"]:
         status, _, detail = request(port, service["api"])
@@ -499,7 +500,8 @@ def check_service_traffic(port):
     assert request(port, "/api/v1/news/traffic?minutes=1440&offset=2880")[0] == 200
     assert request(port, "/api/v1/other/traffic")[0] == 404
     assert request(port, "/api/v1/ai/traffic?route=" + str(endpoint['id']))[0] == 404
-    for service in ("prices", "news", "ai", "networks", "wallet", "cross-chain", "stocks", "dash-payments"):
+    for service in ("prices", "news", "ai", "networks", "wallet", "cross-chain", "stocks", "dash-payments",
+                    "sandbox"):
         status, _, body = request(port, "/" + service)
         assert status == 200 and f'data-service-traffic="{service}"'.encode() in body
 
