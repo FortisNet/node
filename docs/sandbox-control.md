@@ -16,7 +16,7 @@ flowchart LR
 ```
 
 - The node stays unprivileged. It needs no root, `sudo`, setuid program, container runtime socket or extra Linux capability. It needs only access to one Unix socket.
-- By default the node has **no public HTTP route** that starts, inspects or stops a workload: the client is a local command of the node executable and a C++ function. The experimental [sandbox service](#the-sandbox-service), off unless `FORTIS_NATIVE_SANDBOX_CANARY=1`, adds such routes and with them the rules for who may use them.
+- The client is a local command of the node executable and a C++ function. The [sandbox service](#the-sandbox-service) is what offers sandboxes over HTTP, and it holds the rules for who may use them. It is one of the node's services, on by default, and can be switched off.
 - The broker decides what may run. A request names an approved image, arguments and resource requirements. It cannot select the runtime, enable networking, mount host files, pass environment variables or attach devices.
 - A request can name one program file by its SHA-256. The node writes that file into the spool directory (`/var/lib/fortis-sandbox-spool`) under the job's ID before it sends the request. The manager copies the file, refuses one whose hash differs, and deletes it from the spool. The spool is the only place where the node hands the sandbox any bytes besides the request.
 - The broker authorizes one host user. It is not a boundary between tenants: every process that runs as the node's user is trusted equally. Whatever exposes the client to public requests must itself keep one tenant's jobs from another, as the sandbox service does. Do not run workloads as the node's user.
@@ -125,21 +125,23 @@ What comes back is untrusted bytes. Parse it strictly, bound it, and never pass 
 
 ## The sandbox service
 
-With `FORTIS_NATIVE_SANDBOX_CANARY=1` the node rents out sandboxes over HTTP. It is an experiment: off by default, not in the node's service directory or its OpenAPI document, and without payment.
+The node rents out sandboxes over HTTP. It is one of the node's services ([node-home.md](node-home.md#service-list)): on by default, switched with `--disable-service sandbox` or `FORTIS_NATIVE_SANDBOX_CANARY=0`, with a page at `/sandbox` that shows its traffic over the last 72 hours, and with its operations in the API reference. On a host without a sandbox broker it starts and answers `503`. Nobody can create a sandbox until the operator sets a grant token, and there is no payment yet.
 
 A **sandbox** is what an agent rents: an owner, a paid-until time, and up to four applications. An **application** is one program in a sandbox. On the host it is one job, with an HTTP endpoint and no network. The host knows neither word; this service keeps them, and decides who may do what.
 
 | Request | Who | Does |
 | --- | --- | --- |
-| `POST /sandbox` with `{"owner": "LABEL", "seconds": N}` | Whoever sends `Authorization: Bearer GRANT_TOKEN` | Creates a sandbox. Answers its ID, its address and an owner token, which is shown this once |
-| `GET /sandbox/SANDBOX` | Anyone | The sandbox page: owner, paid-until, and each application with its state, address, access rule, image and title |
-| `PUT /sandbox/SANDBOX/APP?image=&access=&title=`, the program as the body | The owner (`Authorization: Bearer OWNER_TOKEN`) | Uploads the program and starts it. An application with that ID is replaced: its job ends and a new one starts |
-| `DELETE /sandbox/SANDBOX/APP` | The owner | Stops the application and removes it |
-| `GET` and `POST` on `/sandbox/SANDBOX/APP`; `GET`, `POST`, `PUT`, `PATCH` and `DELETE` on every path below it | By the application's access rule | The application itself |
+| `POST /api/v1/sandbox/sandboxes` with `{"owner": "LABEL", "seconds": N}` | Whoever sends `Authorization: Bearer GRANT_TOKEN` | Creates a sandbox. Answers its ID, its address and an owner token, which is shown this once |
+| `GET /api/v1/sandbox/sandboxes/SANDBOX`, and the same at `GET /sandbox/SANDBOX` | Anyone | The sandbox page: owner, paid-until, and each application with its state, address, access rule, image and title |
+| `PUT /api/v1/sandbox/sandboxes/SANDBOX/applications/APP?image=&access=&title=`, the program as the body | The owner (`Authorization: Bearer OWNER_TOKEN`) | Uploads the program and starts it. An application with that ID is replaced: its job ends and a new one starts |
+| `DELETE /api/v1/sandbox/sandboxes/SANDBOX/applications/APP` | The owner | Stops the application and removes it |
+| `GET`, `POST`, `PUT`, `PATCH` and `DELETE` on `/sandbox/SANDBOX/APP` and every path below it | By the application's access rule | The application itself |
+| `GET /sandbox` | Anyone | The service's page, with a chart of its traffic: the API above and every call to an application |
+| `GET /sandbox.json` | Anyone | The host's report about its sandbox: limits, what is reserved, how many jobs are in each state. It names no job. `503` on a host that writes none |
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `FORTIS_NATIVE_SANDBOX_CANARY` | `1` registers the routes | off |
+| `FORTIS_NATIVE_SANDBOX_CANARY` | `0` leaves the service out. The node executable sets it to `1` unless it is already set | on |
 | `FORTIS_SANDBOX_GRANT_TOKEN` | 16 to 128 characters. A request that presents it may create a sandbox. It stands in for a payment until payments exist | unset: nobody can create one |
 | `FORTIS_SANDBOX_SOCKET` | The broker's socket. Applications' sockets are in `apps/` beside it | `/run/fortis-sandbox/node.sock` |
 | `FORTIS_SANDBOX_SPOOL` | Where the node leaves a program for the broker | `/var/lib/fortis-sandbox-spool` |
@@ -184,7 +186,7 @@ The application authenticates nobody. It can trust `Fortis-Caller` because its s
 | `502 APPLICATION_UNAVAILABLE`, `502 APPLICATION_ANSWER_INVALID` | The application did not answer in time, is not running, or answered something the node does not pass on |
 | `503 SANDBOX_UNAVAILABLE`, `503 SANDBOX_BUSY` | The broker cannot be reached; no worker or no capacity is free |
 
-What is missing before this can be offered: payment in place of the grant token, wallet-signed requests in place of the owner token, more than one tier, and a place in the API reference.
+What is missing before this can be offered for money: payment in place of the grant token, wallet-signed requests in place of the owner token, and more than one tier.
 
 ### C++ interface
 

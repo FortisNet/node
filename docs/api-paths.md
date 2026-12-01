@@ -19,12 +19,12 @@ service directory and browser URL.
 | Request | Response |
 | --- | --- |
 | `GET /api` | Supported API versions and their directories. |
-| `GET /api/v1` | All eight service entries with `id`, `name`, `enabled`, `page` and `api`. |
+| `GET /api/v1` | All nine service entries with `id`, `name`, `enabled`, `page` and `api`. |
 | `GET /api/v1/{service-id}` | One service entry with an `operations` array of method and path templates registered by this node. |
 | `GET /{service-id}` | A human-readable, node-served page for the same service. |
 | `GET /node-services.json` | The service entries Node OS uses for its status reports and dashboard links. |
 
-Discovery and the service pages are public. All eight services start on by
+Discovery and the service pages are public. All nine services start on by
 default. If an operator turns a service off, its entry and browser page
 remain available, the entry reports `enabled: false`, and its operations
 return 404 on both the canonical and legacy paths. An enabled service lists
@@ -72,12 +72,13 @@ HTTP methods, parameters and response formats are in the OpenAPI reference.
 | Cross-chain quotes | `cross-chain` | `/api/v1/cross-chain` | `/cross-chain` | `/docs#service-cross-chain` | `/providers`, `/quotes`, `/status` |
 | Tokenized stocks | `stocks` | `/api/v1/stocks` | `/stocks` | `/docs#service-stocks` | `/networks/robinhood/tokens`, `/networks/robinhood/tokens/{address}`, `/networks/robinhood/sponsored-trades/{action}` for `capabilities`, `prepare` and `submit`, plus `/networks/robinhood/transactions/diagnose` |
 | Dash payments | `dash-payments` | `/api/v1/dash-payments` | `/dash-payments` | `/docs#service-dash-payments` | `/names/resolve` |
+| Sandboxes | `sandbox` | `/api/v1/sandbox` | `/sandbox` | `/docs#service-sandbox` | `/sandboxes`, `/sandboxes/{sandbox}`, `/sandboxes/{sandbox}/applications/{app}`. A sandbox's page and its applications are at `/sandbox/{sandbox}` and below, outside the API prefix ([sandbox-control.md](sandbox-control.md#the-sandbox-service)) |
 
 The core device routes are `POST /api/v1/devices` and the `/challenge`,
 `/rotate` and `/revoke` operations. Crash reports and missing-price identifier
 reports use `POST /api/v1/operations/crash-reports` and
 `POST /api/v1/operations/missing-price-identifiers`. These routes are outside
-the eight service switches. Health and metrics retain `/healthz` and
+the nine service switches. Health and metrics retain `/healthz` and
 `/metrics`.
 
 ## Compatibility and local checks

@@ -677,15 +677,17 @@ base::Result<SandboxService> SandboxService::Create(const SandboxServiceConfig& 
 
 bool SandboxService::Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff) {
   impl_->handoff = &handoff;
-  bool ok = router.Add<&Impl::HandleCreate>("POST", "/sandbox", *impl_) &&
-            router.Add<&Impl::HandlePage>("GET", "/sandbox/:sandbox", *impl_) &&
-            router.Add<&Impl::HandlePut>("PUT", "/sandbox/:sandbox/:app", *impl_) &&
-            router.Add<&Impl::HandleDelete>("DELETE", "/sandbox/:sandbox/:app", *impl_) &&
-            router.Add<&Impl::HandleCall>("GET", "/sandbox/:sandbox/:app", *impl_) &&
-            router.Add<&Impl::HandleCall>("POST", "/sandbox/:sandbox/:app", *impl_);
-  // Below its own address an application is its own web server: every path and method is its.
+  // Managing sandboxes is part of the node's API.
+  bool ok = router.Add<&Impl::HandleCreate>("POST", "/api/v1/sandbox/sandboxes", *impl_) &&
+            router.Add<&Impl::HandlePage>("GET", "/api/v1/sandbox/sandboxes/:sandbox", *impl_) &&
+            router.Add<&Impl::HandlePut>("PUT", "/api/v1/sandbox/sandboxes/:sandbox/applications/:app", *impl_) &&
+            router.Add<&Impl::HandleDelete>("DELETE", "/api/v1/sandbox/sandboxes/:sandbox/applications/:app", *impl_) &&
+            // The sandbox page again, at the address its applications are below.
+            router.Add<&Impl::HandlePage>("GET", "/sandbox/:sandbox", *impl_);
+  // At and below its own address an application is its own web server: every path and method is its.
   for (const char* method : {"GET", "POST", "PUT", "PATCH", "DELETE"})
-    ok = ok && router.Add<&Impl::HandleCall>(method, "/sandbox/:sandbox/:app/*", *impl_);
+    ok = ok && router.Add<&Impl::HandleCall>(method, "/sandbox/:sandbox/:app", *impl_) &&
+         router.Add<&Impl::HandleCall>(method, "/sandbox/:sandbox/:app/*", *impl_);
   return ok;
 }
 

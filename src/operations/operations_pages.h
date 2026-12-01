@@ -16,6 +16,7 @@ struct NodeServices {
   bool stocks = false;
   bool payments = false;
   bool networks = true;
+  bool sandbox = false;
 };
 
 extern const char kNodeHomeBeforeServices[];

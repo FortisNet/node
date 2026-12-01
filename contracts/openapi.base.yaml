@@ -63,9 +63,175 @@ tags:
     description: Help desk — a verified wallet's tickets and the protected staging operator view.
   - name: AI
     description: Signed, wallet-bound Intelligence conversations for the AI tab.
+  - name: Sandbox
+    description: Sandboxes that agents rent to run their own applications in isolation, and the applications in them.
 security:
   - deviceBearer: []
 paths:
+  /api/v1/sandbox/sandboxes:
+    post:
+      tags: [Sandbox]
+      operationId: createSandbox
+      summary: Create a sandbox
+      description: "A sandbox is what an agent rents from this node: an owner, a paid-until time and room for a few applications. Until payments exist, the operator's grant token stands in for one. The answer holds the owner token, which is shown this once; the node keeps only its hash."
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer` and the operator's grant token."
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, seconds]
+              properties:
+                owner: { type: string, minLength: 1, maxLength: 64, description: "A label for the owner, in printable ASCII. An application sees it as the caller when the owner calls." }
+                seconds: { type: integer, minimum: 60, maximum: 86400, description: The time the sandbox is paid for. }
+      responses:
+        '201':
+          description: The sandbox and its owner token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sandbox, ownerToken, owner, paidUntilMs, url]
+                properties:
+                  sandbox: { type: string }
+                  ownerToken: { type: string }
+                  owner: { type: string }
+                  paidUntilMs: { type: integer, format: int64 }
+                  url: { type: string, description: "The sandbox page; its applications are below it." }
+        '400': { description: The body is not a valid request. }
+        '401': { description: The grant token is missing or wrong. }
+        '403': { description: This node has no grant token configured; nobody can create a sandbox. }
+        '503': { description: The sandbox service is busy or unavailable. }
+  /api/v1/sandbox/sandboxes/{sandbox}:
+    get:
+      tags: [Sandbox]
+      operationId: getSandbox
+      summary: The sandbox page
+      description: What a sandbox offers. An outside agent reads it to learn which applications exist, where they are and who may call them. The same answer is at `/sandbox/{sandbox}`, the address the applications are below.
+      security: []
+      parameters:
+        - name: sandbox
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The sandbox and its applications.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sandbox, owner, paidUntilMs, expired, applications]
+                properties:
+                  sandbox: { type: string }
+                  owner: { type: string }
+                  paidUntilMs: { type: integer, format: int64 }
+                  expired: { type: boolean }
+                  applications:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, state, url, access, image, title, sha256]
+                      properties:
+                        id: { type: string }
+                        state: { type: string, description: "The state of the application's job on the host, such as `running`." }
+                        url: { type: string }
+                        access: { type: string, enum: [public, owner] }
+                        image: { type: string }
+                        title: { type: string }
+                        sha256: { type: string, description: The SHA-256 of the program that runs. }
+        '404': { description: No such sandbox. }
+        '503': { description: The sandbox service is busy or unavailable. }
+  /api/v1/sandbox/sandboxes/{sandbox}/applications/{app}:
+    put:
+      tags: [Sandbox]
+      operationId: putSandboxApplication
+      summary: Upload and start an application
+      description: The body is the program, one file of at most 512 KiB. It runs on this host in isolation, without a network, and answers requests at `/sandbox/{sandbox}/{app}/` and every path below. An application with this ID is replaced.
+      security: []
+      parameters:
+        - name: sandbox
+          in: path
+          required: true
+          schema: { type: string }
+        - name: app
+          in: path
+          required: true
+          description: A lowercase letter, then lowercase letters, digits or `-`; at most 24 characters.
+          schema: { type: string }
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer` and the sandbox's owner token."
+          schema: { type: string }
+        - name: image
+          in: query
+          description: The runtime image the program runs in.
+          schema: { type: string, default: python-v1 }
+        - name: access
+          in: query
+          description: Who may call the application.
+          schema: { type: string, enum: [public, owner], default: public }
+        - name: title
+          in: query
+          description: A line about the application, shown on the sandbox page.
+          schema: { type: string, maxLength: 120 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '201':
+          description: The application was started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [application, sha256, access, state, url]
+                properties:
+                  application: { type: string }
+                  sha256: { type: string }
+                  access: { type: string }
+                  state: { type: string }
+                  url: { type: string }
+        '400': { description: The program is empty or too large, or a setting is invalid. }
+        '401': { description: The request does not carry the sandbox's owner token. }
+        '404': { description: No such sandbox, or the application ID is not valid. }
+        '409': { description: The sandbox already holds four applications. }
+        '410': { description: The sandbox's paid time is over. }
+        '503': { description: "The host has no room for another application, or the sandbox service is unavailable." }
+    delete:
+      tags: [Sandbox]
+      operationId: deleteSandboxApplication
+      summary: Stop and remove an application
+      security: []
+      parameters:
+        - name: sandbox
+          in: path
+          required: true
+          schema: { type: string }
+        - name: app
+          in: path
+          required: true
+          schema: { type: string }
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer` and the sandbox's owner token."
+          schema: { type: string }
+      responses:
+        '200': { description: The application was stopped and removed. }
+        '401': { description: The request does not carry the sandbox's owner token. }
+        '404': { description: No such sandbox or application. }
+        '503': { description: The sandbox service is busy or unavailable. }
   /api/v1/wireguard/peers:
     post:
       tags: [WireGuard]
@@ -209,7 +375,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [prices, news, ai, networks, wallet, cross-chain, stocks, dash-payments]
+            enum: [prices, news, ai, networks, wallet, cross-chain, stocks, dash-payments, sandbox]
         - name: minutes
           in: query
           schema: { type: integer, minimum: 15, maximum: 1440, multipleOf: 5, default: 480 }

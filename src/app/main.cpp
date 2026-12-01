@@ -26,11 +26,12 @@ constexpr Service services[] = {
     {"cross-chain", "FORTIS_NATIVE_CROSS_CHAIN_CANARY"},
     {"stocks", "FORTIS_NATIVE_ROBINHOOD_CANARY"},
     {"dash-payments", "FORTIS_NATIVE_DASHPAY_CANARY"},
+    {"sandbox", "FORTIS_NATIVE_SANDBOX_CANARY"},
 };
 
 void print_usage() {
   std::puts("Usage: fortis-node [--disable-service ID | --enable-service ID]... [PORT]");
-  std::puts("Service IDs: prices news ai networks wallet cross-chain stocks dash-payments");
+  std::puts("Service IDs: prices news ai networks wallet cross-chain stocks dash-payments sandbox");
 }
 
 bool configure_defaults() {

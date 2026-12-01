@@ -30,11 +30,11 @@ struct SandboxServiceDeps {
  * host and answers HTTP on a Unix socket. This service decides who may do
  * what; the host only isolates.
  *
- *   POST   /sandbox                      create a sandbox (grant token)
- *   GET    /sandbox/:sandbox             the sandbox page: its applications
- *   PUT    /sandbox/:sandbox/:app        upload and start an application (owner)
- *   DELETE /sandbox/:sandbox/:app        stop and remove it (owner)
- *   ANY    /sandbox/:sandbox/:app[/...]  the application itself
+ *   POST   /api/v1/sandbox/sandboxes                              create a sandbox (grant token)
+ *   GET    /api/v1/sandbox/sandboxes/:sandbox, /sandbox/:sandbox  the sandbox page: its applications
+ *   PUT    /api/v1/sandbox/sandboxes/:sandbox/applications/:app   upload and start an application (owner)
+ *   DELETE /api/v1/sandbox/sandboxes/:sandbox/applications/:app   stop and remove it (owner)
+ *   ANY    /sandbox/:sandbox/:app[/...]                           the application itself
  *
  * Every request is answered by one of a few worker threads, never on the
  * router's thread: talking to the broker or to an application can take

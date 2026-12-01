@@ -18,7 +18,7 @@ The node is one C++23 program, `build/fortis_node`. A release build is a static 
 
 There is no separate database server, message broker or reverse proxy. The process owns its data directory exclusively.
 
-Optional services start only when their startup switch is set (`FORTIS_NATIVE_PRICE_ROUTE_CANARY`, `FORTIS_NATIVE_NEWS_CANARY`, `FORTIS_NATIVE_ADDRESS_CANARY`, `FORTIS_NATIVE_AI_CANARY`, `FORTIS_NATIVE_CROSS_CHAIN_CANARY`, `FORTIS_NATIVE_ROBINHOOD_CANARY`, `FORTIS_NATIVE_DASHPAY_CANARY`). A service that is not enabled registers no routes and starts no threads. [src/config/native_config.h](../src/config/native_config.h) documents every setting.
+Optional services start only when their startup switch is set (`FORTIS_NATIVE_PRICE_ROUTE_CANARY`, `FORTIS_NATIVE_NEWS_CANARY`, `FORTIS_NATIVE_ADDRESS_CANARY`, `FORTIS_NATIVE_AI_CANARY`, `FORTIS_NATIVE_CROSS_CHAIN_CANARY`, `FORTIS_NATIVE_ROBINHOOD_CANARY`, `FORTIS_NATIVE_DASHPAY_CANARY`, `FORTIS_NATIVE_SANDBOX_CANARY`). A service that is not enabled registers no routes and starts no threads. [src/config/native_config.h](../src/config/native_config.h) documents every setting.
 
 The API contract is defined by [contracts/openapi.base.yaml](../contracts/openapi.base.yaml), [openapi.native.yaml](../openapi.native.yaml) and the protobuf schemas under [proto/schema](../proto/schema). The running node serves the compiled reference at `/doc`.
 

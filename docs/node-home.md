@@ -21,8 +21,9 @@ the interface is enabled. Check provider health separately.
 | Cross-chain quotes | `cross-chain` | `FORTIS_NATIVE_CROSS_CHAIN_CANARY` | `GET /api/v1/cross-chain/providers` |
 | Tokenized stocks | `stocks` | `FORTIS_NATIVE_ROBINHOOD_CANARY` | `GET /api/v1/stocks/networks/robinhood/tokens` |
 | Dash payments | `dash-payments` | `FORTIS_NATIVE_DASHPAY_CANARY` | `GET /api/v1/dash-payments/names/resolve` |
+| Sandboxes | `sandbox` | `FORTIS_NATIVE_SANDBOX_CANARY` | `GET /api/v1/sandbox/sandboxes/{sandbox}` |
 
-All eight services default to enabled in the production executable. Each
+All nine services default to enabled in the production executable. Each
 startup switch accepts `0` to disable the service or `1` to enable it.
 For a standalone node, pass startup options before the port:
 
@@ -92,8 +93,8 @@ has its own counters.
 The same data is available at `GET /api/v1/{service}/traffic`. For example,
 `/api/v1/news/traffic?minutes=15` returns three recent buckets. Use a route
 ID from that response to filter further. Each registered route gets at most
-864 slots (94.5 KiB), allocated on its first request. The rings of all 135
-routes that the fullest configuration registers take 12.5 MiB; a full route
+864 slots (94.5 KiB), allocated on its first request. The rings of all 152
+routes that the fullest configuration registers take 14 MiB; a full route
 table of 192 routes is bounded to 18 MiB
 ([resource-budgets.md](resource-budgets.md#enforced-limits)). Each bucket retains up to eight
 distinct HTTP error codes and counts additional codes under **Other**. The

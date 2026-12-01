@@ -9,13 +9,16 @@ built from.
 
 ### Added
 
-- **Sandbox service (experimental).** With `FORTIS_NATIVE_SANDBOX_CANARY=1`
-  the node rents out sandboxes: `POST /sandbox` creates one, the owner
-  uploads applications with `PUT /sandbox/SANDBOX/APP`, and every path below
+- **Sandbox service.** The node rents out sandboxes:
+  `POST /api/v1/sandbox/sandboxes` creates one, the owner uploads
+  applications with `PUT .../applications/APP`, and every path below
   `/sandbox/SANDBOX/APP/` is answered by the application, which runs on the
   host under gVisor without a network
   ([docs/sandbox-control.md](docs/sandbox-control.md#the-sandbox-service)).
-  Off by default. A grant token stands in for payment.
+  It is the ninth service: on by default, switched with
+  `--disable-service sandbox`, with a page at `/sandbox` that charts its
+  traffic. A grant token stands in for payment, and without one nobody can
+  create a sandbox.
 - The router matches every path below a route that ends in `/*`.
 - **Sandbox client: output, extension, removal and features.**
   `fortis-node sandbox SOCKET output|extend|remove|features` read a job's
