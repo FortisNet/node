@@ -353,6 +353,7 @@ bool Ingress::Configure(const HttpsLimits& limits) {
   rates = std::vector<Rate>(limits.max_connections * kRateEntriesPerConnection);
   per_client_connections = limits.max_connections_per_address;
   application_requests = limits.max_connections - kConnectionReserve;
+  handshakes = HandshakeLimit(limits.max_connections);
   return true;
 }
 
@@ -645,7 +646,7 @@ void Ingress::ScheduleHandshakes(uint64_t now) {
     if (connection && connection->phase == Phase::Handshake) ++active;
   // Admit oldest first. Queued sockets have no TLS buffers yet and share
   // the original absolute handshake deadline, including time in this queue.
-  while (active < kHandshakes) {
+  while (active < handshakes) {
     Connection* oldest = nullptr;
     for (const auto& connection : connections) {
       if (!connection || connection->phase != Phase::QueuedHandshake || connection->deadline <= now) continue;
@@ -728,13 +729,24 @@ bool Ingress::Run(AdmissionGate* gate) {
     }
     if (sockets[0].revents & POLLIN) Accept(sockets[0].fd, true);
     if (!ShutdownRequested() && (sockets[1].revents & POLLIN)) Accept(redirect.get(), false);
+    size_t handshake_steps = 0;
     for (size_t i = 0; i < connections.size() && !ShutdownRequested(); ++i) {
       auto& connection = connections[i];
       if (!connection || connection->phase == Phase::QueuedHandshake || connection->phase == Phase::Dispatched ||
           connection->phase == Phase::Finished)
         continue;
       // Try pending decrypted/retained bytes even without a socket event.
-      if (sockets[i + 3].revents || connection->HasBufferedInput()) Advance(*connection);
+      if (!sockets[i + 3].revents && !connection->HasBufferedInput()) continue;
+      const bool handshake = connection->phase == Phase::Handshake;
+      Advance(*connection);
+      // A handshake step can cost milliseconds of private-key work, and a
+      // raised connection total allows up to kMaxHandshakes of them in one
+      // turn. Take waiting clients from the listener after every kHandshakes
+      // steps, as often as a turn did when 32 was the limit, so that the
+      // kernel's accept queue does not overflow meanwhile. A connection
+      // accepted here only waits in its slot: its poll entry of this turn is
+      // empty, and it has no input yet.
+      if (handshake && ++handshake_steps % kHandshakes == 0 && !ShutdownRequested()) Accept(sockets[0].fd, true);
     }
   }
   // The reactor has stopped reading and accepting. Workers and response
@@ -796,9 +808,9 @@ bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& 
     if (impl_->challenges.get() < 0) return false;
   }
   impl_->ready = true;
-  base::LogInfo(
-      "https", "Native HTTP/1.1 TLS ingress enabled; connections=%zu per_address=%zu handshakes=%zu uploads=%zu",
-      impl_->connections.size(), impl_->per_client_connections, https_detail::kHandshakes, https_detail::kUploads);
+  base::LogInfo("https",
+                "Native HTTP/1.1 TLS ingress enabled; connections=%zu per_address=%zu handshakes=%zu uploads=%zu",
+                impl_->connections.size(), impl_->per_client_connections, impl_->handshakes, https_detail::kUploads);
   return true;
 }
 bool HttpsListener::Run(AdmissionGate* gate) {

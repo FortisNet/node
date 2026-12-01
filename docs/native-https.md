@@ -34,7 +34,7 @@ The constants are in [src/app/https_listener_internal.h](../src/app/https_listen
 | ALPN | `http/1.1` only. HTTP/2 is not offered |
 | Address family | IPv4 |
 | Connections | 256 in total and 224 per client address by default. Both are settings: `FORTIS_HTTPS_MAX_CONNECTIONS` (64 to 4,096) and `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` (1 to the total). TLS connections and connections to the HTTP port count together |
-| Handshakes | 32 at a time. Others wait, oldest first, inside the connection limit. Three seconds from accept to completion, including waiting time |
+| Handshakes | One eighth of the connection total at a time, at least 32 and at most 256: 32 by default. Others wait, oldest first, inside the connection limit. Three seconds from accept to completion, including waiting time. See [Handshakes after a restart](#handshakes-after-a-restart) |
 | Request size | 16 KiB of headers, 512 KiB body. Five seconds to receive the complete request |
 | Uploads | 32 requests with a body at a time, 8 per client address, admitted before body memory is allocated. Over the limit: `503` |
 | Request rate | 100 requests a second per client address with a burst of 400. Over the limit: `429`. `/healthz` is exempt |
@@ -57,11 +57,31 @@ Three settings let an operator size the listener for a host. All three are read 
 | `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` | 224, or the total less 32 if that is smaller | 1 to the total | Connections one client address may hold |
 | `FORTIS_HTTP_MAX_WORKERS` | Four per processor, at least 8 and at most 32 | 4 to 32 | The most HTTP workers the pool may run. `4` keeps the pool fixed |
 
-Raising the total does not raise the limit per address: one address still gets 224 connections unless the second variable is set. Raise the limit per address only when many users reach the node from one address, for example behind one translating gateway. The handshake, upload and request-rate limits do not change with these settings.
+Raising the total does not raise the limit per address: one address still gets 224 connections unless the second variable is set. Raise the limit per address only when many users reach the node from one address, for example behind one translating gateway. The number of handshakes at a time follows the total ([Handshakes after a restart](#handshakes-after-a-restart)). The handshake deadline, the upload limits and the request-rate limit do not change with these settings.
 
 A total above 256 needs one file descriptor per connection. The node then raises its own soft limit on open files to the total plus 256 when the hard limit allows, and refuses to start when it does not. Give the node a hard limit of at least that value (`LimitNOFILE` in a systemd unit, `--ulimit nofile` for a container).
 
 **Workers.** Four workers always run. Without `FORTIS_HTTP_MAX_WORKERS` the maximum follows the machine: four per processor, at least 8 and at most 32, so a host with one or two processors may run 8 and one with four may run 16. With a maximum above 4, the pool starts one more worker each time a request is queued and no worker is idle, up to the maximum. A worker that was not needed at any moment of a 30-second window retires at the end of the window, so an unused worker leaves 30 to 60 seconds after its last use, and the pool returns to four. Each worker has a 256 KiB stack. The rule is in [src/app/http_worker_scaling.h](../src/app/http_worker_scaling.h). With a maximum of 4 the pool never starts or retires a thread. More workers help when workers wait: for a slow client to take a response, or for a route that calls the host. Most routes run one at a time under the route lock, so more workers do not make those routes faster. A request still waits at most one second in the queue before it is refused with `503`.
+
+### Handshakes after a restart
+
+When the node restarts, its clients reconnect together. The reactor performs a limited number of TLS handshakes at a time; the other new connections wait in their slots, oldest first, without TLS buffers. A connection that has not completed its handshake three seconds after it was accepted is closed, and the client must connect again.
+
+The limit follows `FORTIS_HTTPS_MAX_CONNECTIONS`: one eighth of the total, never fewer than 32 and never more than 256.
+
+| Connection total | Handshakes at a time |
+| --- | --- |
+| 64 to 263 (default 256) | 32 |
+| 512 | 64 |
+| 1,024 | 128 |
+| 2,048 | 256 |
+| 4,096 | 256 |
+
+A handshake holds its slot while the node waits for the client's answer, so the limit matters most for clients on a slow path. In a test on a development machine, 1,000 clients connected within one second to a node with a total of 2,048, and each client's messages reached the node 0.2 seconds late. With 32 handshakes at a time, 443 and 472 clients completed in two runs and the others reached the deadline. With 256, all 1,000 completed in every run, the slowest after 1.5 seconds.
+
+One thread performs all handshakes, so more slots do not make the node compute faster. The cap of 256 bounds the handshake work between two visits to the established connections. While it works through handshakes, the reactor takes waiting clients from the listener after every 32 handshake steps, so the kernel's queue of connections that are not yet accepted does not fill during that work.
+
+The limits per client address are unchanged: one address still holds at most 224 connections by default, whatever their state. The three-second deadline is unchanged too. It counts the time a connection waits for a slot, so on a host whose processor completes fewer handshakes in three seconds than clients arrive, the excess clients are closed at the deadline and connect again.
 
 ### Memory
 
@@ -72,7 +92,7 @@ The memory of the listener is bounded by the connection total. A connection slot
 | Waiting for a handshake slot | about 3.5 KiB | The connection object. No TLS buffers yet |
 | TLS connection, idle between requests | about 47 KiB with TLS 1.2, about 51 KiB with TLS 1.3 | The connection object and the Mbed TLS session. Mbed TLS keeps one input and one output record buffer of 16,765 bytes each for the whole life of a connection; the allocator of the measuring machine rounds each to about 20 KiB |
 | TLS connection with a request | the idle cost plus the request | Usually under 2 KiB. At most 16 KiB of headers and, for at most 32 uploads at a time, a 512 KiB body. A buffer can hold up to twice its content while it grows |
-| Handshake in progress | the idle cost plus a few KiB | At most 32 at a time |
+| Handshake in progress | the idle cost plus a few KiB | At most 32 at a time by default, and at most 256 with a raised total |
 
 These figures are heap bytes in use, measured for 100 server-side connections after a full handshake and one request, with the node's Mbed TLS build (3.6.7, default record size) on a development machine. The resident memory of a running node grew by 58 KiB for each connection when a client held 1,200 TLS 1.3 connections open at once; that figure includes what the allocator needs around the buffers. The kernel's socket buffers come on top and are not part of the node's memory.
 

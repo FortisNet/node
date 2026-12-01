@@ -38,7 +38,25 @@ constexpr size_t kConnectionReserve = 32;
 constexpr size_t kApplicationRequests = kConnections - kConnectionReserve;
 // Rate entries per connection slot: 512 for the default 256 connections.
 constexpr size_t kRateEntriesPerConnection = 2;
+// TLS handshakes in progress at once: one eighth of the connection total,
+// never fewer than the 32 every host had and never more than 256. The default
+// total of 256 gives 32, and the floor keeps smaller totals as they were. A
+// handshake holds its slot while the client answers, so with 32 slots and
+// clients a fifth of a second away about half of 1,000 clients that reconnect
+// together miss the three-second deadline. The cap bounds the private-key work
+// that one turn of the reactor may do before it serves established
+// connections again; more slots would not complete handshakes sooner, because
+// one thread performs them all. Connections that wait for a slot hold no TLS
+// buffers (docs/native-https.md, "Memory").
 constexpr size_t kHandshakes = 32;
+constexpr size_t kMaxHandshakes = 256;
+constexpr size_t kConnectionsPerHandshake = 8;
+constexpr size_t HandshakeLimit(size_t connections) {
+  return std::clamp(connections / kConnectionsPerHandshake, kHandshakes, kMaxHandshakes);
+}
+static_assert(HandshakeLimit(kConnections) == kHandshakes, "default hosts keep 32 handshakes");
+static_assert(HandshakeLimit(HttpsLimits::kMinConnections) == kHandshakes &&
+              HandshakeLimit(HttpsLimits::kMaxConnections) == kMaxHandshakes);
 constexpr size_t kUploads = 32;
 constexpr size_t kPerClientUploads = 8;
 constexpr uint64_t kHandshakeMs = 3000;
@@ -160,6 +178,7 @@ struct Ingress {
   // Fixed after Configure: the reactor never resizes these while it serves.
   size_t per_client_connections = kPerClientConnections;
   size_t application_requests = kApplicationRequests;
+  size_t handshakes = kHandshakes;
   std::vector<std::unique_ptr<Connection>> connections = std::vector<std::unique_ptr<Connection>>(kConnections);
   struct Rate {
     std::string peer;
