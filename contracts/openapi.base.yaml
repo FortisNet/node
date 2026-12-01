@@ -82,6 +82,7 @@ paths:
               additionalProperties: false
               properties:
                 publicKey: { type: string, minLength: 44, maxLength: 44 }
+                renew: { type: boolean, description: "True asks for a new term on the lease this device holds with this key. The peer, its address and its session stay. While more than half of the term is left the lease is returned unchanged. Delegated mode only." }
       responses:
         '200':
           description: Peer lease and the public configuration needed to reach this node.
@@ -101,7 +102,7 @@ paths:
         '400': { description: Invalid enrollment body or public key. }
         '401': { description: A valid device bearer token is required. }
         '403': { description: The device or key has no active operator approval, or browser origin is forbidden. }
-        '404': { description: The host has not enabled the WireGuard API. }
+        '404': { description: "The host has not enabled the WireGuard API, or a renewal named a device without a lease." }
         '409': { description: The host is full or this key is already assigned. }
         '413': { description: Enrollment body exceeds 128 bytes. }
         '415': { description: The request body must use application/json. }

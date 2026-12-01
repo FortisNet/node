@@ -175,6 +175,13 @@ so a stalled helper holds at most two HTTP workers at first and one afterwards.
 An enrollment that timed out may still have been applied. Repeat it with the
 same key to read the lease.
 
+To keep a lease past its deadline in delegated mode, send the enrollment
+with `"renew": true` and the key of the current lease. The peer keeps its
+address and its WireGuard session, and the reply carries the new
+`expiresAtMs`. While more than half of the lease time is left, the reply is
+the unchanged lease, so a client can ask on every start. A renewal for a
+device without a lease returns `404`, and one the host refuses returns `403`.
+
 In delegated mode the host can make a device wait between two fresh leases.
 The enrollment then returns `429 WIREGUARD_ENROLL_COOLDOWN` with `Retry-After`.
 Repeating an enrollment for a lease the device already holds is never delayed.

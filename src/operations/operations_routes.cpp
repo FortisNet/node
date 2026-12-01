@@ -142,14 +142,20 @@ void handle_wireguard_peer(const http::HttpRequest& request, http::HttpReply& re
   const auto* body = codec::tj::Parse(arena, reinterpret_cast<const uint8_t*>(request.body), request.body_length);
   const auto* key = codec::tj::Get(body, "publicKey");
   constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  if (!codec::tj::IsObject(body) || body->count != 1 || !codec::tj::IsString(key) || key->length != 44 ||
+  // An optional "renew": true asks for a new term on the lease the device
+  // holds, without a new peer. Nothing else may be in the body.
+  const auto* renew = codec::tj::Get(body, "renew");
+  if (!codec::tj::IsObject(body) || body->count != (renew ? 2U : 1U) || (renew && !codec::tj::IsBool(renew)) ||
+      !codec::tj::IsString(key) || key->length != 44 ||
       key->text[43] != '=' || std::string_view(key->text, 43).find_first_not_of(alphabet) != std::string_view::npos)
     return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
   char buffer[512]{};
-  const auto answer = request_wireguard("enroll", policy.device.id, std::string_view(key->text, key->length),
+  const bool renewing = renew && renew->type == codec::tj::Type::kTrue;
+  const auto answer = request_wireguard(renewing ? "renew" : "enroll", policy.device.id, std::string_view(key->text, key->length),
                                         buffer, sizeof(buffer));
   if (answer.starts_with('{') && answer.back() == '}') return respond(200, "OK", buffer);
   if (answer == "INVALID") return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
+  if (answer == "MISSING") return respond(404, "Not Found", R"({"error":"WIREGUARD_PEER_NOT_FOUND"})");
   if (answer == "DENIED") return respond(403, "Forbidden", R"({"error":"WIREGUARD_APPROVAL_REQUIRED"})");
   if (answer == "FULL") return respond(409, "Conflict", R"({"error":"WIREGUARD_PEER_LIMIT"})");
   if (answer == "CONFLICT") return respond(409, "Conflict", R"({"error":"WIREGUARD_KEY_IN_USE"})");
