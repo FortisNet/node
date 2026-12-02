@@ -646,7 +646,7 @@ dependencies = [
 name = "dashpay-oracle"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "bs58",
  "dapi-grpc",
