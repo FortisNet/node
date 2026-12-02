@@ -735,10 +735,10 @@ build/price_history_backfill_owner_test.o: src/prices/price_history_backfill_own
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -c $< -o $@
 
-build/price_history_backfill_test: tests/price_history_backfill_test.cpp build/price_history_backfill.o build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+build/price_history_backfill_test: tests/price_history_backfill_test.cpp build/price_history_backfill.o build/bounded_json.o build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/price_history_backfill_owner_test: tests/price_history_backfill_owner_fixture.cpp build/price_history_backfill_owner_test.o build/price_history_backfill.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+build/price_history_backfill_owner_test: tests/price_history_backfill_owner_fixture.cpp build/price_history_backfill_owner_test.o build/price_history_backfill.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) build/bounded_json.o build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -DFORTIS_KV_TEST_FAILURES $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
 build/provider_execution_coordinator_test: tests/provider_execution_coordinator_fixture.cpp build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
@@ -928,17 +928,17 @@ build/kv_runtime_test: tests/kv_runtime_test.cpp build/kv_runtime.o $(KV_STORE_O
 build/kv_runtime_concurrency_test: tests/kv_runtime_concurrency_test.cpp build/kv_runtime.o $(KV_STORE_OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/kv_runtime_concurrency_test.cpp build/kv_runtime.o $(KV_STORE_OBJECTS) -o $@
 
-build/price_spot_cache_test: tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
+build/price_spot_cache_test: tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
 
-build/price_series_store_test: tests/price_series_store_test.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_test.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
+build/price_series_store_test: tests/price_series_store_test.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_test.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
 
-build/price_provider_batch_test: tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
+build/price_provider_batch_test: tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
 
-build/price_series_store_benchmark: tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_OBJECTS) -o $@
+build/price_series_store_benchmark: tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_OBJECTS) -o $@
 
 build/price_id_parser_test: tests/price_id_parser_test.cpp build/price_id_parser.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_id_parser_test.cpp build/price_id_parser.o build/ascii_case.o -o $@
@@ -1207,6 +1207,7 @@ test: test-prereqs test-current-contracts
 	./build/ohlc_provider_owner_test
 	./build/ohlc_cache_policy_test
 	python3 tests/spot_provider_owner_test.py build/spot_provider_owner_test
+	python3 tests/price_discovery_test.py build/fortis_node_price_route_test build/fortis_node
 	./build/mexc_price_test
 	./build/defillama_price_test
 	./build/kraken_price_test

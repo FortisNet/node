@@ -406,6 +406,18 @@ void run_unit(const tj::Value* unit, uint8_t* out, char* hex) {
     size_t short_used = 0;
     check(!encode(document, true, out, used - 1, &short_used), label, "protobuf one byte short is refused");
   }
+  if (sections && options.sections.Has(tp::kQuote)) {
+    facts->pricing_disabled = true;
+    const size_t prior_spot = stubs.spot_count, prior_history = stubs.history_count;
+    tj::Value* disabled = nullptr;
+    const auto outcome = tp::ComposePage(work, *facts, options, &disabled);
+    const auto* identity = tj::Get(disabled, "identity");
+    const auto* quote = tj::Get(disabled, "quote");
+    check(outcome == tf::FactsOutcome::kOk && identity && tj::IsObject(identity) &&
+          quote && quote->type == tj::Type::kNull && stubs.spot_count == prior_spot &&
+          stubs.history_count == prior_history, label, "disabled pricing keeps identity and makes no price reads");
+    a = work.arena;
+  }
   tj::FreeArena(a);
 }
 

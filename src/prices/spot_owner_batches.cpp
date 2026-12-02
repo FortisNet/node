@@ -19,6 +19,7 @@ void SpotBatchScheduler::ResetBatch(SharedBatch& batch) {
   batch.used = false;
   batch.background = false;
   batch.source_only = false;
+  batch.discovery = false;
   batch.tronscan_anonymous_retry = false;
   batch.kraken_fallback = false;
   batch.defillama_fallback = false;
@@ -119,25 +120,31 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       active_robinhood |= pending.used && pending.robinhood;
     for (const RobinhoodGroup& pending : robinhood_groups)
       active_robinhood |= pending.used;
+    size_t active_discovery = 0;
+    for (const SharedBatch& pending : shared_batches)
+      active_discovery += pending.used && pending.discovery && !pending.robinhood && pending.group == kNoGroup;
+    for (const auto& group : groups) active_discovery += group.used && group.discovery;
+    for (const auto& group : robinhood_groups) active_discovery += group.used && group.discovery;
+    constexpr size_t kMaxDiscoveryBatches = 2;
+    const bool can_discover = active_discovery < kMaxDiscoveryBatches;
+    const bool can_background = ActiveBackgroundBatches() < kMaxBackgroundBatchesInFlight;
     size_t first = kMaxSharedFlights;
-    // Cold foreground misses always take an available adapter slot before
-    // stale refresh work, even when the stale window matured first.
-    for (size_t f = 0; f < kMaxSharedFlights; ++f)
-      if (flights[f].state == FlightState::kWindow &&
-          !(active_robinhood && flights[f].kind == providers::PriceIdKind::kRobinhood) &&
-          flights[f].window_deadline_ms <= now &&
-          (flights[f].foreground_waiters || flights[f].stale_refresh)) {
-        first = f;
-        break;
-      }
-    if (first == kMaxSharedFlights && ActiveBackgroundBatches() < kMaxBackgroundBatchesInFlight)
-      for (size_t f = 0; f < kMaxSharedFlights; ++f)
-        if (flights[f].state == FlightState::kWindow && flights[f].background && !flights[f].source_only &&
-            !(active_robinhood && flights[f].kind == providers::PriceIdKind::kRobinhood) &&
-            flights[f].window_deadline_ms <= now) {
-          first = f;
-          break;
-        }
+    unsigned priority = 4;
+    for (size_t f = 0; f < kMaxSharedFlights; ++f) {
+      const auto& flight = flights[f];
+      if (flight.state != FlightState::kWindow || flight.source_only ||
+          flight.window_deadline_ms > now ||
+          (active_robinhood && flight.kind == providers::PriceIdKind::kRobinhood) ||
+          (flight.discovery && !can_discover)) continue;
+      const bool foreground = flight.foreground_waiters || flight.stale_refresh;
+      if (!foreground && (!flight.background || !can_background)) continue;
+      // Known refreshes retain capacity while requests for new identities wait.
+      const unsigned rank = (flight.discovery ? 2 : 0) + (foreground ? 0 : 1);
+      if (rank >= priority) continue;
+      first = f;
+      priority = rank;
+      if (!rank) break;
+    }
     if (first == kMaxSharedFlights) return;
     const char* ids[providers::kCoinGeckoSpotMaxBatchCount]{};
     size_t selected[providers::kCoinGeckoSpotMaxBatchCount]{};
@@ -150,8 +157,13 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
         kind == providers::PriceIdKind::kRobinhood ? 50 :
         kind == providers::PriceIdKind::kContract && !config.coingecko_api_key_configured &&
             anonymous_contract_singletons ? 1 : providers::kCoinGeckoSpotMaxBatchCount;
-    for (size_t f = first; f < kMaxSharedFlights && count < cohort_limit; ++f) {
+    // Jupiter commits all pages of one cohort atomically. Keep grouped
+    // providers' original membership even when a known flight was selected
+    // first. Each new ID in the group was still charged on admission.
+    const bool grouped = kind == providers::PriceIdKind::kSpl || kind == providers::PriceIdKind::kRobinhood;
+    for (size_t f = grouped ? 0 : first; f < kMaxSharedFlights && count < cohort_limit; ++f) {
       if (flights[f].state != FlightState::kWindow || flights[f].source_only ||
+          (!grouped && flights[f].discovery != flights[first].discovery) ||
           flights[f].window_deadline_ms != cohort_deadline ||
           flights[f].kraken_fallback != flights[first].kraken_fallback ||
           flights[f].defillama_fallback != flights[first].defillama_fallback ||
@@ -162,6 +174,7 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       ids[count] = flights[f].id.data();
       selected[count++] = f;
     }
+    shared.discovery = flights[first].discovery;
     if (flights[first].mexc_fallback) {
       if (!providers::BuildMexcPriceRequest(config, ids[0], shared.path, sizeof(shared.path), &scratch_request)) {
         runtime_.flight_table.CompleteFlightFailure(first, false);
@@ -202,6 +215,7 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       std::construct_at(&group);
       group.generation = group_generation;
       group.used = true;
+      group.discovery = flights[first].discovery;
       group.active_batch = kNoBatch;
       memcpy(group.fiat, fiat, strlen(fiat) + 1);
       group.flight_count = count;
@@ -220,6 +234,7 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       std::destroy_at(&group);
       std::construct_at(&group);
       group.used = true; group.generation = group_generation; group.flight_count = count;
+      group.discovery = flights[first].discovery;
       shared.robinhood = true;
       shared.robinhood_group_index = static_cast<uint16_t>(group_index);
       shared.robinhood_group_generation = group_generation;
@@ -711,6 +726,8 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
         continue;
       }
       const providers::CoinGeckoSpotQuote& quote = extracted.quotes[q];
+      if (flights[batch->flights[i]].discovery && batch->kind == providers::PriceIdKind::kContract)
+        (void)cache.RememberContract(id, provider, answered_at);
       quotes[quote_count++] = {id, quote.price, quote.change24hPct,
           quote.volume24h, quote.hasChange24hPct, quote.hasVolume24h,
           answered_at, 0, quote.provider_observed_at_ms};

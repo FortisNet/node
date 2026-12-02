@@ -621,6 +621,7 @@ SpotProviderOwnerSubmission SpotRequestProcessor::Submit(
   slot.completion = completion;
   slot.completion_context = completion_context;
   slot.background = background;
+  if (device_id) snprintf(slot.device_id, sizeof(slot.device_id), "%s", device_id);
   slot.refresh_lead_ms = refresh_lead_ms;
   slot.raw_count = raw_count;
   memcpy(slot.fiat, fiat.data(), fiat.size());

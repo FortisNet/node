@@ -6,6 +6,7 @@
 #include "coin_id_registry.h"
 #include "ownership.h"
 #include "price_series_store.h"
+#include "price_id_parser.h"
 #include "threading.h"
 
 #include <math.h>
@@ -441,6 +442,125 @@ void PriceSpotCache::CoolDownUnknown(const char* fiat, const char* id, int64_t n
   entry.until_ms = now_ms + kUnknownCooldownMs;
 }
 
+namespace {
+constexpr char kIdentityPrefix[] = "price/identity/v1/";
+constexpr size_t kAssetIdentityBytes = providers::kPriceIdMaxSourceIdBytes + 32;
+constexpr size_t kAssetKeyBytes = kAssetIdentityBytes + 32;
+constexpr size_t kMaxDisabledAssets = 1024;
+constexpr int64_t kIdentityRetentionMs = 30LL * 24 * 60 * 60 * 1000;
+base::Mutex disabled_load_mutex;
+
+bool AssetKey(const char* prefix, const char* id, char (&key)[kAssetKeyBytes], bool contracts_only = false) {
+  providers::ParsedPriceId parsed{};
+  char identity[kAssetIdentityBytes];
+  if (!id || !providers::ParsePriceId(id, strlen(id), &parsed) ||
+      (contracts_only && parsed.kind != providers::PriceIdKind::kContract) ||
+      !providers::PriceAssetIdentity(parsed, identity, sizeof(identity)) || strchr(identity, '/')) return false;
+  const int length = snprintf(key, sizeof(key), "%s%s", prefix, identity);
+  return length > 0 && static_cast<size_t>(length) < sizeof(key);
+}
+}
+
+struct PriceSpotCache::DisabledAssets {
+  size_t count = 0;
+  char keys[kMaxDisabledAssets][kAssetKeyBytes]{};
+};
+
+void PriceSpotCache::DisabledAssetsDeleter::operator()(DisabledAssets* entries) const {
+  base::Delete(entries);
+}
+
+void PriceSpotCache::LoadDisabledAssets() const {
+  base::LockGuard lock(disabled_load_mutex);
+  if (disabled_loaded_.load(std::memory_order_relaxed)) return;
+  storage::KvPageResult page{};
+  do {
+    const bool ok = store_.Page(kDisabledPriceAssetPrefix, page.next_cursor, 64, 0, false,
+        [&](const char* key, const void*, size_t) {
+          if (!disabled_) disabled_.reset(base::New<DisabledAssets>());
+          if (!disabled_ || disabled_->count == kMaxDisabledAssets || strlen(key) >= kAssetKeyBytes) {
+            disabled_read_failed_ = true;
+            return false;
+          }
+          memcpy(disabled_->keys[disabled_->count++], key, strlen(key) + 1);
+          return true;
+        }, &page);
+    if (!ok) disabled_read_failed_ = true;
+  } while (!disabled_read_failed_ && !page.done);
+  disabled_loaded_.store(true, std::memory_order_release);
+}
+
+bool PriceSpotCache::IsDisabled(const char* id) const {
+  if (!disabled_loaded_.load(std::memory_order_acquire)) LoadDisabledAssets();
+  if (disabled_read_failed_) return true;
+  if (!disabled_) return false;
+  char key[kAssetKeyBytes];
+  if (!AssetKey(kDisabledPriceAssetPrefix, id, key)) return false;
+  return std::binary_search(disabled_->keys, disabled_->keys + disabled_->count, key,
+      [](const char* left, const char* right) { return strcmp(left, right) < 0; });
+}
+
+bool PriceSpotCache::HasVerifiedContract(const char* id, int64_t now_ms) const {
+  char key[kAssetKeyBytes];
+  size_t length = 0;
+  return AssetKey(kIdentityPrefix, id, key, true) &&
+      store_.GetStatus(key, now_ms, nullptr, 0, &length) == storage::KvReadStatus::BufferTooSmall;
+}
+
+bool PriceSpotCache::RememberContract(const char* id, const char* source, int64_t now_ms) {
+  char key[kAssetKeyBytes];
+  if (!AssetKey(kIdentityPrefix, id, key, true) || !source || IsDisabled(id) ||
+      now_ms <= 0 || now_ms > INT64_MAX - kIdentityRetentionMs) return false;
+  char evidence[96];
+  const int length = snprintf(evidence, sizeof(evidence), "%s %lld", source, static_cast<long long>(now_ms));
+  if (length <= 0 || static_cast<size_t>(length) >= sizeof(evidence)) return false;
+  const storage::KvMutation row{key, evidence, static_cast<uint32_t>(length), now_ms + kIdentityRetentionMs, false};
+  return store_.Write(&row, 1);
+}
+
+bool PriceSpotCache::DisableAsset(storage::KvStore& store, const char* id, int64_t now_ms) {
+  char key[kAssetKeyBytes], identity_key[kAssetKeyBytes];
+  if (!AssetKey(kDisabledPriceAssetPrefix, id, key) || !AssetKey(kIdentityPrefix, id, identity_key) || now_ms <= 0)
+    return false;
+  PriceSpotCache existing(store);
+  existing.LoadDisabledAssets();
+  if (existing.disabled_read_failed_ || (existing.disabled_ &&
+      existing.disabled_->count == kMaxDisabledAssets && !existing.IsDisabled(id))) return false;
+  // Persist the deny marker first. A crash during cleanup cannot expose a
+  // quote, and rerunning the command resumes the exact-key cleanup.
+  const char disabled = '1';
+  const storage::KvMutation marker[] = {
+      {key, &disabled, 1, 0, false}, {identity_key, nullptr, 0, 0, true}};
+  if (!store.Write(marker, std::size(marker))) return false;
+
+  const char* prefixes[] = {"price/spot/v1/", "price/spot/meta/v1/", "price/series/v1/", "price/source/v1/"};
+  for (const char* prefix : prefixes) {
+    const bool source_rows = strcmp(prefix, "price/source/v1/") == 0;
+    storage::KvPageResult page{};
+    do {
+      storage::KvBatch deletes(64 * kAssetKeyBytes + 2048, 64);
+      bool ok = true;
+      if (!store.Page(prefix, page.next_cursor, 64, now_ms, false,
+          [&](const char* row, const void*, size_t) {
+            const char* fiat = row + strlen(prefix);
+            const char* slash = strchr(fiat, '/');
+            if (!slash) return true;
+            char asset[providers::kPriceIdMaxSourceIdBytes + 1];
+            const char* end = source_rows ? strrchr(slash + 1, '/') : row + strlen(row);
+            if (!end || end <= slash + 1 || static_cast<size_t>(end - slash - 1) >= sizeof(asset)) return true;
+            const size_t size = static_cast<size_t>(end - slash - 1);
+            memcpy(asset, slash + 1, size);
+            asset[size] = '\0';
+            char candidate[kAssetKeyBytes];
+            if (!AssetKey(kDisabledPriceAssetPrefix, asset, candidate) || strcmp(candidate, key) != 0) return true;
+            ok = deletes.Erase(row);
+            return ok;
+          }, &page) || !ok || !deletes.Commit(&store)) return false;
+    } while (!page.done);
+  }
+  return true;
+}
+
 void PriceSpotCache::MemoryDeleter::operator()(Memory* memory) const { fortis::base::Delete(memory); }
 
 PriceSpotCache::~PriceSpotCache() {
@@ -496,6 +616,10 @@ PriceSpotLookup PriceSpotCache::Lookup(const char* fiat, const char* source_id,
   if (now_ms < 0 || !MakeIdentity(fiat, source_id, &fiat_length, &source_length,
                                   key, &identity)) {
     result.state = PriceSpotLookupState::kInvalidKey;
+    return result;
+  }
+  if (IsDisabled(source_id)) {
+    result.state = PriceSpotLookupState::kNegative;
     return result;
   }
   uint8_t bytes[kEncodedBytes];
@@ -609,7 +733,7 @@ bool SourceKey(const char* id, const char* source, char (&key)[kSourceKeyCapacit
 PriceSpotLookup PriceSpotCache::LookupSource(const char* id, const char* source, int64_t now_ms) const {
   PriceSpotLookup quote{};
   char key[kSourceKeyCapacity];
-  if (!SourceKey(id, source, key)) return quote;
+  if (!SourceKey(id, source, key) || IsDisabled(id)) return quote;
   uint8_t bytes[kSourceRecordSize];
   size_t size = 0;
   const auto read = store_.GetStatus(key, now_ms, bytes, sizeof(bytes), &size);
@@ -663,7 +787,7 @@ bool PriceSpotCache::StoreSourceQuotes(const char* source, const PriceSpotQuoteI
   size_t saved = 0;
   for (size_t i = 0; i < count && saved < limit; ++i) {
     const auto& quote = quotes[i];
-    if (!SourceKey(quote.source_id, source, keys[saved]) || !isfinite(quote.price) ||
+    if (!SourceKey(quote.source_id, source, keys[saved]) || IsDisabled(quote.source_id) || !isfinite(quote.price) ||
         quote.price <= 0 || quote.fresh_ms > kPriceSpotMaxFreshMs) continue;
     const int64_t observed = quote.provider_observed_at_ms > 0 &&
         quote.provider_observed_at_ms <= received_ms ? quote.provider_observed_at_ms : 0;
@@ -728,6 +852,27 @@ PriceSpotStoreStatus PriceSpotCache::StoreProviderBatchInternal(
       quote_count > kPriceSpotMaxBatchItems ||
       unknown_count > kPriceSpotMaxBatchItems - quote_count)
     return PriceSpotStoreStatus::kInvalidArguments;
+  if (!disabled_loaded_.load(std::memory_order_acquire)) LoadDisabledAssets();
+  if (disabled_read_failed_) return PriceSpotStoreStatus::kReadFailure;
+  struct EnabledItems {
+    PriceSpotQuoteInput quotes[kPriceSpotMaxBatchItems];
+    const char* unknown[kPriceSpotMaxBatchItems];
+  };
+  std::unique_ptr<EnabledItems, base::ObjectDeleter<EnabledItems>> enabled;
+  if (disabled_) {
+    enabled.reset(base::New<EnabledItems>());
+    if (!enabled) return PriceSpotStoreStatus::kAllocationFailure;
+    size_t kept = 0;
+    for (size_t i = 0; i < quote_count; ++i)
+      if (!IsDisabled(quotes[i].source_id)) enabled->quotes[kept++] = quotes[i];
+    quote_count = kept;
+    quotes = enabled->quotes;
+    kept = 0;
+    for (size_t i = 0; i < unknown_count; ++i)
+      if (!IsDisabled(unknown_source_ids[i])) enabled->unknown[kept++] = unknown_source_ids[i];
+    unknown_count = kept;
+    unknown_source_ids = enabled->unknown;
+  }
   const size_t item_count = quote_count + unknown_count;
   if (!item_count) return PriceSpotStoreStatus::kNoItems;
 

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "ownership.h"
 #include "price_series_store.h"
+#include "price_id_parser.h"
 
 #include "threading.h"
 
@@ -1034,6 +1035,19 @@ PriceSeriesStoreStatus PriceSeriesStore::RecordSpotsWithAdditional(
   return result;
 }
 
+bool PriceSeriesStore::IsAssetDisabled(const char* id, int64_t now) const {
+  providers::ParsedPriceId parsed{};
+  char identity[providers::kPriceIdMaxSourceIdBytes + 32];
+  if (!id || !providers::ParsePriceId(id, strlen(id), &parsed) ||
+      !providers::PriceAssetIdentity(parsed, identity, sizeof(identity))) return false;
+  char key[kKeyCapacity];
+  snprintf(key, sizeof(key), "%s%s", kDisabledPriceAssetPrefix, identity);
+  char marker = 0;
+  size_t length = 0;
+  const auto read = store_.GetStatus(key, now, &marker, sizeof(marker), &length);
+  return read == storage::KvReadStatus::Found || read == storage::KvReadStatus::BufferTooSmall;
+}
+
 PriceSeriesReadStatus PriceSeriesStore::GetSpot(const char *fiat,
                                                 const char *id, int64_t now,
                                                 PriceSeriesSpot *out) const {
@@ -1078,6 +1092,7 @@ PriceSeriesStoreStatus PriceSeriesStore::UpsertCandlesAtomic(
   if (!FiatOk(fiat) || !IdOk(id) || now < 0 || (count && !inputs) ||
       count > kPriceSeriesMaxUpsertItems || now > INT64_MAX - 367 * kDay)
     return PriceSeriesStoreStatus::kInvalidArguments;
+  if (IsAssetDisabled(id, now)) return PriceSeriesStoreStatus::kNoItems;
   if (!count) return PriceSeriesStoreStatus::kNoItems;
   for (size_t i = 0; i < count; ++i) {
     const size_t r = static_cast<size_t>(inputs[i].interval);
@@ -1288,6 +1303,7 @@ PriceSeriesReadStatus PriceSeriesStore::ReadHistoryCoverage(
       !HistoryCoverageKey(interval, fiat, id, key, &key_length))
     return PriceSeriesReadStatus::kInvalidKey;
   *output = HistoryCoverage{};
+  if (IsAssetDisabled(id, now)) return PriceSeriesReadStatus::kMissing;
   fortis::base::LockGuard g(g_series_mutex);
   if (!g.locked()) return PriceSeriesReadStatus::kIoError;
   return ReadCoverageLocked(store_, key, key_length,
@@ -1343,6 +1359,7 @@ PriceSeriesReadStatus PriceSeriesStore::Range(PriceSeriesInterval interval,
   if (!count || !out || !cap || r > 2 || cap > PriceSeriesMaxRangeCandles(interval) ||
       now < 0 || from < 0 || from > to || !FiatOk(fiat) || !IdOk(id))
     return PriceSeriesReadStatus::kInvalidKey;
+  if (IsAssetDisabled(id, now)) return PriceSeriesReadStatus::kMissing;
   fortis::base::LockGuard g(g_series_mutex);
   if (!g.locked())
     return PriceSeriesReadStatus::kIoError;
@@ -1737,6 +1754,7 @@ PriceSeriesStore::Availability(PriceSeriesInterval interval, const char *fiat,
   const size_t r = static_cast<size_t>(interval);
   if (!out || r > 2 || now < 0 || !FiatOk(fiat) || !IdOk(id))
     return PriceSeriesReadStatus::kInvalidKey;
+  if (IsAssetDisabled(id, now)) return PriceSeriesReadStatus::kMissing;
   fortis::base::LockGuard g(g_series_mutex);
   if (!g.locked())
     return PriceSeriesReadStatus::kIoError;

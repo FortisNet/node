@@ -1,4 +1,5 @@
 #include "price_id_parser.h"
+#include <stdio.h>
 
 #include "ascii_case.h"
 
@@ -344,6 +345,19 @@ bool ParsePriceId(const char* raw, size_t raw_length, ParsedPriceId* output) {
   if (!parse_price_id_impl(raw, raw_length, &parsed)) return false;
   *output = parsed;
   return true;
+}
+
+bool PriceAssetIdentity(const ParsedPriceId& parsed, char* output, size_t capacity) {
+  if (!output || !capacity || !parsed.source_id[0]) return false;
+  const char* platform = parsed.kind == PriceIdKind::kContract
+      ? CoinGeckoPlatformForNetwork(parsed.network) : nullptr;
+  if (parsed.kind == PriceIdKind::kContract && strcmp(parsed.standard, "erc20") == 0 &&
+      (strcmp(parsed.network, "robinhood") == 0 || strcmp(parsed.network, "eip155:4663") == 0))
+    platform = "robinhood";
+  const int length = platform
+      ? snprintf(output, capacity, "contract:%s:%s:%s", platform, parsed.standard, parsed.address)
+      : snprintf(output, capacity, "%s", parsed.source_id);
+  return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
 size_t WhitespaceAtStart(const char* text, size_t length) {

@@ -82,3 +82,39 @@ Only IDs from the node's public catalog are shown by name. Other rejected identi
 - `tests/spot_provider_owner_test.py` and `tests/price_fallback_warmer_test.py` run the owner against local HTTPS fixtures with a generated CA. They include a provider `429` followed by the CoinGecko lane's cooldown, during which the fallback must still answer.
 
 An HTTP 200 from the price route is not proof of coverage. Tests and probes check the returned IDs, the `missing` list and freshness.
+
+## Discovery budget and identity evidence
+
+A spot flight for an unfamiliar ID uses the discovery budget when it is
+first queued. Other requests joining that flight reuse the attempt. The
+spot owner admits up to 128 new flights per device and 512 per node in a
+one-minute window. At most two discovery-only batches or groups can run at a
+time. Known assets and cached refreshes are scheduled ahead of discovery.
+IDs that cannot be admitted use the existing `missing` field.
+
+A contract market is identified by its chain and exact address. CoinGecko
+prices are taken only from the matching address in the requested platform;
+DefiLlama prices must match the exact chain and address key. Node saves
+the source and verification time in an identity record that outlives
+individual quotes. Token details cache the display name and ticker
+separately and reject contract metadata that supplies a conflicting address
+or platform. These checks establish a provider mapping. Confirm issuer
+addresses independently when deciding whether a token is official.
+
+### Disable an incorrect asset
+
+Stop the node and run the command with the same `FORTIS_KV_DIR` and
+`FORTIS_KV_DURABILITY` as the node:
+
+```sh
+fortis-node token disable 'eip155:1:erc20:0x1111111111111111111111111111111111111111'
+```
+
+The command acquires the storage locks, records a durable disable marker,
+and removes cached spot quotes, source samples, and the latest series
+values for the asset across fiat currencies and recognized chain aliases.
+It checks both storage layouts if a separate price store exists. Restart
+the node after the command succeeds. The asset appears in the mobile spot
+response as `missing`. Token pages retain identity information and suppress
+pricing while disabled. Historical candle records stay available for
+offline review and are excluded from the prices history routes.

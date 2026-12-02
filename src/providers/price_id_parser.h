@@ -35,6 +35,9 @@ struct ParsedPriceId {
 // inside a contract network name is valid TypeScript, refused here).
 bool ParsePriceId(const char* raw, size_t raw_length, ParsedPriceId* output);
 
+// Internal identity shared by network aliases. Public price IDs retain their spelling.
+bool PriceAssetIdentity(const ParsedPriceId& parsed, char* output, size_t capacity);
+
 // Authoritative CoinGecko asset-platform seed map mirrored from the
 // TypeScript network registry. Returns null for unindexed chains.
 const char* CoinGeckoPlatformForNetwork(const char* network);

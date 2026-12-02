@@ -753,7 +753,7 @@ void handle_history(int client, const http::HttpRequest& request, bool head, voi
   // read (a parser-accepted ID the store cannot key, such as an EVM network
   // name containing a space) has nothing stored and reads as empty.
   const bool backfill = parsed.kind == providers::PriceIdKind::kCoinGecko &&
-      context->owner && context->handoff;
+      context->owner && context->handoff && !context->series->IsAssetDisabled(parsed.source_id, now);
   uint8_t initial[kHistoryBitmapBytes]{};  // 463 bytes on the 128 KiB worker stack
   int64_t gaps[kHistoryMaxGaps][2]{};
   size_t gap_count = 0;
@@ -973,6 +973,10 @@ void handle_ohlc(int client, const http::HttpRequest& request, bool head, void* 
   if (!query.ok) {
     send_json(client, 400, "Bad Request", "{\"error\":\"BAD_REQUEST\"}", head,
         policy.rate_limit_cost, policy.rate_limit_remaining);
+    return;
+  }
+  if (context->series->IsAssetDisabled(query.id, ohlc_now_ms(context))) {
+    send_upstream_unavailable(client, head, policy, 503);
     return;
   }
   if (query.slug) {
