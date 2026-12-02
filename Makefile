@@ -1430,7 +1430,7 @@ sanitize-clean:
 # lint-all covers all of src/ and tests/ and fails on any finding. format-diffstat
 # measures what .clang-format would change; the tree is not reformatted
 # with it yet.
-.PHONY: lint lint-all format-diffstat print-compile-flags print-mbedtls-stamp
+.PHONY: lint lint-all lint-coverage format-diffstat print-compile-flags print-mbedtls-stamp
 # The complete pre-push gate; isolated real Clang/GCC builds, two analyzers,
 # full clang-tidy lint and native unit tests. See docs/verification.md.
 .PHONY: test-current-contracts
@@ -1486,6 +1486,8 @@ lint:
 lint-all:
 	python3 tests/lint_tool_test.py
 	python3 scripts/lint.py tidy --all
+lint-coverage:
+	python3 scripts/unit_coverage.py $(if $(COVERAGE_JOBS),--jobs "$(COVERAGE_JOBS)")
 format-diffstat:
 	python3 scripts/lint.py format-diffstat
 # For scripts/lint.py: the default compile flags of a src/ object, and the

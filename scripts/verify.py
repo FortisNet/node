@@ -97,10 +97,14 @@ def docker(stage, jobs):
 
 def prepare_tree(compiler):
     tree = OUTPUT / compiler
-    tree.mkdir(parents=True, exist_ok=True)
     driver = 'clang++-18' if compiler == 'clang' else 'g++-13'
     signature = hashlib.sha256((PROJECT / 'Dockerfile.verify').read_bytes() +
                                run([driver, '--version']).encode()).hexdigest()
+    return prepare_build_tree(tree, signature)
+
+
+def prepare_build_tree(tree, signature):
+    tree.mkdir(parents=True, exist_ok=True)
     stamp = tree / '.toolchain'
     if not stamp.exists() or stamp.read_text() != signature:
         # Make tracks flags, but a tool image can change while compiler paths
@@ -117,7 +121,7 @@ def prepare_tree(compiler):
             continue
         link = tree / entry.name
         if not link.exists() and not link.is_symlink():
-            link.symlink_to(Path('../..') / entry.name)
+            link.symlink_to(os.path.relpath(entry, tree))
     (tree / '.deps').mkdir(exist_ok=True)
     archive = PROJECT / '.deps/mbedtls-3.6.7.tar.bz2'
     if archive.is_file():
@@ -137,8 +141,10 @@ def make_command(compiler, jobs):
             f'CFLAGS={CFLAGS}', f'CXXFLAGS={CXXFLAGS}{" -stdlib=libc++" if clang else ""}']
 
 
-def native_commands(tree, jobs):
-    lines = run(make_command(tree.name, jobs) + ['-n', '-o', 'test-prereqs', 'test'], cwd=tree)
+def native_commands(tree, jobs, *, make=None):
+    if make is None:
+        make = make_command(tree.name, jobs)
+    lines = run(make + ['-n', '-o', 'test-prereqs', 'test'], cwd=tree)
     commands = [shlex.split(line.strip()) for line in lines.splitlines()
                 if line.strip().startswith('./build/')]
     if not commands or len({tuple(c) for c in commands}) != len(commands):

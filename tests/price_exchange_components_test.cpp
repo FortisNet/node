@@ -11,6 +11,7 @@
 #include <memory>
 #include <type_traits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -186,6 +187,121 @@ void aggregate_candles() {
   for(size_t bit=0;bit<20;bit+=2) bitmap[bit/8]|=static_cast<uint8_t>(1u<<(bit%8));
   int64_t planned[8][2]{};Require(pr::HistoryBackfillPlanner::Plan(window,bitmap,nullptr,planned)==1 && planned[0][0]==0 && planned[0][1]==72000,"over-eight gaps collapse to full aligned window");
 }
+void history_window_boundaries() {
+  namespace history = pr::history_batch;
+  constexpr int64_t hour = 3600;
+  const auto window = history::MakeHistoryWindow(1, 4 * hour, hour);
+  Require(window.first_bucket == hour && window.expected == 3, "round start up and exclude end bucket");
+  pr::PriceSeriesCandle candles[] = {{.ts = 0}, {.ts = hour * 1000}, {.ts = 3 * hour * 1000},
+                                    {.ts = 4 * hour * 1000}, {.ts = 5 * hour * 1000}};
+  uint8_t bitmap[1] = {0xff};
+  history::MarkHistoryBuckets(window, candles, std::size(candles), bitmap);
+  Require(bitmap[0] == 0x0d, "mark the inclusive end for provenance and ignore outlying candles");
+  Require(history::HistoryAnyBucketMissing(window, bitmap), "find the missing interior bucket");
+  Require(history::CountInitiallyCached(window, bitmap, candles, std::size(candles)) == 3,
+          "count cached points, including the inclusive end");
+  int64_t gaps[history::kHistoryMaxGaps][2]{};
+  Require(history::PlanHistoryGaps(window, bitmap, nullptr, gaps) == 1 &&
+          gaps[0][0] == 2 * hour && gaps[0][1] == 3 * hour, "backfill only the missing bucket");
+  Require(!history::HistoryAnyBucketMissing(history::MakeHistoryWindow(1, hour, hour), bitmap),
+          "empty window has no missing bucket");
+}
+
+void history_availability() {
+  namespace history = pr::history_batch;
+  fortis::testing::TemporaryKv storage;
+  pr::PriceSeriesStore series(storage.kv);
+  history::HistoryAvailability availability;
+  constexpr int64_t day = 86'400'000;
+  Require(history::ReadHistoryAvailability(series, "bitcoin", 2 * day, &availability) && !availability.any(),
+          "missing series has no availability");
+  Require(history::ReadHistoryAvailability(series, "invalid/id", 2 * day, &availability) && !availability.any(),
+          "an unstorable history ID reads as empty");
+  const pr::PriceSeriesCandleInput daily{.ts = 0, .open = 2, .high = 2, .low = 2, .close = 2};
+  const pr::PriceSeriesCandleInput hourly{.ts = day, .open = 3, .high = 3, .low = 3, .close = 3};
+  Require(series.UpsertCandles(pr::PriceSeriesInterval::k1d, "usd", "bitcoin", &daily, 1, 2 * day) ==
+              pr::PriceSeriesStoreStatus::kStored &&
+          series.UpsertCandles(pr::PriceSeriesInterval::k1h, "usd", "bitcoin", &hourly, 1, 2 * day) ==
+              pr::PriceSeriesStoreStatus::kStored, "seed a candle in each resolution");
+  Require(history::ReadHistoryAvailability(series, "bitcoin", 2 * day, &availability) &&
+          availability.daily && availability.hourly && availability.from() == 0 && availability.to() == 86'400,
+          "availability combines both stored resolutions in seconds");
+  storage.kv.Close();
+  Require(!history::ReadHistoryAvailability(series, "bitcoin", 2 * day, &availability),
+          "a storage failure stays distinct from an empty series");
+}
+
+void history_response_contract() {
+  namespace history = pr::history_batch;
+  using fortis::codec::history_batch::OutBuffer;
+  const pr::PriceSeriesCandle candle{.ts = 0, .close = 2.5, .volume = 0, .has_volume = true};
+  history::HistoryView view{.source_id = "bitcoin", .candles = &candle, .count = 1,
+                            .hit = false, .has_timestamp = true};
+  uint8_t bytes[512]{};
+  OutBuffer json{bytes, sizeof(bytes)};
+  history::AppendHistoryJson(json, view);
+  constexpr std::string_view expected =
+      R"({"id":"bitcoin","interval":"1h","points":[[0,2.5]],"volumes":[[0,0]],"cache":{"hit":false,"timestamp":"1970-01-01T00:00:00.000Z"},"coverage":{"cachedPoints":0,"fetchedPoints":1},"window":{"from":0,"to":0,"days":1},"availability":{"from":null,"to":null,"days":0,"resolutions":[]}})";
+  Require(json.ok && std::string_view(reinterpret_cast<const char*>(bytes), json.used) == expected,
+          "JSON keeps zero timestamp and volume distinct from absent availability");
+
+  OutBuffer proto{bytes, sizeof(bytes)};
+  history::AppendHistoryProto(proto, view);
+  // PriceWindow has explicit-presence zero bounds. The epoch volume point's
+  // two implicit defaults produce an empty message, but that point is present.
+  const uint8_t zero_volume[] = {0x22, 0x00};
+  const uint8_t zero_window[] = {0x3a, 0x0d, 0x08, 0x00, 0x10, 0x00,
+                                0x19, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f};
+  using fortis::codec::proto_wire::Reader;
+  Reader reader(bytes, proto.used);
+  size_t volume_offset = 0, window_offset = 0;
+  while (reader.pos() < proto.used) {
+    const size_t offset = reader.pos();
+    uint32_t field = 0, type = 0;
+    Require(reader.Tag(&field, &type) && reader.Skip(type, field), "valid protobuf field");
+    if (field == 4 && reader.pos() - offset == sizeof(zero_volume)) volume_offset = offset;
+    if (field == 7 && reader.pos() - offset == sizeof(zero_window)) window_offset = offset;
+  }
+  Require(proto.ok && volume_offset && memcmp(bytes + volume_offset, zero_volume, sizeof(zero_volume)) == 0,
+          "protobuf preserves the zero volume point");
+  Require(window_offset && memcmp(bytes + window_offset, zero_window, sizeof(zero_window)) == 0,
+          "protobuf emits both optional zero bounds");
+}
+
+void provider_costs() {
+  fortis::testing::JsonArena storage;
+  auto& arena = storage.get();
+  const auto* estimate = Parse(arena,
+      R"({"feeCosts":[{"amountUSD":"1.25"},{"usdAmount":-4},null],)"
+      R"("gasCosts":[{"amount":"9007199254740993","amountUSD":null,"amountUsd":"0.5"},{"amount":"9"},{"amount":"-1"}]})");
+  double usd = 0;
+  Require(cc::SumUsdCosts(estimate, &usd) && usd == 1.75, "sum valid USD fees and gas aliases");
+  const char* raw = cc::SumRawNetworkCosts(arena, estimate);
+  Require(raw && std::string_view(raw) == "9007199254741002", "gas units retain precision above double's safe range");
+
+  const auto* absent = Parse(arena, R"({"feeCosts":[{"amountUSD":"unknown"}],"gasCosts":[{"amount":"-1"}]})");
+  Require(!cc::SumUsdCosts(absent, &usd) && usd == 1.75 && !cc::SumRawNetworkCosts(arena, absent),
+          "unknown costs stay absent and leave the USD output untouched");
+}
+
+void provider_form_encoding() {
+  fortis::testing::JsonArena storage;
+  auto& arena = storage.get();
+  const cc::QueryPair pairs[] = {
+      {"asset name", tj::Str(arena, "A+B & C/€")},
+      {"tag", Parse(arena, R"("\ud800")")},
+      {"tag", nullptr},
+  };
+  uint8_t bytes[100]{};
+  tj::OutBuffer output{bytes, sizeof(bytes)};
+  constexpr std::string_view expected = "asset+name=A%2BB+%26+C%2F%E2%82%AC&tag=%EF%BF%BD&tag=";
+  Require(cc::FormEncode(pairs, std::size(pairs), output) &&
+          std::string_view(reinterpret_cast<const char*>(bytes), output.used) == expected,
+          "form encoding keeps repeated parameters and applies UTF-8 replacement");
+  tj::OutBuffer short_output{bytes, expected.size() - 1};
+  Require(!cc::FormEncode(pairs, std::size(pairs), short_output), "form encoding reports a short output buffer");
+}
+
 struct Exchange final : cc::ExchangeProvider {
   const char* id;mutable size_t quotes=0,statuses=0;mutable bool prepared=false;
   explicit Exchange(const char* name):id(name){}
@@ -225,6 +341,11 @@ int main() {
   suite.Run("history reader gaps and provenance",query_history);
   suite.Run("history cancellation callback lifetime",cancelled_history);
   suite.Run("candle aggregation/repository/planner",aggregate_candles);
+  suite.Run("history bucket and gap boundaries", history_window_boundaries);
+  suite.Run("history availability from the KV store", history_availability);
+  suite.Run("history JSON and protobuf field presence", history_response_contract);
+  suite.Run("provider fees and exact gas costs", provider_costs);
+  suite.Run("provider form encoding", provider_form_encoding);
   suite.Run("quote aggregation and deposit tracking",exchange_workflows);
   return suite.Finish("price_exchange_components_test");
 }

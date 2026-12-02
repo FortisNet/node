@@ -47,6 +47,27 @@ database and disables external DNS lookups. For node installation, the
 sandbox, and signed updates, use the
 Node OS [Docker lab](https://github.com/FortisNet/node-os/blob/main/docs/manual-node-debug-test.md#quick-docker-lab).
 
+## C++ unit test coverage
+
+```sh
+make lint-coverage
+```
+
+Install Clang and matching `llvm-profdata` and `llvm-cov` tools. On macOS,
+the command uses the selected Xcode toolchain. On Linux it prefers the
+versioned LLVM 18 tools when available. It builds and runs the same native
+C++ tests as the unit stage of `make verify`, using an isolated instrumented
+build. Use `make lint-coverage COVERAGE_JOBS=4` to limit parallel jobs.
+
+Read `build-lint-coverage/report.txt` for per-file totals and
+`build-lint-coverage/summary.json` for machine-readable line, function,
+region, and branch counts. The reports cover native production code under
+`src/` with LLVM coverage maps. The totals include code with no matching
+test hits, including functions that were compiled differently for test
+fixtures. Python HTTP replays run under their own verification stage.
+There is no minimum coverage threshold. If a build or test fails, the target
+exits with an error and keeps the logs under `build-lint-coverage/`.
+
 ## Pull request lint
 
 Every pull request that is opened, reopened, or updated runs the
