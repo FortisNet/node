@@ -105,10 +105,22 @@ To let Scorecard inspect classic GitHub branch protection, set the
 the built-in token when the secret is absent.
 [OpenSSF token setup](https://github.com/ossf/scorecard-action/blob/main/docs/authentication/fine-grained-auth-token.md)
 
-Dependabot proposes updates for GitHub Actions, Docker base images and
-the Rust test oracle's dependencies. Review pinned revisions and image
-digests before merging. The Dash Platform Git dependencies stay on v4.1.1,
-the reference version used to generate the DashPay proof corpus.
+Dependabot proposes updates for GitHub Actions and Docker base images.
+Review pinned revisions and image digests before merging.
+
+### Replay the DashPay proof corpus
+
+The C++ proof test runs all 137 checked-in cases, including 29 successful
+verifications. It checks the owner, document ID, proof root, block height,
+and timestamp against the recorded expectations for successful cases.
+
+```sh
+make build/dashpay_proof_test
+./build/dashpay_proof_test tests/corpus/dashpay_proof_corpus.json
+```
+
+The corpus preserves the original Dash Platform v4.1.1 reference results.
+The C++ proof test replays the fixtures directly.
 
 ## Stages
 

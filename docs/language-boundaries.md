@@ -30,9 +30,10 @@ protobuf generation, linting, provider fixtures and probes. They are not
 linked into the server and are not part of a release. They give verification
 that is independent of the C++ code under test.
 
-Two optional test oracles use other languages: a Flutter wire-capture test
-(`tests/app_post_capture_test.dart`) and a Rust DashPay proof oracle
-(`tests/dashpay_oracle/`).
+The optional Flutter wire-capture test lives in
+`tests/app_post_capture_test.dart`. The C++ DashPay proof test uses
+checked-in reference verdicts.
+[C++ DashPay proof replay](verification.md#replay-the-dashpay-proof-corpus)
 
 ## Deployment
 
