@@ -63,7 +63,7 @@ owners turn individual node services on or off.
 
 ### Quick start
 
-#### 1. Run a standalone smoke test
+#### A. Run a standalone smoke test
 
 Use the standalone node to check startup, public API discovery, and the
 dashboard. With Docker, `make dev-check AREA=preview` starts a disposable
@@ -85,17 +85,17 @@ curl --fail http://127.0.0.1:8080/statusz
 ```
 
 
-#### 2. Test a build inside Node OS with Docker
+#### B. Test a build inside Node OS with Docker
 
 A Docker **image** is a packaged copy of the software. A **container**
 is what Docker starts from that package. FortisNet publishes a Node OS
 image that comes with a signed build of the node already inside it.
 
-1. **Start Docker.** Install and open Docker Desktop, or start Docker
+- **Start Docker.** Install and open Docker Desktop, or start Docker
    Engine on Linux. Open a terminal and run `docker version`. Docker is
    ready when you see both **Client** and **Server**. You also need Git,
    Python 3, and curl for the steps below. [Get Docker](https://docs.docker.com/get-docker/)
-2. **Get the lab script.** Open a terminal in your `node` folder, the
+- **Get the lab script.** Open a terminal in your `node` folder, the
    folder containing this README. Run these commands to download the
    `node-os` repository next to it and enter that folder. If you already
    have the sibling `node-os` folder, start with the second command.
@@ -104,8 +104,7 @@ image that comes with a signed build of the node already inside it.
    git clone https://github.com/FortisNet/node-os.git ../node-os
    cd ../node-os
    ```
-
-3. **Download the image and start it.** The `edge` tag selects the
+- **Download the image and start it.** The `edge` tag selects the
    development image for testing. Docker downloads the version for your
    processor. The lab script starts Node OS and its bundled node on your
    computer, then prints the address and the running version.
@@ -114,8 +113,7 @@ image that comes with a signed build of the node already inside it.
    docker pull ghcr.io/fortisnet/node-os:edge
    python3 tools/dev-lab.py up --image ghcr.io/fortisnet/node-os:edge
    ```
-
-4. **Open your node.** Go to `https://127.0.0.1:18443`,
+- **Open your node.** Go to `https://127.0.0.1:18443`,
    or use the address printed in the terminal. The address is local to
    your computer. A browser may show a certificate warning because the
    lab issues its own test certificate.
@@ -124,8 +122,7 @@ image that comes with a signed build of the node already inside it.
 
 The standalone executable covers the node's HTTP and API behavior. Node OS
 adds the host environment needed to test managed HTTPS, update handover,
-and rollback. It also connects the node to host-level services. With the
-Linux sandbox broker and gVisor installed, the node can launch isolated
+and rollback. It also connects the node to host-level services. With the sandbox broker and gVisor installed, the node can launch isolated
 applications. With WireGuard enabled on the host, the node handles peer
 enrollment while Node OS manages the kernel tunnel and lease limits. Both
 features have dedicated setup and tests beyond the basic Docker lab.
@@ -133,21 +130,11 @@ features have dedicated setup and tests beyond the basic Docker lab.
 [WireGuard Docker test](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md#local-docker-test)
 
 ## Documentation
-
-- **Build an integration**
-
-  [API paths and discovery](docs/api-paths.md) ·
-  [OpenAPI contract](openapi.native.yaml) · [Sandbox applications](docs/sandbox-control.md#calling-an-application)
-
-- **Run a node**
-
-  [Configuration](docs/configuration.md) ·
-  [Local Node OS test](docs/manual-docker-test.md) · [Signed releases](docs/releasing-node.md)
-
-- **Work on the code**
-
-  [Architecture](docs/architecture.md) ·
-  [Verification](docs/verification.md) · [Contributing](CONTRIBUTING.md)
+| Topic | Links |
+| --- | --- |
+| **Build an integration** | [API paths and discovery](docs/api-paths.md) · [OpenAPI contract](openapi.native.yaml) · [Sandbox applications](docs/sandbox-control.md#calling-an-application) |
+| **Run a node** | [Configuration](docs/configuration.md) · [Local Node OS test](docs/manual-docker-test.md) · [Signed releases](docs/releasing-node.md) |
+| **Work on the code** | [Architecture](docs/architecture.md) · [Verification](docs/verification.md) · [Contributing](CONTRIBUTING.md) |
 
 [Browse all documentation](docs/README.md) · [Report a vulnerability](SECURITY.md)
 

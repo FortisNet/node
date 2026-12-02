@@ -127,7 +127,7 @@ Limits:
 
 ## Images and previews
 
-`assets/` holds `node-hall.webp`, `fortisnet-lockup.svg`, `fortis-favicon.svg`, and `background.jpg`. The favicon adds a contrasting background to the FortisNet mark for dark browser chrome. The README and social previews share the 1200 × 500 pixel `assets/node-social-preview.jpg`. The executable serves that image at `/assets/social-preview.jpg`.
+`assets/` holds `node-hall.webp`, `fortisnet-lockup.svg`, `fortis-favicon.svg`, and `background.jpg`. The favicon adds a contrasting background to the FortisNet mark for dark browser chrome. The README and social previews share the 1200 × 390 pixel `assets/node-social-preview.jpg`. The executable serves that image at `/assets/social-preview.jpg`.
 
 The assets are compiled into the program unchanged. The node serves each with its image MIME type, one-day caching, `HEAD` support and the normal security headers. Only the registered asset paths are served.
 
