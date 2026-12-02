@@ -227,11 +227,4 @@ void TokenFactsService::RevalidateMarkets(const Revalidation* const* tasks, size
 
 // Compatibility entry points for existing facts clients.
 void RunRevalidation(Work& work, const Revalidation& task) { TokenFactsService(work).Revalidate(task); }
-void RunSnapshotRevalidations(Work& work, const Revalidation* const* tasks, size_t count) {
-  TokenFactsService(work).RevalidateSnapshots(tasks, count);
-}
-void RunMarketRevalidations(Work& work, const Revalidation* const* tasks, size_t count) {
-  TokenFactsService(work).RevalidateMarkets(tasks, count);
-}
-
 }  // namespace fortis::tokens::token_facts

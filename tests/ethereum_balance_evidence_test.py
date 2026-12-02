@@ -18,7 +18,9 @@ NOW = TIMESTAMP + 60_000
 ADDRESS = FIXTURE["address"]
 ABSENT = FIXTURE["absentAddress"]
 GENESIS = "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3"
-AUTH = "fintel_dev_" + "d" * 43
+# The address harness seeds B against wall time, so historical RPC clocks
+# do not expire the credential before the request reaches the handler.
+AUTH = "fintel_dev_" + "B" * 43
 SECRET = "private-rpc-fixture-key"
 PRIMARY = "primary.example"
 FALLBACK = "fallback.example"

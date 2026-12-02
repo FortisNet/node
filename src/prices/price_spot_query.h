@@ -61,12 +61,6 @@ void ParseQuery(const char* query, size_t length, Query* out);
 // length, which exceeds `capacity` when the output was truncated.
 size_t DecodeComponent(const char* text, size_t length, char* out, size_t capacity);
 
-// DecodeComponent streamed: the same bytes, in order, go to `sink` (never
-// buffered), and the decoded length is returned. Used where a value may be
-// as long as the whole request target.
-using DecodeSink = void (*)(void* context, unsigned char byte);
-size_t DecodeComponentTo(const char* text, size_t length, DecodeSink sink, void* context);
-
 // UTF-16 code units of valid UTF-8 text (JavaScript String length).
 size_t Utf16Units(const char* text, size_t length);
 

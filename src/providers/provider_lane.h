@@ -214,6 +214,4 @@ class ProviderLaneRegistry {
   void MarkCancelled(int queue_index, ProviderLaneCancelReason reason);
 };
 
-const char* ProviderLaneAdmissionName(ProviderLaneAdmissionStatus status);
-
 }  // namespace fortis::providers

@@ -125,9 +125,9 @@ What comes back is untrusted bytes. Parse it strictly, bound it, and never pass 
 
 ## The sandbox service
 
-The node rents out sandboxes over HTTP. It is one of the node's services ([node-home.md](node-home.md#service-list)): on by default, switched with `--disable-service sandbox` or `FORTIS_NATIVE_SANDBOX_CANARY=0`, with a page at `/sandbox` that shows its traffic over the last 72 hours, and with its operations in the API reference. On a host without a sandbox broker it starts and answers `503`. Nobody can create a sandbox until the operator sets a grant token, and there is no payment yet.
+The node offers time-limited sandbox access over HTTP. It is one of the node's services ([node-home.md](node-home.md#service-list)): on by default, switched with `--disable-service sandbox` or `FORTIS_NATIVE_SANDBOX_CANARY=0`, with a page at `/sandbox` that shows its traffic over the last 72 hours, and with its operations in the API reference. On a host without a sandbox broker it starts and answers `503`. Nobody can create a sandbox until the operator sets a grant token, and there is no payment yet.
 
-A **sandbox** is what an agent rents: an owner, a paid-until time, and up to four applications. An **application** is one program in a sandbox. On the host it is one job, with an HTTP endpoint and no network. The host knows neither word; this service keeps them, and decides who may do what.
+A **sandbox** has an owner, an access deadline recorded as its paid-until time, and up to four applications. An **application** is one program in a sandbox. On the host it is one job, with an HTTP endpoint and no network. The host knows neither word; this service keeps them, and decides who may do what.
 
 | Request | Who | Does |
 | --- | --- | --- |

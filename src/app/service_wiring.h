@@ -168,7 +168,9 @@ class ModuleComposition {
   ModuleComposition(const config::NativeConfig& config, const ModuleConfigs& modules,
       PlaneOptions& options, ModuleOwners& owners, CompositionHooks& hooks)
       : config_(config), modules_(modules), options_(options), owners_(owners), hooks_(hooks) {}
+  // Starts every enabled service before the listener binds.
   bool Start();
+  // Registers the started services and then the composition hooks.
   bool RegisterRoutes(http::HttpRouter& router, http::HttpResponseHandoff& handoff);
   static bool RegisterStartedRoutes(http::HttpRouter& router, http::HttpResponseHandoff& handoff,
       ModuleOwners& planes, CompositionHooks& hooks);
@@ -181,19 +183,6 @@ class ModuleComposition {
   ModuleOwners& owners_;
   CompositionHooks& hooks_;
 };
-
-// Starts every enabled plane before the listener binds: the coordinator,
-// the KV store (and the separate price store), the market planes, then AI,
-// cross-chain, Robinhood and DashPay, calling `hooks` as each store and
-// plane comes up. False after printing why; the caller stops the
-// owners and the coordinator and exits 2, never serving a partial surface.
-bool StartPlanes(const config::NativeConfig& config, const ModuleConfigs& modules,
-                 PlaneOptions& options, Planes& planes, CompositionHooks& hooks);
-
-// Registers every started plane's routes, then the hooks' routes (all
-// register, or the process exits before any worker starts).
-bool RegisterPlaneRoutes(http::HttpRouter& router, http::HttpResponseHandoff& handoff, Planes& planes,
-                         CompositionHooks& hooks);
 
 // The 10 s timer's yielding price seal rides each sweep tick whenever the
 // price plane is composed, then both sweepers start. The hook builds its

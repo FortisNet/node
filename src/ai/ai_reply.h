@@ -64,11 +64,4 @@ bool OutboundSuppressed(const char* text, size_t length);
 // Compiles the outbound patterns once; false if the engine refuses one.
 bool OutboundPatternsReady();
 
-// SECRET_REQUEST_PATTERNS, one result per pattern in source order, over
-// already-folded UTF-16 text (the operator reply check needs each pattern's
-// reason). A step-budget exhaustion reads as a match (fail closed). False
-// when the patterns are unavailable.
-constexpr size_t kSecretRequestPatternCount = 7;
-bool SecretRequestMatches(const uint16_t* text, size_t units, bool matched[kSecretRequestPatternCount]);
-
 }  // namespace fortis::ai

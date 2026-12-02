@@ -871,16 +871,4 @@ size_t ProviderExecutionAdapter::live_job_count() const {
   return count;
 }
 
-const char* ProviderExecutionSubmitStatusName(ProviderExecutionSubmitStatus status) {
-  switch (status) {
-    case ProviderExecutionSubmitStatus::kAccepted: return "accepted";
-    case ProviderExecutionSubmitStatus::kBusy: return "busy";
-    case ProviderExecutionSubmitStatus::kInvalidRequest: return "invalid_request";
-    case ProviderExecutionSubmitStatus::kDeadline: return "deadline";
-    case ProviderExecutionSubmitStatus::kLaneRejected: return "lane_rejected";
-    case ProviderExecutionSubmitStatus::kStopping: return "stopping";
-  }
-  return "unknown";
-}
-
 }  // namespace fortis::providers

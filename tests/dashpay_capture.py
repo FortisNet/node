@@ -9,8 +9,8 @@ Records, at one moment, exactly what the native resolver reads:
 
 Usage: python3 tests/dashpay_capture.py OUT.json [label ...]
 
-The output is the input of tests/dashpay_corpus_build.py. Standard library
-only; TLS uses the platform's default verification (IP SANs included).
+The capture uses the standard library. TLS uses the platform's default
+verification, including IP subject alternative names.
 """
 import base64
 import http.client

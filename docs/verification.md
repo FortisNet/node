@@ -105,10 +105,22 @@ To let Scorecard inspect classic GitHub branch protection, set the
 the built-in token when the secret is absent.
 [OpenSSF token setup](https://github.com/ossf/scorecard-action/blob/main/docs/authentication/fine-grained-auth-token.md)
 
-Dependabot proposes updates for GitHub Actions, Docker base images and
-the Rust test oracle's dependencies. Review pinned revisions and image
-digests before merging. The Dash Platform Git dependencies stay on v4.1.1,
-the reference version used to generate the DashPay proof corpus.
+Dependabot proposes updates for GitHub Actions and Docker base images.
+Review pinned revisions and image digests before merging.
+
+### Replay the DashPay proof corpus
+
+The C++ proof test runs all 137 checked-in cases, including 29 successful
+verifications. It checks the owner, document ID, proof root, block height,
+and timestamp against the recorded expectations for successful cases.
+
+```sh
+make build/dashpay_proof_test
+./build/dashpay_proof_test tests/corpus/dashpay_proof_corpus.json
+```
+
+The corpus preserves the original Dash Platform v4.1.1 reference results.
+The C++ proof test replays the fixtures directly.
 
 ## Stages
 
@@ -143,9 +155,9 @@ The command then runs seven stages:
    answers pinned in `tests/corpus`, and the checks of the error page and
    the network catalog generator. Then the HTTP/TLS replays: public error
    persistence, operations and status routes, durable asynchronous AI,
-   native, contract and Robinhood prices, the price fallback warmer, incoming
-   HTTPS and anonymous OHLC back-pressure. A failed Clang build blocks these
-   tests; stale binaries are never run.
+   native, contract and Robinhood prices, the price fallback warmer,
+   Ethereum balance evidence, incoming HTTPS and anonymous OHLC back-pressure.
+   A failed Clang build blocks these tests.
 
 Both compilers use `-Wall -Wextra -Wpedantic -Werror -Wformat=2 -Wundef
 -Wcast-align`; C++ also uses `-Woverloaded-virtual -Wnon-virtual-dtor`.
@@ -196,8 +208,8 @@ deadline. A timeout is a failed test.
 separately (`native`, `clang-analyzer`, `lint`, `cppcheck`) into one
 `report.json`. It rejects missing or duplicate groups, incomplete or failed
 stages, a dirty or wrong commit, and source or tool snapshots that differ
-between the groups. This repository has no hosted pipeline; the script exists
-for setups that run the groups on separate machines.
+between the groups. The GitHub pull request workflows run focused checks.
+Use this script when running the full gate across separate machines.
 
 ## Scope of the analyzers
 

@@ -1,13 +1,13 @@
 #include "test_support.h"
 // Replays tests/corpus/dashpay_proof_corpus.json through the
-// native DashPay proof verifier. Every expectation in the corpus comes from
-// the official Dash Platform v4.1.1 verifier (tests/dashpay_oracle), except
-// the forgeries the official verifier accepts — those must be rejected —
-// and the gRPC-web transport cases, which follow gRPC semantics.
+// native DashPay proof verifier. The corpus keeps its original Dash Platform
+// reference results, native hardening expectations and gRPC-web transport
+// expectations.
 #include "chain_core.h"
 #include "dashpay_proof.h"
 #include "token_json.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,7 +63,28 @@ struct Quorum final : dp::QuorumKeys {
   }
 };
 
-void run_case(const tj::Value* entry, size_t* checked, size_t* verified) {
+void reference_fields(const char* id, const tj::Value* reference,
+                      const dp::DocumentsProof& proof, const dp::Resolution& resolution) {
+  char height[21];
+  char time_ms[21];
+  snprintf(height, sizeof(height), "%" PRIu64, proof.height);
+  snprintf(time_ms, sizeof(time_ms), "%" PRIu64, proof.time_ms);
+  if (!tj::StringEquals(tj::Get(reference, "height"), height)) fail(id, "block height differs");
+  if (!tj::StringEquals(tj::Get(reference, "time_ms"), time_ms)) fail(id, "block timestamp differs");
+
+  const tj::Value* expected_id = tj::Get(reference, "document_id");
+  if (resolution.found) {
+    char document_id[64];
+    if (!fortis::chains::Base58Encode(resolution.document_id, dp::kHashBytes,
+                                     document_id, sizeof(document_id)) ||
+        !tj::StringEquals(expected_id, document_id))
+      fail(id, "document ID differs");
+  } else if (!expected_id || expected_id->type != tj::Type::kNull) {
+    fail(id, "reference must contain a null document ID for a proven absence");
+  }
+}
+
+void run_case(const tj::Value* entry, size_t* checked, size_t* verified, size_t* reference_checked) {
   const tj::Value* id_value = tj::Get(entry, "id");
   const char* id = tj::IsString(id_value) ? id_value->text : "?";
   const tj::Value* label = tj::Get(entry, "label");
@@ -106,6 +127,8 @@ void run_case(const tj::Value* entry, size_t* checked, size_t* verified) {
     if (resolution.found != tj::IsString(expected_identity) ||
         (resolution.found && strcmp(identity, expected_identity->text) != 0))
       fail(id, "identity differs");
+    reference_fields(id, tj::Get(entry, "oracle"), proof, resolution);
+    ++*reference_checked;
   }
   free(body);
 }
@@ -151,12 +174,14 @@ int main(int argc, char** argv) try {
     fprintf(stderr, "malformed corpus\n");
     return 2;
   }
-  size_t checked = 0, verified = 0;
-  for (size_t i = 0; i < cases->count; ++i) run_case(cases->items[i], &checked, &verified);
+  size_t checked = 0, verified = 0, reference_checked = 0;
+  for (size_t i = 0; i < cases->count; ++i)
+    run_case(cases->items[i], &checked, &verified, &reference_checked);
   request_checks();
   tj::FreeArena(arena);
   free(text);
-  printf("dashpay_proof_test: %zu cases (%zu verified), %d failures\n", checked, verified, g_failures);
+  printf("dashpay_proof_test: %zu cases (%zu verified), %zu reference-field checks, %d failures\n",
+         checked, verified, reference_checked, g_failures);
   return g_failures ? 1 : 0;
 } catch (...) {
   return fortis::test::ReportException();

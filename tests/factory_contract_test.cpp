@@ -2,6 +2,7 @@
 #include <string_view>
 #include "ai_service.h"
 #include "factory.h"
+#include "outbound_https.h"
 #include "service_wiring.h"
 #include "provider_execution.h"
 #include "token_provider.h"
@@ -148,13 +149,9 @@ void ai_failure_and_move() {
   static_assert(std::is_nothrow_move_constructible_v<AiConversationService>);
   fortis::testing::TemporaryKv store;
   fortis::ai::AiServiceConfig config;
-  auto refused = AiConversationService::Create(config, {store.kv});
-  Require(!refused && refused.status().code() == fortis::base::StatusCode::kInvalidArgument, "missing secret is factory failure");
-  config.support_auth_secret_configured = true;
-  memset(config.support_auth_secret, 's', 32);
-  config.support_auth_secret_length = 32;
+  Require(fortis::http::OutboundHttpsInitialize(), "initialize crypto for local owner key generation");
   auto made = AiConversationService::Create(config, {store.kv});
-  Require(made.ok(), "AI factory with replies disabled");
+  Require(made.ok(), "AI factory creates a local owner key on a fresh store");
   std::optional<AiConversationService> service(made.TakeValue());
   Require(service->WaitIdle(0), "no pending generation after creation");
   fortis::http::HttpRouter router;
@@ -176,6 +173,6 @@ int main() {
   suite.Run("owned factory storage and rollback", owned_factory_storage);
   suite.Run("allocation failure after starting child owners", allocation_failure_after_owner_start);
   suite.Run("spot owner factory and separate clock roles", spot_factory_clock_roles);
-  suite.Run("AI refusal, initialized handle and borrowed lifetime", ai_failure_and_move);
+  suite.Run("AI local owner key, initialized handle and borrowed lifetime", ai_failure_and_move);
   return suite.Finish("factory_contract_test");
 }

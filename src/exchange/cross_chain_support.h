@@ -121,8 +121,6 @@ Value* ParseSquidSteps(Arena& arena, const Value* value);
 // member in objects the adapters build before bounding them.
 Value* BoundedProviderSnapshot(Arena& arena, const Value* value);
 const Value* Undefined();
-// A string Value, or JSON null for nullptr.
-Value* StrOrNull(Arena& arena, const char* text);
 Value* OrNull(Arena& arena, const Value* v);
 
 // ---- addresses ---------------------------------------------------------------------
@@ -157,9 +155,7 @@ void NumberText(double value, char output[40]);
 // Each takes and returns /^\d+$/ arena strings (no sign); false on syntax or
 // overflow (640 bits). Division truncates, as BigInt `/` does.
 int CompareDecimal(const char* a, const char* b);
-const char* AddDecimal(Arena& arena, const char* a, const char* b);
 const char* SubDecimal(Arena& arena, const char* a, const char* b);  // a >= b
-const char* MulDecimal(Arena& arena, const char* a, const char* b);
 const char* MulSmallDecimal(Arena& arena, const char* a, uint32_t factor);
 const char* DivSmallDecimal(Arena& arena, const char* a, uint32_t divisor);
 // a * 10^exponent, a / 10^exponent (truncating).
