@@ -15,7 +15,7 @@ drive = { git = "https://github.com/dashpay/platform", tag = "v4.1.1", default-f
 dpp = { git = "https://github.com/dashpay/platform", tag = "v4.1.1", default-features = false, features = ["dpns-contract", "system_contracts", "bls-signatures", "core-types-serialization"] }
 dapi-grpc = { git = "https://github.com/dashpay/platform", tag = "v4.1.1", default-features = false, features = ["platform", "client"] }
 dash-context-provider = { git = "https://github.com/dashpay/platform", tag = "v4.1.1", features = ["mocks"] }
-blake3 = "=1.8.7"
+blake3 = "=1.8.8"
 base64 = "0.22"
 bs58 = "0.5"
 hex = "0.4"
