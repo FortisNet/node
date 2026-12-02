@@ -25,9 +25,13 @@ constexpr uint32_t kHttpWorkersHardMax = 32;
 // so the figure bounds a burst, not the steady state. The smallest host can
 // double its pool, and a larger one gets room in step with its size.
 constexpr uint32_t AutoHttpMaxWorkers(long processors) {
-  const long wanted = (processors < 1 ? 1 : processors) * 4;
-  return wanted < 8 ? 8 : wanted > static_cast<long>(kHttpWorkersHardMax) ? kHttpWorkersHardMax
-                                                                          : static_cast<uint32_t>(wanted);
+  constexpr uint32_t kWorkersPerProcessor = 4;
+  constexpr uint32_t kMinAutomaticWorkers = 8;
+  if (processors <= static_cast<long>(kMinAutomaticWorkers / kWorkersPerProcessor))
+    return kMinAutomaticWorkers;
+  if (processors > static_cast<long>(kHttpWorkersHardMax / kWorkersPerProcessor))
+    return kHttpWorkersHardMax;
+  return static_cast<uint32_t>(processors) * kWorkersPerProcessor;
 }
 
 struct NativeConfig : ProviderRuntimeConfig {

@@ -5,6 +5,7 @@
 #include "http_listener.h"
 #include "unit_test_support.h"
 
+#include <errno.h>
 #include <sys/socket.h>
 
 #include <atomic>
@@ -196,17 +197,16 @@ void StopJoinsExtraWorkersAndClosesTheQueue() {
           "every worker is joined and the queue is empty");
   Require(fixture->gate.finished == 7, "only the requests that workers held ran");
   for (const auto& worker : fixture->pool.workers) Require(!worker.started(), "no thread is left running");
-  // Every server end is closed: the three queued connections by the stop, the
-  // seven held ones by their workers. No client is left waiting.
-  size_t open_connections = 0;
+  // Linux can reset a queued socket when shutdown closes it with an unread
+  // request. EOF and a reset are terminal; EAGAIN would leave the client waiting.
   for (const int client : fixture->clients) {
     char bytes[512];
     ssize_t received = 0;
     do received = recv(client, bytes, sizeof(bytes), MSG_DONTWAIT);
-    while (received > 0);
-    if (received != 0) ++open_connections;
+    while (received > 0 || (received < 0 && errno == EINTR));
+    Require(received == 0 || (received < 0 && errno == ECONNRESET),
+            "queued and active connections are all closed");
   }
-  Require(open_connections == 0, "queued and active connections are all closed");
   Require(!fixture->Queue(), "a stopping pool queues nothing and starts no worker");
   // A second stop, as the shutdown path may issue, has nothing left to do.
   fortis::app::StopHttpWorkers(&fixture->pool);
