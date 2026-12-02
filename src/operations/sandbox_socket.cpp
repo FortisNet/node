@@ -153,15 +153,23 @@ Reply Request(std::string_view socket, codec::sandbox::Operation operation, std:
   Require(shutdown(channel.get(), SHUT_WR) == 0);
 #endif
   Receive(channel.get(), header.data(), header.size(), deadline);
-  Require(Decode(header, true, code, length));
+  Require(Decode(header, true, code, length, ReplyLimit(operation)));
   Reply result{static_cast<ReplyCode>(code), std::string(length, '\0')};
   Receive(channel.get(), result.payload.data(), result.payload.size(), deadline);
   EndOfMessage(channel.get(), deadline);
   std::vector<codec::BoundedJsonToken> tokens(1024);
   codec::BoundedJsonDocument json;
   codec::BoundedJsonError error{};
-  Require(json.Parse(reinterpret_cast<const unsigned char*>(result.payload.data()), result.payload.size(),
-                     tokens.data(), tokens.size(), &error));
+  // A successful Output reply is one JSON line followed by raw output bytes;
+  // every other reply, and every refusal, is one JSON object.
+  size_t document = result.payload.size();
+  if (operation == Operation::Output && result.code == ReplyCode::Ok) {
+    document = result.payload.find('\n');
+    Require(document != std::string::npos && document <= kOutputReplyLimit - kOutputChunk &&
+            result.payload.size() - document - 1 <= kOutputChunk);
+  }
+  Require(json.Parse(reinterpret_cast<const unsigned char*>(result.payload.data()), document, tokens.data(),
+                     tokens.size(), &error));
   const auto* root = json.token(json.root());
   Require(root && root->type == codec::BoundedJsonType::kObject);
   return result;

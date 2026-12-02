@@ -6,7 +6,7 @@ Numbers in this document are compile-time constants in the source unless stated 
 
 ## 1. The program
 
-The node is one C++23 program, `build/fortis_node`. A release build is a static Linux executable named `fortis-node` for x86-64 or ARM64 ([docs/native-runtime.md](native-runtime.md)). It is the backend of the FortisNet wallet. One process contains:
+The node is one C++23 program, `build/fortis_node`. It serves blockchain data, wallet operations, and application workloads. A release build is a static Linux executable named `fortis-node` for x86-64 or ARM64. [Native runtime](native-runtime.md)
 
 - an HTTP/1.1 server, with optional built-in TLS;
 - a device API: enrollment, credential rotation and revocation, attestation and quotas;
@@ -18,9 +18,9 @@ The node is one C++23 program, `build/fortis_node`. A release build is a static 
 
 There is no separate database server, message broker or reverse proxy. The process owns its data directory exclusively.
 
-Optional services start only when their startup switch is set (`FORTIS_NATIVE_PRICE_ROUTE_CANARY`, `FORTIS_NATIVE_NEWS_CANARY`, `FORTIS_NATIVE_ADDRESS_CANARY`, `FORTIS_NATIVE_AI_CANARY`, `FORTIS_NATIVE_CROSS_CHAIN_CANARY`, `FORTIS_NATIVE_ROBINHOOD_CANARY`, `FORTIS_NATIVE_DASHPAY_CANARY`). A service that is not enabled registers no routes and starts no threads. [src/config/native_config.h](../src/config/native_config.h) documents every setting.
+All nine services default to enabled in the production executable. An operator can disable individual services at startup. The discovery entries and browser pages remain available, while calls to disabled operations return 404. [Service list and switches](node-home.md#service-list)
 
-The API contract is defined by [contracts/openapi.base.yaml](../contracts/openapi.base.yaml), [openapi.native.yaml](../openapi.native.yaml) and the protobuf schemas under [proto/schema](../proto/schema). The running node serves the compiled reference at `/doc`.
+The running node serves the compiled API reference at `/docs`. The source contracts are [contracts/openapi.base.yaml](../contracts/openapi.base.yaml), [openapi.native.yaml](../openapi.native.yaml), and the [protobuf schemas](../proto/schema/).
 
 ## 2. Components
 
@@ -55,7 +55,7 @@ Each directory under `src/` is one component. [sources.mk](../sources.mk) lists 
 
 ```mermaid
 flowchart LR
-  C["Wallet clients"] -->|"HTTPS"| IN["HTTPS ingress<br/>one reactor thread"]
+  C["API clients"] -->|"HTTPS"| IN["HTTPS ingress<br/>one reactor thread"]
   IN -->|"complete request"| Q["Bounded pending queue"]
   Q --> W["HTTP workers"]
   IN -->|"/healthz"| HR["Health router"]
@@ -160,6 +160,41 @@ Concurrent requests for the same IDs share one provider request. When a slot, th
 See [caching from HTTPS ingress to the provider](caching.md) for the Node
 OS maintenance response, the node's own cache lookup, and the memory
 limits at each layer.
+
+### 4.7 An AI reply
+
+HTTP 201 acknowledges a persisted user turn and pending work. The client reads
+history to observe the eventual assistant reply or a durable failure status.
+Pending work can recover after a restart.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant API as C++ conversation API
+    participant KV as Durable KV storage
+    participant Worker as Background AI worker
+    participant Provider as AI provider
+    Client->>API: Submit user message and client message ID
+    API->>KV: Persist user turn and pending job
+    KV-->>API: Commit succeeds
+    API-->>Client: HTTP 201: saved message acknowledgement
+    Worker->>KV: Claim pending job and load context
+    Worker->>Provider: Generate reply with a bounded deadline
+    alt Valid provider reply
+        Provider-->>Worker: Reply
+        Worker->>KV: Save assistant reply and completion status
+    else Provider error or malformed reply
+        Provider-->>Worker: Failure
+        Worker->>KV: Save durable failure status
+        Note over Worker,KV: Report a redacted operational error
+    end
+    Client->>API: Poll conversation history
+    API->>KV: Read messages and job status
+    KV-->>API: Persisted result
+    API-->>Client: History with reply-status headers
+```
+
+[AI error reporting and recovery](error-reporting.md).
 
 ## 5. Storage
 
@@ -291,7 +326,7 @@ Public pages publish aggregates only. They never include credentials, device ide
 - **AI.** The wallet snapshot attached to a conversation is passed to the model as data. The instructions tell the model not to follow instructions found inside it ([docs/ai-message-attachment.md](ai-message-attachment.md)).
 - **Diagnostics.** Unauthenticated diagnostic probes are registered only when `FORTIS_ENABLE_DIAGNOSTIC_PROBES=1`. Keep that listener private.
 - **The process.** The node needs no privileges. It does not start other programs, load code at run time or update itself. Release builds are static, position-independent executables with stack protection, fortified libc calls, read-only relocations and a non-executable stack.
-- **Sandboxed workloads.** The node can ask a separate root-owned broker to run a job in a gVisor sandbox through an authenticated local socket. It has no public route for this ([docs/sandbox-control.md](sandbox-control.md)).
+- **Sandboxed workloads.** The HTTP sandbox service checks grant and owner credentials before submitting work to a separate root-owned broker over an authenticated local socket. The broker controls what the gVisor workload can run. [Sandbox service and broker boundary](sandbox-control.md)
 
 ## 10. What the node expects from its host
 

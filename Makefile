@@ -144,13 +144,15 @@ COIN_POPULARITY_OBJECTS = build/coin_popularity.o build/ascii_case.o
 # trusted-quorum client and DashPayService, composed behind
 # FORTIS_NATIVE_DASHPAY_CANARY=1. The vendored C is upstream code compiled
 # unchanged (third_party/*/UPSTREAM.md), without the project's -Werror.
-BLST_DIR = third_party/blst/v0.3.12
+BLST_DIR = third_party/blst/v0.3.17
 BLAKE3_DIR = third_party/blake3/1.8.7
 # blst's upstream "portable" build without the CPU probe: the zero
 # __blst_platform_cap keeps every optional instruction set (SSSE3 and SHA-NI
 # SHA-256, ADX/BMI2 multiplication) off, so the code runs on baseline x86-64
 # (the QEMU guest CPU has no SSSE3). Host and guest use the same flags.
 BLST_FLAGS = -D__BLST_PORTABLE__ -D__BLST_NO_CPUID__
+BLST_DEP_SUFFIX = -$(notdir $(BLST_DIR)).d
+BLST_DEPFLAGS = -MMD -MP -MF $(@:.o=$(BLST_DEP_SUFFIX)) -MT $@
 BLAKE3_FLAGS = -DBLAKE3_NO_SSE2 -DBLAKE3_NO_SSE41 -DBLAKE3_NO_AVX2 -DBLAKE3_NO_AVX512 -DBLAKE3_USE_NEON=0
 DASHPAY_CRYPTO_OBJECTS = build/blst_server.o build/blst_assembly.o build/blst_platform_cap.o build/blake3.o build/blake3_portable_dispatch.o build/blake3_portable.o
 
@@ -373,10 +375,10 @@ $(BLST_DIR)/build/assembly.S: scripts/fetch-blst-assembly.sh
 	./scripts/fetch-blst-assembly.sh
 build/blst_server.o: $(BLST_DIR)/src/server.c $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
-	$(CC) $(DEPFLAGS) $(FORTIS_DEPENDENCY_CFLAGS) -O2 $(BLST_FLAGS) -c $< -o $@
+	$(CC) $(BLST_DEPFLAGS) $(FORTIS_DEPENDENCY_CFLAGS) -O2 $(BLST_FLAGS) -c $< -o $@
 build/blst_assembly.o: $(BLST_DIR)/build/assembly.S $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
-	$(CC) $(DEPFLAGS) $(FORTIS_DEPENDENCY_ASFLAGS) $(BLST_FLAGS) -c $< -o $@
+	$(CC) $(BLST_DEPFLAGS) $(FORTIS_DEPENDENCY_ASFLAGS) $(BLST_FLAGS) -c $< -o $@
 build/blake3.o: $(BLAKE3_DIR)/blake3.c $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
 	$(CC) $(DEPFLAGS) $(FORTIS_DEPENDENCY_CFLAGS) -O2 $(BLAKE3_FLAGS) -c $< -o $@
@@ -1258,6 +1260,7 @@ test: test-prereqs test-current-contracts
 	./build/http_transport_unit_test
 	./build/native_config_test
 	./build/sandbox_ipc_test
+	./build/sandbox_service_test
 	./build/guest_allocator_metrics_test
 	./build/metrics_auth_test
 	./build/diagnostic_redaction_test tests/corpus/crash_redaction_corpus.json
@@ -1505,13 +1508,20 @@ build/price_snapshot_test: tests/price_snapshot_test.cpp $(filter-out build/main
 src/%.cpp: ;
 src/%.c: ;
 tests/%.cpp: ;
--include $(wildcard build/*.d)
+# A blst upgrade removes the old primary source paths from the checkout.
+# Only read these two objects' dependency files for the selected version.
+-include $(filter-out build/blst_server%.d build/blst_assembly%.d,$(wildcard build/*.d))
+-include $(wildcard build/blst_server$(BLST_DEP_SUFFIX) build/blst_assembly$(BLST_DEP_SUFFIX))
 
 # The node's side of the sandbox protocol. The sandbox manager itself, like
 # the orchestrator, lives in https://github.com/FortisNet/node-os.
 build/sandbox_ipc_test: tests/sandbox_ipc_test.cpp build/sandbox_socket.o build/bounded_json.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -pthread -o $@
 test-prereqs: build/sandbox_ipc_test
+# What the sandbox service lets an application answer, and how it names jobs.
+build/sandbox_service_test: tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+test-prereqs: build/sandbox_service_test
 
 .PHONY: native-release
 native-release:

@@ -24,8 +24,8 @@ version so two different programs never carry the same release name.
 
 | Publish to | What belongs here | Example |
 | --- | --- | --- |
-| [FortisNet/node Releases](https://github.com/FortisNet/node/releases) | Standalone `fortis-node` programs, manifests and signatures for both architectures. This includes unsigned drafts awaiting review and signed commit builds. | `0.0.2` or `commit-<full SHA>` |
-| [FortisNet/node Releases](https://github.com/FortisNet/node/releases) | Signed update indexes and their signature files. | `node-channel-stable`, `node-channel-edge` |
+| [FortisNet/node Releases](https://github.com/FortisNet/node/releases) | Standalone `fortis-node` programs, manifests and signatures for both architectures, plus provenance for Actions tag builds. This includes unsigned drafts awaiting review and signed commit builds. | `0.0.2` or `commit-<full SHA>` |
+| [FortisNet/node Releases](https://github.com/FortisNet/node/releases) | Signed update indexes, their signatures and a provenance bundle for both indexes. | `node-channel-stable`, `node-channel-edge` |
 | [FortisNet/node-os Releases](https://github.com/FortisNet/node-os/releases) | Node OS disk and Docker image archives, orchestrator packages, and their verification files. | OS tags `edge` or `v0.1.0` |
 
 Use `--repo FortisNet/node` for GitHub CLI commands that create or edit
@@ -34,8 +34,9 @@ The Node OS maintainer can point an image pin at a verified download in
 `FortisNet/node` and let the image build bundle it.
 
 Check the destination after publishing. The published release should
-report `isDraft: false` and list six assets, a binary, manifest and
-manifest signature for each architecture.
+report `isDraft: false` and list a binary, manifest and manifest signature
+for each architecture. An Actions tag build also adds one
+`fortis-node-<architecture>.intoto.jsonl` bundle per executable.
 
 ```sh
 gh release view 0.0.2 --repo FortisNet/node --json tagName,isDraft,assets
@@ -126,9 +127,10 @@ Open **Actions → Build tagged node release**. GitHub Actions checks that
 the tagged source is on `main`. Then it runs `make lean-verify` and builds
 two hardened static Linux executables in Docker, one for Intel/AMD
 (`x86_64`) and one for ARM64 (`aarch64`). Both builds must succeed before
-the workflow uploads the binaries and manifests to draft release
-`0.0.2` in `FortisNet/node`. The build jobs have read-only repository
-permissions and do not use the signing key.
+the workflow uploads the binaries, manifests and Sigstore provenance
+bundles to draft release `0.0.2` in `FortisNet/node`. The build jobs can
+read repository contents and write GitHub attestations. The release key
+is available only in the separately approved signing job.
 
 To practise building without publishing, run `make lean-verify` then
 `make native-release VERSION=0.0.2` from a clean checkout with Docker
@@ -142,7 +144,9 @@ commit recorded in both manifests.
 
 The tag workflow starts **Sign node release** on `main`. Its first job
 checks that both manifests name the tagged commit and that each executable
-matches its expected architecture, size and SHA-256 fingerprint. The
+matches its expected architecture, size and SHA-256 fingerprint. When
+the draft contains build provenance, it also verifies both executables
+against the tagged build workflow, source tag and commit. The
 reviewer checks the job summary for the source commit, both architectures,
 binary sizes and hashes, and manifest hashes. The protected job downloads
 the manifests again and checks their hashes against the summary before it
@@ -178,6 +182,19 @@ SHA-256 values. The signature authenticates the manifest, and the
 manifest's hash identifies the exact executable. The manifest also records
 the source commit, architecture, size, storage epoch and host interface.
 
+For an Actions tag build, verify the executable's provenance separately
+using the source commit recorded in the verified manifest.
+
+```sh
+gh release download 0.0.2 --repo FortisNet/node --dir "$verification_dir" \
+  --pattern "$asset.intoto.jsonl"
+source_commit=$(sed -n 's/^source_commit=//p' "$verification_dir/$asset.manifest")
+gh attestation verify "$verification_dir/$asset" --repo FortisNet/node \
+  --bundle "$verification_dir/$asset.intoto.jsonl" --deny-self-hosted-runners \
+  --signer-workflow FortisNet/node/.github/workflows/build-tagged-release.yml \
+  --source-ref refs/tags/0.0.2 --source-digest "$source_commit"
+```
+
 ### Pin the release in a Node OS image
 
 The current build defaults to host interface 2. This tells Node OS that the
@@ -211,10 +228,12 @@ under a prefixed tag. An existing image pin carries its own download URL.
 2. The workflow verifies the published programs and their manifests
    against the release key. It reads any existing signed indexes and
    prepares a new index for each architecture with a higher sequence.
+   It attests both indexes before sending them to the signing job.
    A reviewer checks the job summary and approves the protected
    `release-signing` job.
-3. The signing job publishes `index-x86_64`, `index-x86_64.sig`,
-   `index-aarch64`, and `index-aarch64.sig` on the
+3. The signing job verifies the provenance and publishes `index-x86_64`,
+   `index-x86_64.sig`, `index-aarch64`, `index-aarch64.sig` and
+   `index-provenance.intoto.jsonl` on the
    `node-channel-stable` release in `FortisNet/node`. The indexes expire
    after 30 days. Run the workflow again before they expire, even if
    the channel still points to the same release.

@@ -64,6 +64,12 @@ jobs:
             { echo "$tag is not a draft: a published node release is never signed again." >&2; exit 1; }
           mkdir draft
           gh release download "$tag" --repo "$REPOSITORY" --dir draft
+          has_provenance=false
+          if [[ -e draft/fortis-node-x86_64.intoto.jsonl || -e draft/fortis-node-aarch64.intoto.jsonl ]]; then
+            [[ "$source_ref" == refs/tags/* ]] ||
+              { echo 'Tagged build provenance requires a numbered release.' >&2; exit 1; }
+            has_provenance=true
+          fi
           field() { sed -n "s/^$1=//p" "$2"; }
           {
             echo "## Node release \`$VERSION\`, waiting to be signed"
@@ -88,6 +94,12 @@ jobs:
               { echo "The $architecture program is not the one its manifest names." >&2; exit 1; }
             [ "$(wc -c < "$program" | tr -d ' ')" = "$(field bytes "$manifest")" ] ||
               { echo "The $architecture program has another size than its manifest says." >&2; exit 1; }
+            if [ "$has_provenance" = true ]; then
+              gh attestation verify "$program" --repo "$REPOSITORY" \
+                --bundle "$program.intoto.jsonl" --deny-self-hosted-runners \
+                --signer-workflow "$REPOSITORY/.github/workflows/build-tagged-release.yml" \
+                --source-ref "$source_ref" --source-digest "$commit"
+            fi
             case "$architecture" in x86_64) machine='Advanced Micro Devices X86-64' ;; aarch64) machine=AArch64 ;; esac
             readelf -h "$program" | grep -q "Machine: *$machine" ||
               { echo "The $architecture program is built for another processor." >&2; exit 1; }
@@ -98,6 +110,7 @@ jobs:
           done
           {
             echo
+            echo "Tagged build provenance verified: $has_provenance"
             echo "Approving the next job signs exactly these two manifests with the release key."
           } >> "$GITHUB_STEP_SUMMARY"
 

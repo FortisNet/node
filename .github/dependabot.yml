@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: cargo
+    directory: /tests/dashpay_oracle
+    schedule:
+      interval: weekly
+    # The oracle must use the same Dash Platform release as the reference SDK.
+    ignore:
+      - dependency-name: drive-proof-verifier
+      - dependency-name: drive
+      - dependency-name: dpp
+      - dependency-name: dapi-grpc
+      - dependency-name: dash-context-provider

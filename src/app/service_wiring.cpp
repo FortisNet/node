@@ -219,6 +219,7 @@ PlaneOptions PlaneOptionsFromConfig(const config::NativeConfig& config) {
   options.cross_chain = config.native_cross_chain_canary;
   options.robinhood = config.native_robinhood_canary;
   options.dashpay = config.native_dashpay_canary;
+  options.sandbox = config.native_sandbox_canary;
   options.ai = config.native_ai_canary;
   return options;
 }
@@ -234,6 +235,7 @@ void Planes::StopOwners() {
   robinhood.reset();
   // So do the DashPay lookup workers.
   dashpay.reset();
+  sandbox.reset();
   // The address and token services read the spot owner (and the address
   // service the history owner): they stop first.
   address.reset();
@@ -267,6 +269,15 @@ bool ModuleComposition::Start() {
           return ai::AiConversationService::Create(modules.ai, {*kv, options.errors}, options.ai_seams);
         }, kv != nullptr)) return false;
     if (!hooks.AiStarted(kv)) return false;
+  }
+  // Sandboxes for agents' applications ride FORTIS_NATIVE_SANDBOX_CANARY=1.
+  // The service needs the store and, per request, the host's broker; a host
+  // without a broker starts and answers such requests with 503.
+  if (options.sandbox) {
+    fortis::storage::KvStore* kv = fortis::storage::RuntimeKvStore();
+    if (!detail::StartService(planes.sandbox, "Failed to start the native sandbox service", [&] {
+          return operations::SandboxService::Create(modules.sandbox, {*kv});
+        }, kv != nullptr)) return false;
   }
   // The cross-chain exchange, Robinhood and the DashPay resolver each run on
   // their own transport lease of the provider coordinator.
@@ -304,7 +315,7 @@ bool ModuleComposition::RegisterStartedRoutes(http::HttpRouter& router, http::Ht
   return detail::RegisterServices(router, handoff, planes.price, planes.history, planes.discovery) &&
       (!planes.discovery || RegisterTokenComparisonRoute(router, &planes.comparison_context)) &&
       detail::RegisterServices(router, handoff, planes.news, planes.token, planes.address, planes.ai,
-                               planes.cross_chain, planes.robinhood, planes.dashpay) &&
+                               planes.cross_chain, planes.robinhood, planes.dashpay, planes.sandbox) &&
       hooks.RegisterPlaneRoutes(router, planes);
 }
 

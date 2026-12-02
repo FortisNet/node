@@ -10,6 +10,8 @@
 namespace fortis::operations::sandbox {
 /** Owned local-control reply; payload is sanitized job status or a fixed error.
  * Accepted means durable acceptance, not application readiness or success.
+ * A successful Output reply is one JSON line, a newline, then the job's raw
+ * output bytes, which are untrusted and may hold any byte.
  */
 struct Reply {
   codec::sandbox::ReplyCode code = codec::sandbox::ReplyCode::Unavailable;

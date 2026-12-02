@@ -310,6 +310,7 @@ SERVICE_NAMES = {
     'cross-chain': 'Cross-chain quotes',
     'stocks': 'Tokenized stocks',
     'dash-payments': 'Dash payments',
+    'sandbox': 'Sandboxes',
 }
 
 

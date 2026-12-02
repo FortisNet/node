@@ -21,8 +21,9 @@ the interface is enabled. Check provider health separately.
 | Cross-chain quotes | `cross-chain` | `FORTIS_NATIVE_CROSS_CHAIN_CANARY` | `GET /api/v1/cross-chain/providers` |
 | Tokenized stocks | `stocks` | `FORTIS_NATIVE_ROBINHOOD_CANARY` | `GET /api/v1/stocks/networks/robinhood/tokens` |
 | Dash payments | `dash-payments` | `FORTIS_NATIVE_DASHPAY_CANARY` | `GET /api/v1/dash-payments/names/resolve` |
+| Sandboxes | `sandbox` | `FORTIS_NATIVE_SANDBOX_CANARY` | `GET /api/v1/sandbox/sandboxes/{sandbox}` |
 
-All eight services default to enabled in the production executable. Each
+All nine services default to enabled in the production executable. Each
 startup switch accepts `0` to disable the service or `1` to enable it.
 For a standalone node, pass startup options before the port:
 
@@ -92,8 +93,8 @@ has its own counters.
 The same data is available at `GET /api/v1/{service}/traffic`. For example,
 `/api/v1/news/traffic?minutes=15` returns three recent buckets. Use a route
 ID from that response to filter further. Each registered route gets at most
-864 slots (94.5 KiB), allocated on its first request. The rings of all 135
-routes that the fullest configuration registers take 12.5 MiB; a full route
+864 slots (94.5 KiB), allocated on its first request. The rings of all 152
+routes that the fullest configuration registers take 14 MiB; a full route
 table of 192 routes is bounded to 18 MiB
 ([resource-budgets.md](resource-budgets.md#enforced-limits)). Each bucket retains up to eight
 distinct HTTP error codes and counts additional codes under **Other**. The
@@ -126,7 +127,7 @@ Limits:
 
 ## Images and previews
 
-`assets/` holds `node-hall.webp`, `fortisnet-lockup.svg`, `fortis-favicon.svg`, `background.jpg` and `social-preview.jpg`. The favicon adds a contrasting background to the FortisNet mark so that it is visible on dark browser chrome. The social image is 1200 × 630 pixels.
+`assets/` holds `node-hall.webp`, `fortisnet-lockup.svg`, `fortis-favicon.svg`, and `background.jpg`. The favicon adds a contrasting background to the FortisNet mark for dark browser chrome. The README and social previews share the 1200 × 390 pixel `assets/node-social-preview.jpg`. The executable serves that image at `/assets/social-preview.jpg`.
 
 The assets are compiled into the program unchanged. The node serves each with its image MIME type, one-day caching, `HEAD` support and the normal security headers. Only the registered asset paths are served.
 
