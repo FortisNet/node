@@ -98,6 +98,7 @@ FORTIS_SOURCES += proto/generated/fortisnet/intelligence/v1/devices.pb.c
 # variants of them are linked only into host test binaries.
 FORTIS_SOURCES += src/auth/play_integrity.cpp
 FORTIS_SOURCES += src/auth/play_integrity_google.cpp
+FORTIS_SOURCES += src/auth/play_integrity_replay.cpp
 FORTIS_SOURCES += src/auth/play_integrity_enrollment.cpp
 FORTIS_SOURCES += src/operations/network_route.cpp
 FORTIS_SOURCES += src/networks/network_registry.cpp
@@ -117,6 +118,7 @@ FORTIS_SOURCES += src/prices/price_snapshot.cpp
 # only the history owner objects (with their instrumentation hooks) and
 # supply route seams.
 FORTIS_SOURCES += src/prices/price_history_route.cpp
+FORTIS_SOURCES += src/prices/price_ohlc_codec.cpp
 FORTIS_SOURCES += src/prices/price_history_batch_route.cpp
 FORTIS_SOURCES += src/prices/price_history_service.cpp
 FORTIS_SOURCES += src/prices/history_query_service.cpp

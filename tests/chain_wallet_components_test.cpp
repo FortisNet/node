@@ -1,4 +1,5 @@
 #include "native_config.h"
+#include "chain_asset_index.h"
 #include "chain_family_drivers.h"
 #include "chain_registry.h"
 #include "chain_transport_policy.h"
@@ -7,6 +8,7 @@
 #include "unit_test_support.h"
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -214,6 +216,66 @@ void unavailable_source() {
   tj::Value* state=nullptr;Require(f.store.GetSyncState(account.id,f.clock.now,a.get(),&state)==wa::ReadStatus::kFound,"gap state");
   Require(ch::Equals(tj::Get(state,"lastError"),"coverage gap"),"source gap reason preserved");
 }
+void asset_index_requests() {
+  namespace index = ch::asset_index;
+  char path[index::kMaxPathBytes];
+  Require(index::StellarAssetPath("GTEST", "A&B", path, sizeof(path)) &&
+              std::string_view(path) == "/assets?asset_code=A%26B&asset_issuer=GTEST&limit=1",
+          "escape the Stellar asset code");
+  Require(!index::StellarAssetPath("GTEST", nullptr, path, sizeof(path)),
+          "a Stellar issuer without a symbol has no lookup");
+  const std::string policy(56, 'A');
+  const std::string cardano_unit = policy + "AB12";
+  Require(index::CardanoSummaryPath(cardano_unit.c_str(), path, sizeof(path)) &&
+              std::string_view(path) == "/asset_summary?_asset_policy=" + std::string(56, 'a') +
+                                         "&_asset_name=ab12" &&
+              !index::CardanoSummaryPath(cardano_unit.c_str(), path, 12),
+          "normalize Cardano hex and refuse a short destination");
+  Require(index::AlgorandAssetPath("00042", path, sizeof(path)) &&
+              std::string_view(path) == "/v2/assets/00042" &&
+              !index::AlgorandAssetPath("42x", path, sizeof(path)),
+          "preserve Algorand leading zeros and reject nondigits");
+  Require(index::HederaTokenPath("00.01.00042", path, sizeof(path)) &&
+              std::string_view(path) == "/api/v1/tokens/0.1.42" &&
+              index::HederaBalancesPath("00.01.00042", path, sizeof(path)) &&
+              std::string_view(path) == "/api/v1/tokens/0.1.42/balances?account.balance=gt:0&limit=100&order=asc",
+          "share canonical Hedera IDs across metadata and holder requests");
+  Require(!index::HederaBalancesPath("0.1.x", path, sizeof(path)), "reject an invalid Hedera entity ID");
+}
+
+void asset_index_provider_responses() {
+  namespace index = ch::asset_index;
+  JsonArena storage;
+  auto& arena = storage.get();
+  const auto* missing = index::HederaHolders(arena, Parse(arena, "{}"));
+  const auto* empty = index::HederaHolders(arena, Parse(arena, R"({"balances":[]})"));
+  const auto* partial = index::HederaHolders(
+      arena, Parse(arena, R"({"balances":[{},{}],"links":{"next":"/next"}})"));
+  const auto* zero = tj::Get(empty, "count");
+  const auto* count = tj::Get(partial, "count");
+  const auto* at_least = tj::Get(partial, "atLeast");
+  Require(missing && missing->type == tj::Type::kNull && tj::IsNumber(zero) && zero->number == 0,
+          "an empty Hedera balances page reports zero instead of an unknown count");
+  Require(tj::IsNumber(count) && count->number == 2 && at_least && at_least->type == tj::Type::kTrue,
+          "a next link turns the page's holder count into a lower bound");
+
+  char body[256];
+  size_t length = 0;
+  Require(index::SuiCoinMetadataBody("0x2::sui::SUI", body, sizeof(body), &length) &&
+              length == strlen(body) &&
+              !index::SuiCoinMetadataBody("bad\"type", body, sizeof(body), &length),
+          "build the Sui metadata query for a canonical coin type");
+  const auto* unregistered = index::SuiMetadata(arena, Parse(arena, R"({"data":{"coinMetadata":null}})"));
+  Require(unregistered && unregistered->type == tj::Type::kNull &&
+              !index::SuiMetadata(arena, Parse(arena, R"({"errors":[{"message":"temporary"}]})")),
+          "distinguish an unregistered Sui coin from a transient GraphQL failure");
+  const auto* sui = index::SuiMetadata(
+      arena, Parse(arena, R"({"data":{"coinMetadata":{"symbol":"SUI","name":"Sui","decimals":9}}})"));
+  const auto* decimals = tj::Get(sui, "decimals");
+  Require(tj::StringEquals(tj::Get(sui, "symbol"), "SUI") && tj::IsNumber(decimals) && decimals->number == 9,
+          "project a Sui metadata response");
+}
+
 void overview() {
   Fixture f;wa::WalletQueryService service(f.deps);JsonArena a;
   auto result=service.Overview(a.get(),"eth-mainnet");Require(result.outcome==wa::Outcome::kOk,"overview fake provider/news");
@@ -236,6 +298,8 @@ int main() {
   suite.Run("wallet nearest historical valuation",valuation);
   suite.Run("durable transfer ingest and repair",ingest_repair);
   suite.Run("unavailable source cooldown",unavailable_source);
+  suite.Run("asset index request encoding", asset_index_requests);
+  suite.Run("asset index provider response semantics", asset_index_provider_responses);
   suite.Run("overview composition and cached reread",overview);
   return suite.Finish("chain_wallet_components_test");
 }

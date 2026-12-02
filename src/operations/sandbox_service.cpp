@@ -147,10 +147,17 @@ constexpr uint64_t kMinSeconds = 60, kMaxSeconds = 86400;
 constexpr char kIsolation[] = "Content-Security-Policy: sandbox\r\n";
 constexpr char kJson[] = "application/json";
 
-int64_t NowMs() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-      .count();
-}
+class UnixJobBroker final : public sandbox::JobBroker {
+ public:
+  explicit UnixJobBroker(std::string_view socket) : socket_(socket) {}
+
+  sandbox::Reply Request(wire::Operation operation, std::string_view payload) override {
+    return sandbox::Request(socket_, operation, payload);
+  }
+
+ private:
+  std::string_view socket_;
+};
 
 std::string Hex(const unsigned char* bytes, size_t size) {
   std::string out;
@@ -294,8 +301,15 @@ struct SandboxService::Impl {
     bool json_body = false;
   };
 
-  SandboxServiceConfig config{};
-  storage::KvStore* kv = nullptr;
+  Impl(const SandboxServiceConfig& settings, SandboxServiceDeps deps)
+      : config(settings), unix_broker(config.socket), broker(deps.broker ? *deps.broker : unix_broker),
+        clock(deps.clock), kv(&deps.kv) {}
+
+  SandboxServiceConfig config;
+  UnixJobBroker unix_broker;
+  sandbox::JobBroker& broker;
+  base::Clock& clock;
+  storage::KvStore* kv;
   http::HttpResponseHandoff* handoff = nullptr;
   base::Mutex mutex;
   base::ConditionVariable changed;
@@ -314,7 +328,7 @@ struct SandboxService::Impl {
   std::optional<std::string> Load(const std::string& key) const {
     std::string value(2048, '\0');
     size_t size = 0;
-    if (!kv->Get(key.c_str(), NowMs(), value.data(), value.size(), &size) || size > value.size()) return std::nullopt;
+    if (!kv->Get(key.c_str(), clock.NowMs(), value.data(), value.size(), &size) || size > value.size()) return std::nullopt;
     value.resize(size);
     return value;
   }
@@ -331,7 +345,7 @@ struct SandboxService::Impl {
     std::vector<std::pair<std::string, std::string>> found;
     found.reserve(kMaxApplications);
     const auto prefix = AppPrefix(sandbox);
-    (void)kv->Scan(prefix.c_str(), nullptr, kMaxApplications + 1, NowMs(),
+    (void)kv->Scan(prefix.c_str(), nullptr, kMaxApplications + 1, clock.NowMs(),
                    [&](const char* key, const void* value, size_t size) {
                      if (found.size() <= kMaxApplications)
                        found.emplace_back(std::string(key).substr(prefix.size()),
@@ -346,7 +360,7 @@ struct SandboxService::Impl {
   /// One request to the broker; nullopt when it cannot be reached.
   std::optional<sandbox::Reply> Broker(wire::Operation operation, std::string_view payload) const {
     try {
-      return sandbox::Request(config.socket, operation, payload);
+      return broker.Request(operation, payload);
     } catch (const std::exception& error) {
       base::LogWarn("sandbox", "sandbox: broker unavailable (%s)", error.what());
       return std::nullopt;
@@ -357,7 +371,7 @@ struct SandboxService::Impl {
     auto reply = Broker(wire::Operation::Stop, job);
     for (unsigned attempt = 0;
          reply && reply->code == wire::ReplyCode::Ok && Running(State(reply->payload)) && attempt < 40; ++attempt) {
-      usleep(100000);
+      clock.SleepMs(100);
       reply = Broker(wire::Operation::Status, job);
     }
     (void)Broker(wire::Operation::Remove, job);
@@ -405,7 +419,7 @@ struct SandboxService::Impl {
     if (!auth::SecureRandomBytes(random.data(), random.size())) return Refusal(503, "SANDBOX_UNAVAILABLE");
     const auto id = "s-" + Hex(random.data(), 10);
     const auto token = Hex(random.data() + 10, 32);
-    const int64_t now = NowMs();
+    const int64_t now = clock.NowMs();
     const int64_t until = now + static_cast<int64_t>(seconds->number) * 1000;
     if (!Save(BoxKey(id), "owner=" + label + "\ntoken=" + Sha256Hex(token) + "\ncreated=" + std::to_string(now) +
                               "\npaidUntil=" + std::to_string(until) + "\n"))
@@ -435,7 +449,7 @@ struct SandboxService::Impl {
             kJson,
             "{\"sandbox\":" + Quoted(job.sandbox) + ",\"owner\":" + Quoted(Field(*box, "owner")) +
                 ",\"paidUntilMs\":" + Field(*box, "paidUntil") + ",\"expired\":" +
-                (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) <= NowMs() ? "true" : "false") +
+                (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) <= clock.NowMs() ? "true" : "false") +
                 ",\"applications\":[" + list + "]}",
             {},
             false};
@@ -446,7 +460,7 @@ struct SandboxService::Impl {
     const auto box = Box(job, &owner);
     if (!box) return Refusal(404, "NO_SUCH_SANDBOX");
     if (!owner) return Refusal(401, "SANDBOX_OWNER_REQUIRED");
-    const int64_t left = (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) - NowMs()) / 1000;
+    const int64_t left = (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) - clock.NowMs()) / 1000;
     if (left < 1) return Refusal(410, "SANDBOX_EXPIRED");
     if (job.body.empty() || job.body.size() > kProgramBytes) return Refusal(400, "INVALID_PROGRAM");
     auto image = QueryValue(job.target.c_str(), "image", 48);
@@ -512,7 +526,7 @@ struct SandboxService::Impl {
     const auto box = Box(job, &owner);
     const auto record = box ? Load(AppPrefix(job.sandbox) + job.app) : std::nullopt;
     if (!box || !record) return Refusal(404, "NO_SUCH_APPLICATION");
-    if (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) <= NowMs()) return Refusal(410, "SANDBOX_EXPIRED");
+    if (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) <= clock.NowMs()) return Refusal(410, "SANDBOX_EXPIRED");
     if (Field(*record, "access") == "owner" && !owner) return Refusal(401, "SANDBOX_OWNER_REQUIRED");
     // The application sees its own paths: the prefix is removed and passed in a header.
     const auto prefix = "/sandbox/" + job.sandbox + '/' + job.app;
@@ -657,11 +671,9 @@ SandboxService::SandboxService(SandboxService&&) noexcept = default;
 SandboxService::~SandboxService() { Stop(); }
 
 base::Result<SandboxService> SandboxService::Create(const SandboxServiceConfig& config, SandboxServiceDeps deps) try {
-  Impl* impl = base::New<Impl>();
+  Impl* impl = base::New<Impl>(config, deps);
   if (!impl) return base::Status(base::StatusCode::kResourceExhausted, "sandbox allocation");
   SandboxService service(impl);
-  impl->config = config;
-  impl->kv = &deps.kv;
   // The settings are paths the node was given; a missing broker is not an
   // error at start. Requests are refused until it is there.
   const std::string_view socket(impl->config.socket), spool(impl->config.spool);

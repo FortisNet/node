@@ -7,11 +7,11 @@
 // test clocks and jitter arrive only through PriceHistoryRouteSeams.
 
 #include "device_enrollment.h"
-#include "bounded_json.h"
 #include "price_history_batch_codec.h"
 #include "price_id_parser.h"
 #include "price_history_backfill_owner.h"
 #include "price_history_query.h"
+#include "price_ohlc_codec.h"
 #include "price_ohlc_query.h"
 #include "price_history_view.h"
 #include "device_auth.h"
@@ -38,9 +38,7 @@ using fortis::prices::history_batch::kHistoryMaxGaps;
 constexpr size_t kJsonCapacity = 384 * 1024;
 constexpr size_t kProtoCapacity = 262144;
 constexpr size_t kMaxIdBytes = 200;
-constexpr size_t kOhlcProviderMaxPoints = 400;
 constexpr size_t kOhlcCacheMaxBytes = codec::kBoundedJsonMaxInputBytes + 64;
-constexpr int64_t kMaxExactInteger = 9007199254740991LL;
 // Owner requests end early enough to encode inside the handoff deadline.
 constexpr uint64_t kOwnerDeadlineMs = 25000;
 // GET encodes one CandleHistory.history() result before handoff. Worst case
@@ -58,6 +56,8 @@ static_assert(kHistoryWorstMetadataBytes + fortis::prices::kPriceSeriesMaxDailyR
               "a ten-year daily protobuf history must fit the GET response buffer");
 char json_body[kJsonCapacity];
 uint8_t protobuf_body[kProtoCapacity];
+// The OHLC codec borrows this scratch under response_mutex.
+codec::BoundedJsonToken ohlc_tokens[codec::kBoundedJsonMaxTokens];
 unsigned char ohlc_cache_body[codec::kBoundedJsonMaxInputBytes];
 unsigned char ohlc_kv_scratch[kOhlcCacheMaxBytes];
 // Range() returns at most 3,700 daily candles (about 260 KiB). Keep it in BSS
@@ -245,40 +245,6 @@ RequestSlot* acquire_slot(PriceHistoryRouteContext* route) {
   return result;
 }
 
-struct JsonWriter {
-  char* output;
-  size_t capacity;
-  size_t used = 0;
-  bool ok = true;
-
-  void text(const char* value) {
-    const size_t length = strlen(value);
-    if (!ok || used >= capacity || length >= capacity - used) {
-      ok = false;
-      return;
-    }
-    memcpy(output + used, value, length);
-    used += length;
-    output[used] = '\0';
-  }
-  void integer(int64_t value) {
-    char buffer[32];
-    snprintf(buffer, sizeof(buffer), "%lld", static_cast<long long>(value));
-    text(buffer);
-  }
-  // Number.prototype.toString through the batch codec's writer, which needs
-  // no <charconv> and so also compiles into the guest.
-  void real(double value) {
-    if (!ok || used >= capacity) { ok = false; return; }
-    fortis::codec::history_batch::OutBuffer out{reinterpret_cast<uint8_t*>(output + used),
-                                         capacity - used - 1};
-    fortis::codec::history_batch::AppendNumber(out, value);
-    if (!out.ok) { ok = false; return; }
-    used += out.used;
-    output[used] = '\0';
-  }
-};
-
 void send_json(int client, int status, const char* reason, const char* body,
                bool head, int rate_cost = -1, uint32_t remaining = 0,
                unsigned retry_after = 0) {
@@ -298,17 +264,6 @@ void send_error(int client, int status, const char* reason, const char* detail,
   send_json(client, status, reason, body, head, rate_cost, remaining);
 }
 
-bool timestamp_iso_ms(int64_t milliseconds, char output[32]) {
-  if (milliseconds < 0) return false;
-  const int64_t seconds = milliseconds / 1000;
-  const int millis = static_cast<int>(milliseconds % 1000);
-  const time_t value = static_cast<time_t>(seconds); struct tm utc{};
-  if (!gmtime_r(&value, &utc)) return false;
-  char base[24]{};
-  if (!strftime(base, sizeof(base), "%Y-%m-%dT%H:%M:%S", &utc)) return false;
-  return snprintf(output, 32, "%s.%03dZ", base, millis) > 0;
-}
-
 // The OHLC cache clock. Only a test seam replaces the wall clock; a negative
 // seam value falls back to it.
 int64_t ohlc_now_ms(const PriceHistoryRouteContext* route) {
@@ -322,122 +277,13 @@ int64_t ohlc_now_ms(const PriceHistoryRouteContext* route) {
   return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
 }
 
-// The OHLC JSON body: JSON.stringify({points, cache}) of the TypeScript
-// result. `timestamp_ms` < 0 writes "timestamp":null.
-void add_json_ohlc(JsonWriter& writer, const fortis::prices::PriceSeriesCandle* candles,
-                   size_t count, bool cache_hit, int64_t timestamp_ms) {
-  writer.text("{\"points\":[");
-  for (size_t i = 0; i < count; ++i) {
-    if (i) writer.text(",");
-    writer.text("["); writer.integer(candles[i].ts); writer.text(",");
-    writer.real(candles[i].open); writer.text(",");
-    writer.real(candles[i].high); writer.text(",");
-    writer.real(candles[i].low); writer.text(",");
-    writer.real(candles[i].close); writer.text("]");
-  }
-  writer.text("],\"cache\":{\"hit\":"); writer.text(cache_hit ? "true" : "false");
-  writer.text(",\"timestamp\":");
-  if (timestamp_ms >= 0) {
-    char timestamp[32]{};
-    if (!timestamp_iso_ms(timestamp_ms, timestamp)) { writer.ok = false; return; }
-    writer.text("\""); writer.text(timestamp); writer.text("\"");
-  } else {
-    writer.text("null");
-  }
-  writer.text("}}");
-}
-
-// The OHLC protobuf body: toBinary(OhlcResponse) as protobuf-es writes it.
-// proto3 implicit fields at their default (unix_millis 0, a +0 price,
-// cache.hit false) are omitted; every point and the cache message are
-// always present. `timestamp_ms` < 0 leaves cache.timestamp unset.
-bool add_proto_ohlc(const fortis::prices::PriceSeriesCandle* candles, size_t count,
-                    size_t* output_length, bool cache_hit, int64_t timestamp_ms) {
-  namespace pw = fortis::codec::proto_wire;
-  if (!output_length) return false;
-  pw::Span body{protobuf_body, sizeof(protobuf_body)};
-  for (size_t i = 0; i < count; ++i) {
-    uint8_t point_bytes[64]{};
-    pw::Span point{point_bytes, sizeof(point_bytes)};
-    // The schema and Flutter chart consumer expect Unix epoch milliseconds.
-    if (candles[i].ts) pw::PutVarintField(point, 1, static_cast<uint64_t>(candles[i].ts));
-    codec::proto_wire::PutImplicitDouble(point, 2, candles[i].open);
-    codec::proto_wire::PutImplicitDouble(point, 3, candles[i].high);
-    codec::proto_wire::PutImplicitDouble(point, 4, candles[i].low);
-    codec::proto_wire::PutImplicitDouble(point, 5, candles[i].close);
-    pw::PutBytes(body, 1, point.data, point.used);
-    if (!point.ok || !body.ok) return false;
-  }
-  uint8_t cache_bytes[64]{};
-  pw::Span cache{cache_bytes, sizeof(cache_bytes)};
-  if (cache_hit) pw::PutVarintField(cache, 1, 1);
-  if (timestamp_ms >= 0) {
-    char timestamp[32]{};
-    if (!timestamp_iso_ms(timestamp_ms, timestamp)) return false;
-    pw::PutBytes(cache, 2, timestamp, strlen(timestamp));
-  }
-  pw::PutBytes(body, 2, cache.data, cache.used);
-  if (!cache.ok || !body.ok) return false;
-  *output_length = body.used;
-  return true;
-}
-
-// What a CoinGecko /ohlc 2xx body is to coingecko.ohlc():
-enum class OhlcBody : uint8_t {
-  kRows,        // an array of [ms, open, high, low, close] number rows
-  kNotArray,    // other JSON (object, null, …): `Array.isArray(body) ? body : []`
-  kUnparseable, // not JSON: HttpClient's parse failure, a retried transport error
-  kRefused,     // JSON the native route does not serve (documented bound)
-};
-
-// Rows must be exactly five JSON numbers with a safe non-negative integer
-// timestamp, at most kOhlcProviderMaxPoints of them, in a body the bounded
-// parser accepts (256 KiB, 8,192 tokens); anything else is kRefused, an
-// upstream failure. Rows keep the provider's order. Callers hold
-// response_mutex (the token arena is shared).
-OhlcBody parse_provider_ohlc(const unsigned char* body, size_t length,
-    fortis::prices::PriceSeriesCandle* output, size_t capacity, size_t* count) {
-  static codec::BoundedJsonToken tokens[codec::kBoundedJsonMaxTokens];
-  codec::BoundedJsonDocument document; codec::BoundedJsonError error{};
-  if (count) *count = 0;
-  if (!body || !output || !count) return OhlcBody::kRefused;
-  if (!document.Parse(body, length, tokens, codec::kBoundedJsonMaxTokens, &error))
-    return error == codec::BoundedJsonError::kInvalidInput ? OhlcBody::kUnparseable
-                                                    : OhlcBody::kRefused;
-  const codec::BoundedJsonToken* root = document.token(document.root());
-  if (!root) return OhlcBody::kRefused;
-  if (root->type != codec::BoundedJsonType::kArray) return OhlcBody::kNotArray;
-  size_t rows = 0;
-  for (uint32_t row = root->first_child; row != codec::kBoundedJsonNoToken;
-       row = document.token(row)->next_sibling) {
-    if (rows >= capacity || rows >= kOhlcProviderMaxPoints) return OhlcBody::kRefused;
-    const codec::BoundedJsonToken* tuple = document.token(row);
-    if (!tuple || tuple->type != codec::BoundedJsonType::kArray) return OhlcBody::kRefused;
-    double values[5]{}; size_t field = 0;
-    for (uint32_t item = tuple->first_child; item != codec::kBoundedJsonNoToken;
-         item = document.token(item)->next_sibling) {
-      if (field >= 5 || !document.Number(item, &values[field])) return OhlcBody::kRefused;
-      ++field;
-    }
-    if (field != 5 || values[0] < 0 || values[0] > kMaxExactInteger ||
-        floor(values[0]) != values[0]) return OhlcBody::kRefused;
-    output[rows] = fortis::prices::PriceSeriesCandle{};
-    output[rows].ts = static_cast<int64_t>(values[0]);
-    output[rows].open = values[1]; output[rows].high = values[2];
-    output[rows].low = values[3]; output[rows].close = values[4];
-    ++rows;
-  }
-  *count = rows; return OhlcBody::kRows;
-}
-
 // The owner's retry check: a 2xx body that is not JSON is retried like a
 // transport failure (HttpClient.json).
 bool ohlc_body_unparseable(const unsigned char* body, size_t length) {
   fortis::base::LockGuard response_lock(response_mutex);
   size_t count = 0;
-  const bool unparseable = parse_provider_ohlc(body, length, candle_buffer,
-      kOhlcProviderMaxPoints, &count) == OhlcBody::kUnparseable;
-  return unparseable;
+  return ohlc::ParseProvider({body, length}, {candle_buffer, ohlc::kProviderMaxPoints},
+                             ohlc_tokens, count) == ohlc::ProviderBody::kUnparseable;
 }
 
 // The TypeScript replyBackPressure() body for a lane refusal.
@@ -449,6 +295,19 @@ const char kOhlcRateLimited[] =
 unsigned ohlc_retry_after_seconds(uint32_t retry_after_ms) {
   const unsigned seconds = (retry_after_ms + 999) / 1000;
   return seconds < 1 ? 1 : seconds;
+}
+
+// Caller holds response_mutex through the write or handoff copy.
+bool encode_ohlc(std::span<const PriceSeriesCandle> candles, bool protobuf, bool cache_hit,
+                 int64_t timestamp_ms, const uint8_t*& body, size_t& length, const char*& content_type) {
+  if (protobuf) {
+    body = protobuf_body;
+    content_type = "application/protobuf";
+    return ohlc::EncodeProto(candles, cache_hit, timestamp_ms, protobuf_body, length);
+  }
+  body = reinterpret_cast<const uint8_t*>(json_body);
+  content_type = "application/json; charset=utf-8";
+  return ohlc::EncodeJson(candles, cache_hit, timestamp_ms, json_body, length);
 }
 
 // Answers a deferred slug miss. A 200 is the live provider answer
@@ -464,16 +323,9 @@ void complete_ohlc_slot(OhlcRequestSlot* slot, int status,
   fortis::base::LockGuard response_lock(response_mutex);
   const uint8_t* body = nullptr; size_t length = 0;
   const char* content_type = "application/json; charset=utf-8";
-  if (status == 200) {
-    if (slot->protobuf) {
-      if (!add_proto_ohlc(candles, count, &length, false, -1)) status = 500;
-      else { body = protobuf_body; content_type = "application/protobuf"; }
-    } else {
-      JsonWriter writer{json_body, sizeof(json_body)};
-      add_json_ohlc(writer, candles, count, false, -1);
-      if (!writer.ok) status = 500;
-      else { body = reinterpret_cast<const uint8_t*>(json_body); length = writer.used; }
-    }
+  if (status == 200 &&
+      !encode_ohlc({candles, count}, slot->protobuf, false, -1, body, length, content_type)) {
+    status = 500;
   }
   if (status == 429) {
     body = reinterpret_cast<const uint8_t*>(kOhlcRateLimited);
@@ -511,17 +363,17 @@ void complete_ohlc_slot(OhlcRequestSlot* slot, int status,
 void ohlc_provider_complete(void* opaque, const OhlcProviderResult& result,
     const unsigned char* body, size_t body_length) {
   auto* slot = static_cast<OhlcRequestSlot*>(opaque);
-  fortis::prices::PriceSeriesCandle parsed[kOhlcProviderMaxPoints]{}; size_t count = 0;
+  fortis::prices::PriceSeriesCandle parsed[ohlc::kProviderMaxPoints]{}; size_t count = 0;
   int status = 502;
   unsigned retry_after = 0;
   const bool answered = !result.transport_error && !result.cancelled &&
       result.http_status >= 200 && result.http_status < 300;
   fortis::base::UniqueLock response_lock(response_mutex);
-  const OhlcBody kind = answered
-      ? parse_provider_ohlc(body, body_length, parsed, kOhlcProviderMaxPoints, &count)
-      : OhlcBody::kRefused;
+  const ohlc::ProviderBody kind = answered
+      ? ohlc::ParseProvider({body, body_length}, parsed, ohlc_tokens, count)
+      : ohlc::ProviderBody::kRefused;
   response_lock.Unlock();
-  const bool usable = kind == OhlcBody::kRows || kind == OhlcBody::kNotArray;
+  const bool usable = kind == ohlc::ProviderBody::kRows || kind == ohlc::ProviderBody::kNotArray;
   fortis::base::UniqueLock ohlc_slots_lock(ohlc_slots_mutex);
   const bool background = slot->background;
   ohlc_slots_lock.Unlock();
@@ -532,7 +384,7 @@ void ohlc_provider_complete(void* opaque, const OhlcProviderResult& result,
     if (!(read_ohlc_cache(slot->route, slot->cache_key, now, &existing,
             ohlc_cache_body, sizeof(ohlc_cache_body)) && existing.fresh_until_ms > now)) {
       static const unsigned char kEmpty[] = "[]";
-      const bool rows = kind == OhlcBody::kRows;
+      const bool rows = kind == ohlc::ProviderBody::kRows;
       write_ohlc_cache(slot->route, slot->cache_key, now, rows ? body : kEmpty,
                        rows ? body_length : 2);
     }
@@ -585,7 +437,7 @@ void read_history_availability(const PriceHistoryRouteContext* route, const char
 
 void handoff_terminal(void* opaque, bool cancelled) {
   auto* slot = static_cast<RequestSlot*>(opaque);
-  uint64_t request_id = 0; PriceHistoryBackfillOwner* owner = nullptr;
+  uint64_t request_id = 0; HistoryGapSource* owner = nullptr;
   fortis::base::UniqueLock request_slots_lock(request_slots_mutex);
   if (cancelled) slot->cancelled = true;
   request_id = slot->owner_request_id;
@@ -657,7 +509,7 @@ enum class GapSubmit : uint8_t { kAccepted, kDone, kShutdown };
 // would see as a failed backfill (cached points, cache.hit unchanged). The
 // caller holds response_mutex and one slot reference of its own.
 GapSubmit submit_next_gap(RequestSlot* slot) {
-  PriceHistoryBackfillOwner* owner = slot->route->owner;
+  HistoryGapSource* owner = slot->route->owner;
   while (slot->next_gap < slot->gap_count) {
     if (monotonic_ms() >= slot->owner_deadline_ms) return GapSubmit::kDone;
     fortis::base::UniqueLock request_slots_lock(request_slots_mutex);
@@ -996,19 +848,8 @@ void send_ohlc(int client, const http::HttpRequest& request, bool head,
   const uint8_t* body = nullptr;
   size_t length = 0;
   const char* content_type = "application/json; charset=utf-8";
-  bool ok = true;
-  if (AcceptsProtobuf(request)) {
-    ok = add_proto_ohlc(candles, count, &length, true, timestamp_ms);
-    body = protobuf_body;
-    content_type = "application/protobuf";
-  } else {
-    JsonWriter writer{json_body, sizeof(json_body)};
-    add_json_ohlc(writer, candles, count, true, timestamp_ms);
-    ok = writer.ok;
-    body = reinterpret_cast<const uint8_t*>(json_body);
-    length = writer.used;
-  }
-  if (!ok) {
+  if (!encode_ohlc({candles, count}, AcceptsProtobuf(request), true,
+                   timestamp_ms, body, length, content_type)) {
     send_json(client, 500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", head,
               policy.rate_limit_cost, policy.rate_limit_remaining);
     return;
@@ -1147,9 +988,9 @@ void handle_ohlc(int client, const http::HttpRequest& request, bool head, void* 
     const bool cached = read_ohlc_cache(context, cache_key, now, &cache,
         ohlc_cache_body, sizeof(ohlc_cache_body));
     fortis::base::UniqueLock response_lock(response_mutex);
-    const bool valid_cached = cached && parse_provider_ohlc(ohlc_cache_body,
-        cache.body_length, candle_buffer, kOhlcProviderMaxPoints, &cached_count) ==
-        OhlcBody::kRows;
+    const bool valid_cached = cached && ohlc::ParseProvider({ohlc_cache_body, cache.body_length},
+        {candle_buffer, ohlc::kProviderMaxPoints}, ohlc_tokens, cached_count) ==
+        ohlc::ProviderBody::kRows;
     if (valid_cached) {
       // SwrCache.revalidate(): a backoff from a failed refresh skips the
       // provider for this stale read; an expired backoff is cleared here.
@@ -1219,7 +1060,7 @@ void handle_ohlc(int client, const http::HttpRequest& request, bool head, void* 
     uint64_t request_id = 0;
     if (!context->ohlc_owner->Submit(query.id, query.days,
         monotonic_ms() + kOwnerDeadlineMs,
-        ohlc_provider_complete, slot, &request_id)) {
+        ohlc_provider_complete, slot, &request_id, false)) {
       release_ohlc_slot(slot);
       http::HttpResponse unavailable = http::JsonResponse(503, "Service Unavailable",
           "{\"error\":\"UPSTREAM_UNAVAILABLE\"}");
@@ -1279,12 +1120,18 @@ void SweepExpiredPriceHistoryPolicy(const PriceHistoryRouteContext* context) {
   if (lock.locked()) ohlc_policy.SweepExpired(ohlc_now_ms(context));
 }
 
-bool RegisterPriceHistoryRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context) {
-  if (!context || !context->series || !context->owner || !context->ohlc_owner ||
-      !context->kv || !context->handoff) return false;
-  context->ohlc_owner->SetBodyRetryCheck(ohlc_body_unparseable);
+bool RegisterPriceHistoryReadRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context) {
+  if (!context || !context->series) return false;
   return router.Add("GET", "/v1/prices/history", handle_history, context) &&
-      router.Add("GET", "/v1/prices/ohlc", handle_ohlc, context) &&
+      router.Add("GET", "/v1/prices/ohlc", handle_ohlc, context);
+}
+
+bool RegisterPriceHistoryRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context,
+                                OhlcProviderOwner& ohlc_owner) {
+  if (!context || !context->series || !context->owner || !context->kv || !context->handoff) return false;
+  ohlc_owner.SetBodyRetryCheck(ohlc_body_unparseable);
+  context->ohlc_owner = &ohlc_owner;
+  return RegisterPriceHistoryReadRoutes(router, context) &&
       RegisterPriceHistoryBatchRoute(router, context);
 }
 

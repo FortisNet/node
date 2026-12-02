@@ -22,7 +22,6 @@ struct PriceHistoryService::Impl {
       : series(kv), repository(series), backfill(series, config, &coordinator), ohlc(config, &coordinator), query(repository, backfill, seams) {
     route.series = &series;
     route.owner = &backfill;
-    route.ohlc_owner = &ohlc;
     route.kv = &kv;
     route.attestation_required = config.attestation_required;
     route.seams = seams;
@@ -97,7 +96,7 @@ base::Result<PriceHistoryService> PriceHistoryService::Create(
 bool PriceHistoryService::Register(http::HttpRouter& router, http::HttpResponseHandoff& handoff) {
   if (impl_->route.handoff) return false;
   impl_->route.handoff = &handoff;
-  return RegisterPriceHistoryRoutes(router, &impl_->route);
+  return RegisterPriceHistoryRoutes(router, &impl_->route, impl_->ohlc);
 }
 
 void PriceHistoryService::SweepExpiredCaches() {

@@ -5,6 +5,12 @@
 #include "price_history_view.h"
 #include "cross_chain_components.h"
 #include "chain_transport.h"
+#include "device_auth.h"
+#include "file_descriptor.h"
+#include "kv_runtime.h"
+#include "ohlc_cache_policy.h"
+#include "price_history_route.h"
+#include "price_ohlc_codec.h"
 #include "unit_test_support.h"
 #include <array>
 #include <atomic>
@@ -13,6 +19,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <sys/socket.h>
+#include <sys/time.h>
 
 namespace {
 namespace pr = fortis::prices;
@@ -268,6 +276,328 @@ void history_response_contract() {
           "protobuf emits both optional zero bounds");
 }
 
+void ohlc_codec_contract() {
+  namespace ohlc = pr::ohlc;
+  std::vector<fortis::codec::BoundedJsonToken> tokens(fortis::codec::kBoundedJsonMaxTokens);
+  pr::PriceSeriesCandle rows[2]{};
+  size_t count = 0;
+  const auto parse = [&](std::string_view body, std::span<pr::PriceSeriesCandle> output) {
+    return ohlc::ParseProvider({reinterpret_cast<const uint8_t*>(body.data()), body.size()}, output, tokens, count);
+  };
+  using Result = ohlc::ProviderBody;
+  Require(parse("{", rows) == Result::kUnparseable && count == 0, "only invalid JSON requests a retry");
+  Require(parse("{}", rows) == Result::kNotArray && count == 0, "valid non-array maps to an empty chart");
+  Require(parse("[[1.5,1,2,0,1]]", rows) == Result::kRefused && count == 0, "reject fractional timestamps");
+  Require(parse("[[1,1,2,0,1],[2,1,2,0,1]]", std::span(rows).first(1)) == Result::kRefused && count == 0,
+          "refuse insufficient row capacity without publishing a partial chart");
+  Require(parse("[[1700000000123,1,2,0,1.5]]", rows) == Result::kRows && count == 1 && rows[0].close == 1.5,
+          "decode the wallet's epoch-millisecond series");
+
+  char json[192]{};
+  uint8_t protobuf[128]{};
+  size_t length = 0;
+  const std::span candles(rows, count);
+  Require(ohlc::EncodeJson(candles, true, rows[0].ts, json, length) &&
+              std::string_view(json, length) ==
+                  R"({"points":[[1700000000123,1,2,0,1.5]],"cache":{"hit":true,"timestamp":"2023-11-14T22:13:20.123Z"}})",
+          "JSON preserves field order, timestamp precision and provenance");
+  Require(ohlc::EncodeProto({}, false, -1, protobuf, length) && length == 2 &&
+              protobuf[0] == 0x12 && protobuf[1] == 0, "an empty live protobuf series still has a cache message");
+  Require(!ohlc::EncodeJson(candles, false, -1, std::span(json).first(1), length) && length == 0 &&
+              !ohlc::EncodeProto(candles, false, -1, std::span(protobuf).first(1), length) && length == 0,
+          "truncation is refused in both formats");
+}
+
+fortis::base::FileDescriptor dispatch_price_request(fortis::http::HttpRouter& router, const std::string& request) {
+  int sockets[2];
+  Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "make the history HTTP socket pair");
+  fortis::base::FileDescriptor server(sockets[0]), peer(sockets[1]);
+  const timeval timeout{5, 0};
+  Require(setsockopt(peer.get(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0,
+          "bound the HTTP reply read");
+  Require(send(peer.get(), request.data(), request.size(), 0) == static_cast<ssize_t>(request.size()),
+          "send the HTTP request");
+  if (router.Dispatch(server.get(), "127.0.0.1")) (void)server.release();
+  return peer;
+}
+
+std::string read_price_response(const fortis::base::FileDescriptor& peer) {
+  std::string response;
+  char buffer[4096];
+  ssize_t length;
+  while ((length = recv(peer.get(), buffer, sizeof(buffer), 0)) > 0)
+    response.append(buffer, static_cast<size_t>(length));
+  Require(length == 0, "read the whole HTTP response");
+  return response;
+}
+
+struct AsyncOhlc final : pr::OhlcRequestSource {
+  bool accept = true;
+  uint64_t submissions = 0;
+  uint64_t cancelled = 0;
+
+  bool Submit(const char*, int days, uint64_t, pr::OhlcProviderCompletionFn done,
+              void* context, uint64_t* id, bool background) override {
+    Require(!completion_ && days == 7 && !background, "OHLC requests use the foreground provider lane");
+    ++submissions;
+    if (!accept) return false;
+    completion_ = done;
+    context_ = context;
+    *id = submissions;
+    return true;
+  }
+  bool Cancel(uint64_t id) override { cancelled = id; return true; }
+  void Finish(const pr::OhlcProviderResult& result, std::string_view body = {}) {
+    Require(completion_ != nullptr, "finish an accepted OHLC request");
+    const auto done = completion_;
+    completion_ = nullptr;
+    done(context_, result, reinterpret_cast<const unsigned char*>(body.data()), body.size());
+  }
+
+ private:
+  pr::OhlcProviderCompletionFn completion_ = nullptr;
+  void* context_ = nullptr;
+};
+
+struct AsyncHistory final : pr::HistoryGapSource {
+  pr::PriceHistoryOwnerSubmitStatus admission = pr::PriceHistoryOwnerSubmitStatus::kAccepted;
+  std::vector<std::array<int64_t, 2>> gaps;
+  uint64_t cancelled = 0;
+
+  pr::PriceHistoryOwnerSubmitStatus Submit(const char* coin, const char* source, const char* fiat,
+      pr::PriceSeriesInterval interval, int64_t from, int64_t to, uint64_t,
+      pr::PriceHistoryOwnerCompletionFn done, void* context, uint64_t* id) override {
+    Require(!completion_ && std::string_view(coin) == "bitcoin" && std::string_view(source) == "bitcoin" &&
+                std::string_view(fiat) == "usd" && interval == pr::PriceSeriesInterval::k1h,
+            "submit an uncovered hourly Bitcoin gap");
+    gaps.push_back({from, to});
+    if (admission == pr::PriceHistoryOwnerSubmitStatus::kAccepted) {
+      completion_ = done;
+      context_ = context;
+      *id = gaps.size();
+    }
+    return admission;
+  }
+  bool Cancel(uint64_t id) override { cancelled = id; return true; }
+  void Finish(pr::PriceHistoryOwnerResultStatus status) {
+    Require(completion_ != nullptr, "finish an accepted history request");
+    const auto done = completion_;
+    completion_ = nullptr;
+    done(context_, {.request_id = gaps.size(), .status = status});
+  }
+
+ private:
+  pr::PriceHistoryOwnerCompletionFn completion_ = nullptr;
+  void* context_ = nullptr;
+};
+
+struct OhlcTestTime final : fortis::base::Clock, fortis::base::JitterSource {
+  int64_t now = 1'700'000'000'000;
+  int64_t NowMs() override { return now; }
+  bool Sample(double* sample) override { *sample = 0.5; return true; }
+};
+
+struct AsyncPriceReads {
+  AsyncOhlc ohlc;
+  AsyncHistory history;
+  OhlcTestTime time;
+  const pr::PriceHistoryRouteSeams seams{.ohlc_clock = &time, .ohlc_jitter = &time};
+  fortis::http::HttpResponseHandoff handoff;
+  fortis::http::HttpRouter router;
+  pr::PriceHistoryRouteContext context;
+  std::string authorization;
+
+  AsyncPriceReads(pr::PriceSeriesStore& series, fortis::storage::KvStore& kv, const std::string& auth)
+      : context{.series = &series, .owner = &history, .ohlc_owner = &ohlc, .kv = &kv,
+                .handoff = &handoff, .seams = &seams}, authorization(auth) {
+    Require(handoff.Start(), "start async price response handoff");
+    router.SetResponseHandoff(&handoff);
+    Require(pr::RegisterPriceHistoryReadRoutes(router, &context), "register async price reads");
+  }
+  ~AsyncPriceReads() { handoff.Stop(); }
+
+  fortis::base::FileDescriptor Get(const std::string& path) {
+    return dispatch_price_request(router, "GET " + path + " HTTP/1.1\r\nHost: local\r\nConnection: close\r\n" +
+                                  authorization + "\r\n");
+  }
+};
+
+void check_ohlc_failures(AsyncPriceReads& reads) {
+  namespace policy = fortis::discovery;
+  const std::string busy = "/v1/prices/ohlc?id=unit-busy&days=7";
+  auto queue = reads.Get(busy);
+  reads.ohlc.Finish({.retry_after_ms = 2100, .cancelled = true, .lane_rejected = true});
+  const auto rate_limited = read_price_response(queue);
+  Require(rate_limited.starts_with("HTTP/1.1 429 ") && rate_limited.find("Retry-After: 3\r\n") != std::string::npos,
+          "lane refusal rounds up its retry time");
+  reads.time.now += policy::kOhlcMissBusyHoldMs - 1;
+  Require(read_price_response(reads.Get(busy)).find("Retry-After: 3\r\n") != std::string::npos &&
+              reads.ohlc.submissions == 1, "replay a lane refusal without resubmitting");
+  ++reads.time.now;
+  auto timeout = reads.Get(busy);
+  reads.ohlc.Finish({.cancelled = true, .deadline_exceeded = true});
+  Require(read_price_response(timeout).starts_with("HTTP/1.1 502 "), "provider deadline is a gateway failure");
+  reads.time.now += policy::kOhlcMissFailureHoldMs - 1;
+  Require(read_price_response(reads.Get(busy)).starts_with("HTTP/1.1 502 ") && reads.ohlc.submissions == 2,
+          "replay a deadline failure through the final millisecond of its hold");
+  ++reads.time.now;
+  auto retry = reads.Get(busy);
+  constexpr std::string_view rows = "[[1700000000000,2,3,1,2.5]]";
+  reads.ohlc.Finish({.http_status = 200}, rows);
+  Require(read_price_response(retry).find(rows) != std::string::npos && reads.ohlc.submissions == 3,
+          "retry succeeds at the exact hold boundary");
+
+  reads.time.now += policy::kOhlcCacheFreshMs;
+  Require(read_price_response(reads.Get(busy)).find(rows) != std::string::npos && reads.ohlc.submissions == 4,
+          "serve stale rows while refreshing");
+  reads.ohlc.Finish({.http_status = 200}, "[[1,2]]");
+  reads.time.now += policy::kOhlcRevalidateFailureBackoffMs - 1;
+  Require(read_price_response(reads.Get(busy)).find(rows) != std::string::npos && reads.ohlc.submissions == 4,
+          "malformed refresh preserves stale rows and enters backoff");
+  ++reads.time.now;
+  Require(read_price_response(reads.Get(busy)).find(rows) != std::string::npos && reads.ohlc.submissions == 5,
+          "revalidation resumes at the backoff boundary");
+  reads.ohlc.Finish({.http_status = 200}, "[]");
+
+  const std::string down = "/v1/prices/ohlc?id=unit-down&days=7";
+  reads.ohlc.accept = false;
+  Require(read_price_response(reads.Get(down)).starts_with("HTTP/1.1 503 "), "refused admission returns 503");
+  reads.ohlc.accept = true;
+  auto stopped = reads.Get(down);
+  reads.ohlc.Finish({.cancelled = true});
+  Require(read_price_response(stopped).starts_with("HTTP/1.1 503 "), "provider shutdown returns 503 without a hold");
+  auto offline = reads.Get(down);
+  reads.ohlc.Finish({.transport_error = true});
+  Require(read_price_response(offline).starts_with("HTTP/1.1 502 ") && reads.ohlc.submissions == 8,
+          "transport failure follows a fresh submission after shutdown");
+}
+
+void check_history_failures(AsyncPriceReads& reads, int64_t ts_seconds) {
+  using Admission = pr::PriceHistoryOwnerSubmitStatus;
+  using Completion = pr::PriceHistoryOwnerResultStatus;
+  constexpr int64_t hour = 3600;
+  const std::string target = "/v1/prices/history?id=bitcoin&from=" + std::to_string(ts_seconds - hour) +
+                             "&to=" + std::to_string(ts_seconds + 2 * hour);
+  const auto retained = [&](const std::string& response) {
+    return response.starts_with("HTTP/1.1 200 ") &&
+           response.find("\"points\":[[" + std::to_string(ts_seconds) + ",2.5]]") != std::string::npos &&
+           response.find("\"cachedPoints\":1,\"fetchedPoints\":0") != std::string::npos;
+  };
+  auto partial = reads.Get(target);
+  Require(reads.history.gaps.size() == 1 && reads.history.gaps.front() == std::array{ts_seconds - hour, ts_seconds},
+          "defer the first missing history gap");
+  reads.history.Finish(Completion::kUpstreamFailure);
+  Require(reads.history.gaps.size() == 2 && reads.history.gaps.back() == std::array{ts_seconds + hour, ts_seconds + 2 * hour},
+          "a failed gap leaves the next gap eligible");
+  reads.history.Finish(Completion::kTimeout);
+  Require(retained(read_price_response(partial)), "backfill failures retain the stored candle and provenance");
+  reads.history.admission = Admission::kBusy;
+  Require(retained(read_price_response(reads.Get(target))) && reads.history.gaps.size() == 3,
+          "backfill lane busy ends the plan with retained history");
+  reads.history.admission = Admission::kInvalidRequest;
+  Require(retained(read_price_response(reads.Get(target))) && reads.history.gaps.size() == 5,
+          "invalid gap admission is skipped for each gap");
+  reads.history.admission = Admission::kStopping;
+  Require(read_price_response(reads.Get(target)).starts_with("HTTP/1.1 503 ") && reads.history.gaps.size() == 6,
+          "stopping owner returns 503 without submitting another gap");
+  reads.history.admission = Admission::kAccepted;
+  auto shutdown = reads.Get(target);
+  reads.history.Finish(Completion::kShutdown);
+  Require(read_price_response(shutdown).starts_with("HTTP/1.1 503 ") && reads.history.gaps.size() == 7,
+          "asynchronous owner shutdown returns 503");
+
+  auto pending_history = reads.Get(target);
+  auto pending_ohlc = reads.Get("/v1/prices/ohlc?id=unit-cancel&days=7");
+  reads.handoff.Stop();
+  Require(reads.history.cancelled == reads.history.gaps.size() && reads.ohlc.cancelled == reads.ohlc.submissions,
+          "handoff shutdown cancels the exact outstanding requests");
+  reads.history.Finish(Completion::kCancelled);
+  reads.ohlc.Finish({.cancelled = true});
+  Require(read_price_response(pending_history).empty() && read_price_response(pending_ohlc).empty(),
+          "late callbacks after cancellation do not write an HTTP response");
+}
+
+void history_http_contract() {
+  fortis::testing::TemporaryDirectory auth_directory;
+  fortis::storage::RuntimeKvSetDirectory(auth_directory.path());
+  auto* auth_store = fortis::storage::RuntimeKvStore();
+  Require(auth_store != nullptr, "open the synthetic credential store");
+  fortis::auth::DeviceAuthStore auth(auth_store);
+  fortis::auth::DeviceCredentials credentials;
+  const int64_t now = fortis::base::SystemClock().NowMs();
+  Require(auth.EnrollDevelopment(fortis::auth::DevicePlatform::Ios, "1.0", 3, now, 3600000, &credentials),
+          "enroll a synthetic wallet");
+  fortis::testing::TemporaryKv storage;
+  pr::PriceSeriesStore series(storage.kv);
+  constexpr int64_t hour = 3'600'000;
+  const int64_t ts = (now / hour - 2) * hour;
+  const pr::PriceSeriesCandleInput candle{.ts = ts, .open = 2, .high = 3, .low = 1, .close = 2.5};
+  Require(series.UpsertCandles(pr::PriceSeriesInterval::k1h, "usd", "bitcoin", &candle, 1, now) ==
+              pr::PriceSeriesStoreStatus::kStored, "seed one hourly candle");
+
+  pr::PriceHistoryRouteContext context{.series = &series};
+  fortis::http::HttpRouter router;
+  Require(pr::RegisterPriceHistoryReadRoutes(router, &context), "register stored price reads");
+  const std::string auth_header = std::string("Authorization: Bearer ") + credentials.token + "\r\n";
+  const std::string target = "/v1/prices/history?id=bitcoin&from=" + std::to_string(ts / 1000) +
+                             "&to=" + std::to_string((ts + hour) / 1000);
+  const auto request = [&](std::string_view method, const std::string& path, std::string_view headers) {
+    return read_price_response(dispatch_price_request(router, std::string(method) + " " + path +
+                      " HTTP/1.1\r\nHost: local\r\nConnection: close\r\n" + std::string(headers) + "\r\n"));
+  };
+  Require(request("GET", target, "").starts_with("HTTP/1.1 401 "), "history requires wallet credentials");
+  Require(request("GET", "/v1/prices/history?id=bitcoin&from=0&to=1", auth_header).starts_with("HTTP/1.1 400 "),
+          "history rejects a nonpositive timestamp");
+
+  const auto json = request("GET", target, auth_header);
+  const size_t json_end = json.find("\r\n\r\n");
+  Require(json.starts_with("HTTP/1.1 200 ") && json_end != std::string::npos, "return the cached history");
+  Require(json.find("\"points\":[[" + std::to_string(ts / 1000) + ",2.5]]", json_end) != std::string::npos &&
+              json.find("\"cachedPoints\":1,\"fetchedPoints\":0", json_end) != std::string::npos,
+          "serialize the stored candle and its provenance");
+  const auto proto = request("GET", target, auth_header + "Accept: application/protobuf\r\n");
+  const size_t proto_end = proto.find("\r\n\r\n");
+  Require(proto.starts_with("HTTP/1.1 200 ") && proto_end != std::string::npos &&
+              proto.find("Content-Type: application/protobuf\r\n") < proto_end && proto.size() > proto_end + 4,
+          "negotiate protobuf for the wallet client");
+  const auto* payload = reinterpret_cast<const uint8_t*>(proto.data() + proto_end + 4);
+  const size_t payload_length = proto.size() - proto_end - 4;
+  fortis::codec::proto_wire::Reader history(payload, payload_length);
+  size_t points = 0;
+  while (history.pos() < payload_length) {
+    uint32_t field = 0, wire = 0;
+    Require(history.Tag(&field, &wire), "read a history protobuf tag");
+    if (field != 3) {
+      Require(history.Skip(wire, field), "skip a non-point history field");
+      continue;
+    }
+    uint32_t length = 0;
+    Require(history.MessageLength(&length), "read the PricePoint length");
+    const size_t point_end = history.pos() + length;
+    fortis::codec::proto_wire::Reader::Frame point(history, point_end);
+    uint32_t timestamp = 0;
+    double price = 0;
+    Require(point.ok() && history.Tag(&field, &wire) && field == 1 && history.Uint32(&timestamp) &&
+                timestamp == ts / 1000 && history.Tag(&field, &wire) && field == 2 &&
+                history.Double(&price) && price == 2.5 && history.pos() == point_end,
+            "decode the seeded price point from the node's HTTP response");
+    ++points;
+  }
+  Require(points == 1, "the protobuf history contains exactly one point");
+  const auto head = request("HEAD", target, auth_header);
+  Require(head.starts_with("HTTP/1.1 200 ") && head.ends_with("\r\n\r\n"), "HEAD omits the history body");
+  const auto local_ohlc = request("GET",
+      "/v1/prices/ohlc?id=spl%3ASo11111111111111111111111111111111111111112&days=7", auth_header);
+  Require(local_ohlc.starts_with("HTTP/1.1 200 ") && local_ohlc.find("\"points\":[]") != std::string::npos,
+          "missing local OHLC data returns an empty series");
+  Require(request("GET", "/v1/prices/ohlc?id=bitcoin&days=7", auth_header).starts_with("HTTP/1.1 503 "),
+          "a provider-only OHLC request reports an absent owner");
+  AsyncPriceReads async(series, storage.kv, auth_header);
+  check_ohlc_failures(async);
+  check_history_failures(async, ts / 1000);
+  auth_store->Close();
+}
+
 void provider_costs() {
   fortis::testing::JsonArena storage;
   auto& arena = storage.get();
@@ -300,6 +630,107 @@ void provider_form_encoding() {
           "form encoding keeps repeated parameters and applies UTF-8 replacement");
   tj::OutBuffer short_output{bytes, expected.size() - 1};
   Require(!cc::FormEncode(pairs, std::size(pairs), short_output), "form encoding reports a short output buffer");
+}
+
+class LifiTransport final : public fortis::chains::ChainTransport {
+ public:
+  struct Reply {
+    fortis::chains::CallFailure failure = fortis::chains::CallFailure::kNone;
+    int status = 200;
+    const char* json = nullptr;
+    uint32_t retry_after_ms = 0;
+  };
+  std::vector<Reply> replies;
+  std::vector<std::string> paths;
+
+  void Run(fortis::chains::Call* calls, size_t count, tj::Arena& arena, uint64_t deadline) override {
+    Require(count == 1 && paths.size() < replies.size(), "expected one queued LI.FI request");
+    auto& call = calls[0];
+    Require(deadline == 9000 && call.timeout_ms == 12000 && call.kind == fortis::chains::CallKind::kGet &&
+                call.url_count == 1 && std::string_view(call.urls[0]) == "https://li.quest" &&
+                std::string_view(call.lane) == "lifi", "LI.FI request uses the expected lane and deadline");
+    Require(call.header_count == 1 && std::string_view(call.headers[0].name) == "x-lifi-api-key" &&
+                std::string_view(call.headers[0].value) == "fixture-lifi", "send only the LI.FI fixture header");
+    const Reply& reply = replies[paths.size()];
+    paths.emplace_back(call.path);
+    call.failure = reply.failure;
+    call.http_status = reply.status;
+    call.retry_after_ms = reply.retry_after_ms;
+    if (reply.json) call.value = Parse(arena, reply.json);
+  }
+};
+
+struct LifiFixture {
+  fortis::testing::JsonArena storage;
+  tj::Arena& arena = storage.get();
+  Clock clock;
+  LifiTransport transport;
+  cc::ProviderSettings settings{};
+  cc::ProviderContext context{.transport = &transport, .settings = &settings, .clock = &clock,
+                              .deadline_ms = 9000};
+
+  LifiFixture() {
+    settings.lifi_configured = true;
+    snprintf(settings.lifi_api_key, sizeof(settings.lifi_api_key), "%s", "fixture-lifi");
+  }
+};
+
+void lifi_quote_contract() {
+  LifiFixture fixture;
+  auto& arena = fixture.arena;
+  fixture.transport.replies = {
+      {.json = R"({"id":"quote-1","estimate":{"toAmount":"9007199254740995","toAmountMin":"9007199254740993"},"transactionRequest":{"to":"0x0000000000000000000000000000000000000001","data":"0x1234"}})"},
+      {.json = R"({"estimate":{"toAmount":"2"}})"},
+      {.json = R"({"estimate":{"toAmount":"2","toAmountMin":"3"}})"},
+      {.json = R"({"estimate":{"toAmount":"2","toAmountMin":"1"},"action":{"toChainId":7}})"},
+      {.failure = fortis::chains::CallFailure::kLaneBusy, .status = 0, .retry_after_ms = 2500},
+  };
+  const cc::QuoteRequest request{
+      .from = {tj::Str(arena, "1"), tj::Str(arena, "native"), 18, tj::Str(arena, "from")},
+      .to = {tj::Str(arena, "10"), tj::Str(arena, "native"), 18, tj::Str(arena, "to")},
+      .amount_in = tj::Str(arena, "9007199254740999"),
+  };
+  cc::Value* routes = nullptr;
+  Require(cc::kLifiProvider.Quote(fixture.context, arena, request, &routes).failure == cc::Failure::kNone &&
+              tj::IsArray(routes) && routes->count == 1, "accept a valid quote");
+  const auto* route = routes->items[0];
+  Require(cc::Is(tj::Get(route, "amountOut"), "9007199254740995") &&
+              cc::Is(tj::Get(route, "amountOutMin"), "9007199254740993"),
+          "keep output and its minimum as exact decimal strings");
+  Require(fixture.transport.paths[0].find("fromAmount=9007199254740999") != std::string::npos,
+          "send the exact input amount");
+  for (size_t index = 1; index <= 3; ++index) {
+    routes = nullptr;
+    Require(cc::kLifiProvider.Quote(fixture.context, arena, request, &routes).failure == cc::Failure::kNone &&
+                tj::IsArray(routes) && routes->count == 0,
+            "discard incomplete, inverted or mismatched provider quotes");
+  }
+  const auto busy = cc::kLifiProvider.Quote(fixture.context, arena, request, &routes);
+  Require(busy.failure == cc::Failure::kLaneBusy && busy.retry_after_ms == 2500,
+          "preserve provider back-pressure");
+}
+
+void lifi_status_retry() {
+  LifiFixture fixture;
+  auto& arena = fixture.arena;
+  fixture.transport.replies = {
+      {.failure = fortis::chains::CallFailure::kAnswer, .status = 400},
+      {.json = R"({"status":"DONE","substatus":"REFUNDED"})"},
+      {.failure = fortis::chains::CallFailure::kAnswer, .status = 401},
+  };
+  const cc::StatusRequest request{
+      .tx_hash = tj::Str(arena, "fixture-transfer"), .from_chain_id = tj::Str(arena, "1"),
+      .to_chain_id = tj::Str(arena, "10"), .bridge_id = tj::Str(arena, "old-bridge"),
+  };
+  cc::Value* status = nullptr;
+  Require(cc::kLifiProvider.Status(fixture.context, arena, request, &status).failure == cc::Failure::kNone &&
+              cc::Is(tj::Get(status, "state"), "refunded"), "recover from a stale bridge hint and retain refund state");
+  Require(fixture.transport.paths.size() == 2 &&
+              fixture.transport.paths[0].find("bridge=old-bridge") != std::string::npos &&
+              fixture.transport.paths[1].find("bridge=") == std::string::npos,
+          "retry a 400 exactly once without the bridge hint");
+  Require(cc::kLifiProvider.Status(fixture.context, arena, request, &status).failure == cc::Failure::kError &&
+              fixture.transport.paths.size() == 3, "an unauthorized upstream response is not retried");
 }
 
 struct Exchange final : cc::ExchangeProvider {
@@ -344,8 +775,12 @@ int main() {
   suite.Run("history bucket and gap boundaries", history_window_boundaries);
   suite.Run("history availability from the KV store", history_availability);
   suite.Run("history JSON and protobuf field presence", history_response_contract);
+  suite.Run("OHLC provider and wallet codec contracts", ohlc_codec_contract);
+  suite.Run("wallet history and OHLC HTTP reads", history_http_contract);
   suite.Run("provider fees and exact gas costs", provider_costs);
   suite.Run("provider form encoding", provider_form_encoding);
+  suite.Run("LI.FI quote precision and invalid responses", lifi_quote_contract);
+  suite.Run("LI.FI stale bridge status retry", lifi_status_retry);
   suite.Run("quote aggregation and deposit tracking",exchange_workflows);
   return suite.Finish("price_exchange_components_test");
 }

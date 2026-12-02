@@ -87,7 +87,7 @@ bool DiscoveryService::Register(http::HttpRouter& router, http::HttpResponseHand
   impl_->route.handoff = &handoff;
   return RegisterBittensorAnalyticsRoute(router, &impl_->route) &&
          RegisterPriceMarketsRoute(router, &impl_->route) &&
-         RegisterTokenSearchRoute(router, &impl_->route);
+         RegisterTokenSearchRoute(router, &impl_->route, impl_->owner);
 }
 
 void DiscoveryService::Stop() {

@@ -17,6 +17,17 @@ struct Reply {
   codec::sandbox::ReplyCode code = codec::sandbox::ReplyCode::Unavailable;
   std::string payload;
 };
+/** Synchronous control of host jobs. Implementations support concurrent callers
+ * and return owned replies. The service borrows the broker until workers join.
+ */
+class JobBroker {
+ public:
+  virtual Reply Request(codec::sandbox::Operation operation, std::string_view payload) = 0;
+
+ protected:
+  ~JobBroker() = default;
+};
+
 /** Authenticate a root broker and make one bounded local request (5s total).
  * Borrows immutable inputs only for this synchronous call; replies own bytes.
  * Thread-safe for distinct calls; throws on auth/transport/protocol failures.

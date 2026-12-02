@@ -40,6 +40,7 @@
 #include "clock.h"
 #include "outbound_https.h"
 #include "play_integrity.h"
+#include "play_integrity_replay.h"
 
 #include <mbedtls/pk.h>
 #include <pthread.h>
@@ -99,8 +100,6 @@ constexpr uint32_t kPlayDecodeTimeoutMs = 10000;
 constexpr uint32_t kPlayDecodeDeadlineMs = 25000;
 // Decode calls in flight at once; more answer Busy without network I/O.
 constexpr unsigned kPlayDecodeMaxConcurrent = 4;
-// Remembered integrity-token digests (40 bytes each: 160 KiB).
-constexpr size_t kPlayReplayCacheEntries = 4096;
 
 // ---- Service-account credential ------------------------------------------
 
@@ -264,6 +263,45 @@ struct PlayIntegrityGoogleConfig {
 #endif
 };
 
+namespace play_oauth_detail {
+
+/// In-memory token and failure policy. Times are monotonic milliseconds.
+/// The client serializes access and performs exchanges outside its mutex.
+class TokenCache {
+ public:
+  enum class Result : uint8_t { Ok, Unavailable, Rejected, Malformed, Signing, Timeout };
+  using Bearer = char[kGoogleAccessTokenMaxBytes + 1];
+
+  TokenCache() = default;
+  ~TokenCache();
+  TokenCache(const TokenCache&) = delete;
+  TokenCache& operator=(const TokenCache&) = delete;
+
+  /// Copies a usable token and its generation. On a miss, leaves outputs unchanged.
+  bool CopyIfFresh(int64_t now_ms, Bearer& output, uint64_t& generation) const;
+  /// Installs a validated bearer and lifetime. Returns the new token's generation.
+  uint64_t Store(const Bearer& token, int64_t started_ms, int64_t expires_in_seconds);
+  /// Drops the token and holds the failure for a short window after the exchange.
+  void RecordFailure(Result result, int64_t now_ms);
+  /// Returns Ok when a new exchange may start.
+  Result HeldFailure(int64_t now_ms) const;
+  void Expire(int64_t now_ms);
+  /// Invalidates only the generation that Google refused.
+  void Invalidate(uint64_t generation);
+
+ private:
+  void Drop();
+
+  Bearer bearer_{};
+  bool have_token_ = false;
+  uint64_t generation_ = 0;
+  int64_t refresh_at_ms_ = 0;
+  int64_t failure_until_ms_ = 0;
+  Result last_failure_ = Result::Unavailable;
+};
+
+}  // namespace play_oauth_detail
+
 class PlayIntegrityGoogleClient {
  public:
   PlayIntegrityGoogleClient();
@@ -296,17 +334,14 @@ class PlayIntegrityGoogleClient {
   uint64_t decode_requests() const;
 
  private:
-  struct ReplayEntry {
-    uint8_t digest[32];
-    int64_t expires_ms;
-  };
-  enum class TokenResult : uint8_t { Ok, Unavailable, Rejected, Malformed, Signing, Timeout };
+  using TokenCache = play_oauth_detail::TokenCache;
+  using TokenResult = TokenCache::Result;
 
   int64_t WallMs() const;
   int64_t MonotonicMs() const;
   http::OutboundResponse Send(http::OutboundRequest* request, unsigned char* body, size_t capacity) const;
-  bool RecordToken(const uint8_t digest[32], PlayDecodeStatus* status);
-  TokenResult AccessToken(int64_t deadline_ms, char* output, uint64_t* generation);
+  bool RecordToken(const uint8_t (&digest)[32], PlayDecodeStatus* status);
+  TokenResult AccessToken(int64_t deadline_ms, TokenCache::Bearer& output, uint64_t& generation);
   TokenResult Refresh(int64_t deadline_ms, char* token, int64_t* expires_in_seconds);
   void InvalidateToken(uint64_t generation);
   bool AcquireSlot();
@@ -326,18 +361,12 @@ class PlayIntegrityGoogleClient {
   mutable fortis::base::Mutex mutex_;
   fortis::base::ConditionVariable changed_;
   // Guarded by mutex_.
-  char access_token_[kGoogleAccessTokenMaxBytes + 1]{};
-  bool have_token_ = false;
+  TokenCache token_cache_;
   bool refreshing_ = false;
-  uint64_t generation_ = 0;
-  int64_t refresh_at_ms_ = 0;
-  int64_t failure_until_ms_ = 0;
-  TokenResult last_failure_ = TokenResult::Unavailable;
   unsigned in_flight_ = 0;
   uint64_t oauth_exchanges_ = 0;
   uint64_t decode_requests_ = 0;
-  std::unique_ptr<ReplayEntry[], base::StorageDeleter> replay_;  // kPlayReplayCacheEntries ring
-  size_t replay_next_ = 0;
+  play_integrity_detail::ReplayGuard replay_;
 };
 
 }  // namespace fortis::auth

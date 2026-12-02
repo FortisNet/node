@@ -3,14 +3,19 @@
 #include "sandbox_service.h"
 
 #include "file_descriptor.h"
+#include "sandbox_socket.h"
+#include "test_support.h"
 #include "unit_test_support.h"
 
+#include <atomic>
 #include <cassert>
+#include <mutex>
 #include <cstdio>
 #include <string>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <vector>
 
 using fortis::operations::sandbox::AppAnswer;
 using fortis::operations::sandbox::JobId;
@@ -42,6 +47,61 @@ std::string Exchange(fortis::http::HttpRouter& router, const std::string& reques
   return response;
 }
 
+namespace wire = fortis::codec::sandbox;
+
+class FakeBroker final : public fortis::operations::sandbox::JobBroker {
+ public:
+  struct Call {
+    wire::Operation operation;
+    std::string payload;
+  };
+
+  fortis::operations::sandbox::Reply Request(wire::Operation operation, std::string_view payload) override {
+    std::lock_guard lock(mutex_);
+    calls_.push_back({operation, std::string(payload)});
+    switch (operation) {
+      case wire::Operation::Start:
+        return {start_code_, R"({"state":"starting"})"};
+      case wire::Operation::Stop:
+        return {wire::ReplyCode::Ok, R"({"state":"running"})"};
+      case wire::Operation::Status:
+        return {wire::ReplyCode::Ok, R"({"state":"stopped"})"};
+      case wire::Operation::Remove:
+        return {wire::ReplyCode::Ok, {}};
+      default:
+        assert(false && "unexpected broker operation");
+        return {};
+    }
+  }
+
+  void AcceptStarts() {
+    std::lock_guard lock(mutex_);
+    start_code_ = wire::ReplyCode::Accepted;
+  }
+
+  std::vector<Call> Calls() {
+    std::lock_guard lock(mutex_);
+    return calls_;
+  }
+
+ private:
+  std::mutex mutex_;
+  wire::ReplyCode start_code_ = wire::ReplyCode::Busy;
+  std::vector<Call> calls_;
+};
+
+class FakeClock final : public fortis::base::Clock {
+ public:
+  int64_t NowMs() override { return now.load(); }
+  void SleepMs(uint32_t ms) override {
+    slept += ms;
+    now += ms;
+  }
+
+  std::atomic<int64_t> now{1'700'000'000'000LL};
+  std::atomic<uint32_t> slept{0};
+};
+
 void CheckSandboxRoutes() {
   using fortis::operations::SandboxService;
   using fortis::operations::SandboxServiceConfig;
@@ -58,7 +118,9 @@ void CheckSandboxRoutes() {
   assert(handoff.Start());
   fortis::http::HttpRouter router;
   router.SetResponseHandoff(&handoff);
-  auto opened = SandboxService::Create(config, {storage.kv});
+  FakeBroker broker;
+  FakeClock clock;
+  auto opened = SandboxService::Create(config, {storage.kv, &broker, clock});
   assert(opened);
   auto service = opened.TakeValue();
   assert(service.Register(router, handoff));
@@ -100,12 +162,40 @@ void CheckSandboxRoutes() {
       std::string(owner_token->text, owner_token->length) + "\r\n";
   const auto empty_upload = Exchange(router, put + owner_authorization + "\r\n");
   assert(empty_upload.starts_with("HTTP/1.1 400 ") && empty_upload.find("INVALID_PROGRAM") != std::string::npos);
+  const std::string app_path = "/api/v1/sandbox/sandboxes/" + id + "/applications/calc";
+  const std::string page_request = "GET /api/v1/sandbox/sandboxes/" + id + " HTTP/1.1\r\nHost: local\r\n\r\n";
+  auto upload = [&] {
+    return Exchange(router, "PUT " + app_path + " HTTP/1.1\r\nHost: local\r\n" +
+                    owner_authorization + "Content-Length: 8\r\n\r\nprint(1)");
+  };
+  const auto busy = upload();
+  assert(busy.starts_with("HTTP/1.1 503 ") && busy.find("SANDBOX_BUSY") != std::string::npos);
+  assert(Exchange(router, page_request).find("\"applications\":[]") != std::string::npos);
+  broker.AcceptStarts();
+  assert(upload().starts_with("HTTP/1.1 201 "));
+  auto calls = broker.Calls();
+  const auto job = JobId(id, "calc", 1);
+  assert(calls.size() == 2 && calls[0].operation == wire::Operation::Start &&
+         calls[1].operation == wire::Operation::Start && calls[0].payload == calls[1].payload);
+  assert(calls[1].payload.find(job) != std::string::npos &&
+         calls[1].payload.find("\"timeoutSeconds\":120") != std::string::npos);
+
+  clock.now += 120'000;
+  assert(upload().starts_with("HTTP/1.1 410 "));
+  assert(broker.Calls().size() == 2 && clock.slept == 0);
+  assert(Exchange(router, "DELETE " + app_path + " HTTP/1.1\r\nHost: local\r\n" +
+                  owner_authorization + "\r\n").starts_with("HTTP/1.1 200 "));
+  calls = broker.Calls();
+  assert(calls.size() == 5 && calls[2].operation == wire::Operation::Stop &&
+         calls[3].operation == wire::Operation::Status && calls[4].operation == wire::Operation::Remove);
+  assert(calls[2].payload == job && calls[3].payload == job && calls[4].payload == job && clock.slept == 100);
+  assert(Exchange(router, page_request).find("\"applications\":[]") != std::string::npos);
   const auto missing = Exchange(router, "GET /sandbox/absent HTTP/1.1\r\nHost: local\r\n\r\n");
   assert(missing.starts_with("HTTP/1.1 404 ") && missing.find("NO_SUCH_SANDBOX") != std::string::npos);
 }
 }  // namespace
 
-int main() {
+int main() try {
   AppAnswer answer;
   assert(ParseAppAnswer("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10\r\n\r\n{\"sum\":42}",
                         &answer));
@@ -155,4 +245,6 @@ int main() {
          !Name(std::string(25, 'a'), 24));
   CheckSandboxRoutes();
   return 0;
+} catch (...) {
+  return fortis::test::ReportException();
 }

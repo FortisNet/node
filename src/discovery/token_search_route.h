@@ -31,7 +31,10 @@ namespace fortis::discovery {
 struct TokenSearchState;
 TokenSearchState* CreateTokenSearchState();
 void DestroyTokenSearchState(TokenSearchState* state);
-bool RegisterTokenSearchRoute(http::HttpRouter& router, DiscoveryRouteContext* context);
+// The upstream and context are borrowed until provider callbacks and pending
+// HTTP replies are drained, before the search state is destroyed.
+bool RegisterTokenSearchRoute(http::HttpRouter& router, DiscoveryRouteContext* context,
+                              DiscoveryRequestSource& upstream);
 // keys.tokenSearch(network.id, term) as a KV key: `search:<id>:<term>` with
 // a NUL of the term written %00 and a '%' %25 (a KV key is a C string; the
 // escape keeps distinct terms distinct). False when it exceeds `capacity`.

@@ -573,14 +573,57 @@ PlayDecodeStatus http_status(int status) {
 
 }  // namespace
 
-PlayIntegrityGoogleClient::PlayIntegrityGoogleClient() = default;
+namespace play_oauth_detail {
 
-PlayIntegrityGoogleClient::~PlayIntegrityGoogleClient() {
-  mbedtls_platform_zeroize(access_token_, sizeof(access_token_));
-  replay_.reset();
+TokenCache::~TokenCache() { Drop(); }
 
-
+bool TokenCache::CopyIfFresh(int64_t now_ms, Bearer& output, uint64_t& generation) const {
+  if (!have_token_ || now_ms >= refresh_at_ms_) return false;
+  memcpy(output, bearer_, sizeof(bearer_));
+  generation = generation_;
+  return true;
 }
+
+uint64_t TokenCache::Store(const Bearer& token, int64_t started_ms, int64_t expires_in_seconds) {
+  memcpy(bearer_, token, sizeof(bearer_));
+  have_token_ = true;
+  // Start before the exchange so network latency counts against the lifetime.
+  const int64_t lifetime = expires_in_seconds * 1000;
+  const int64_t margin = lifetime / 2 < kPlayOAuthRefreshMarginMs ? lifetime / 2
+                                                                  : kPlayOAuthRefreshMarginMs;
+  refresh_at_ms_ = started_ms + lifetime - margin;
+  failure_until_ms_ = 0;
+  return ++generation_;
+}
+
+void TokenCache::RecordFailure(Result result, int64_t now_ms) {
+  Drop();
+  last_failure_ = result == Result::Timeout ? Result::Unavailable : result;
+  failure_until_ms_ = now_ms + kPlayOAuthFailureBackoffMs;
+}
+
+TokenCache::Result TokenCache::HeldFailure(int64_t now_ms) const {
+  return now_ms < failure_until_ms_ ? last_failure_ : Result::Ok;
+}
+
+void TokenCache::Expire(int64_t now_ms) {
+  if (have_token_ && now_ms >= refresh_at_ms_) Drop();
+}
+
+void TokenCache::Invalidate(uint64_t generation) {
+  if (have_token_ && generation_ == generation) Drop();
+}
+
+void TokenCache::Drop() {
+  mbedtls_platform_zeroize(bearer_, sizeof(bearer_));
+  have_token_ = false;
+  refresh_at_ms_ = 0;
+}
+
+}  // namespace play_oauth_detail
+
+PlayIntegrityGoogleClient::PlayIntegrityGoogleClient() = default;
+PlayIntegrityGoogleClient::~PlayIntegrityGoogleClient() = default;
 
 bool PlayIntegrityGoogleClient::Initialize(const PlayIntegrityGoogleConfig& config,
                                            ServiceAccountStatus* credential_status) {
@@ -608,8 +651,7 @@ bool PlayIntegrityGoogleClient::Initialize(const PlayIntegrityGoogleConfig& conf
   const ServiceAccountStatus loaded = LoadPlayServiceAccount(config.credential_path, &account_);
   if (credential_status) *credential_status = loaded;
   if (loaded != ServiceAccountStatus::Ok) return false;
-  replay_ = base::AllocateZeroedStorage<ReplayEntry[]>(kPlayReplayCacheEntries, sizeof(ReplayEntry));
-  if (!replay_) {
+  if (!replay_.Initialize()) {
     account_.Clear();
     return false;
   }
@@ -675,13 +717,8 @@ void PlayIntegrityGoogleClient::SweepExpiredCache() {
   fortis::base::UniqueLock lock(mutex_, fortis::base::kTryToLock);
   if (!lock.locked()) return;
   const int64_t now = MonotonicMs();
-  if (have_token_ && now >= refresh_at_ms_) {
-    mbedtls_platform_zeroize(access_token_, sizeof(access_token_));
-    have_token_ = false;
-  }
-  if (!replay_) return;
-  for (size_t i = 0; i < kPlayReplayCacheEntries; ++i)
-    if (replay_[i].expires_ms && replay_[i].expires_ms <= now) replay_[i] = {};
+  token_cache_.Expire(now);
+  replay_.Sweep(now);
 }
 
 // Remembers SHA-256(integrity token) for the verdict's acceptance window
@@ -689,29 +726,14 @@ void PlayIntegrityGoogleClient::SweepExpiredCache() {
 // token is burned on first submission, whatever Google answers: a retry
 // needs a new token. The ring's oldest entry is reused only once expired;
 // a ring full of live entries answers Busy rather than forget one.
-bool PlayIntegrityGoogleClient::RecordToken(const uint8_t digest[32], PlayDecodeStatus* status) {
+bool PlayIntegrityGoogleClient::RecordToken(const uint8_t (&digest)[32], PlayDecodeStatus* status) {
   fortis::base::LockGuard lock(mutex_);
   const int64_t now = MonotonicMs();
-  bool ok = true;
-  for (size_t i = 0; i < kPlayReplayCacheEntries; ++i) {
-    if (replay_[i].expires_ms > now && memcmp(replay_[i].digest, digest, 32) == 0) {
-      *status = PlayDecodeStatus::Replayed;
-      ok = false;
-      break;
-    }
-  }
-  if (ok) {
-    ReplayEntry& slot = replay_[replay_next_];
-    if (slot.expires_ms > now) {
-      *status = PlayDecodeStatus::Busy;
-      ok = false;
-    } else {
-      memcpy(slot.digest, digest, 32);
-      slot.expires_ms = now + policy_.max_age_ms + policy_.max_future_skew_ms;
-      replay_next_ = (replay_next_ + 1) % kPlayReplayCacheEntries;
-    }
-  }
-  return ok;
+  using Result = play_integrity_detail::ReplayGuard::Result;
+  const auto result = replay_.Record(digest, now, now + policy_.max_age_ms + policy_.max_future_skew_ms);
+  if (result == Result::kRecorded) return true;
+  *status = result == Result::kDuplicate ? PlayDecodeStatus::Replayed : PlayDecodeStatus::Busy;
+  return false;
 }
 
 // One OAuth exchange: sign the assertion, POST the form grant, parse the
@@ -774,20 +796,14 @@ PlayIntegrityGoogleClient::TokenResult PlayIntegrityGoogleClient::Refresh(
 // a failure, callers get that failure until kPlayOAuthFailureBackoffMs
 // passes. `generation` names the token handed out, for InvalidateToken.
 PlayIntegrityGoogleClient::TokenResult PlayIntegrityGoogleClient::AccessToken(
-    int64_t deadline_ms, char* output, uint64_t* generation) {
+    int64_t deadline_ms, TokenCache::Bearer& output, uint64_t& generation) {
   fortis::base::UniqueLock lock(mutex_);
   for (;;) {
     const int64_t now = MonotonicMs();
-    if (have_token_ && now < refresh_at_ms_) {
-      memcpy(output, access_token_, sizeof(access_token_));
-      *generation = generation_;
-      return TokenResult::Ok;
-    }
+    if (token_cache_.CopyIfFresh(now, output, generation)) return TokenResult::Ok;
     if (!refreshing_) {
-      if (now < failure_until_ms_) {
-        const TokenResult failure = last_failure_;
-        return failure;
-      }
+      const TokenResult failure = token_cache_.HeldFailure(now);
+      if (failure != TokenResult::Ok) return failure;
       break;
     }
     const uint32_t left = remaining_ms(deadline_ms);
@@ -809,29 +825,17 @@ PlayIntegrityGoogleClient::TokenResult PlayIntegrityGoogleClient::AccessToken(
   const int64_t started = MonotonicMs();
   lock.Unlock();
 
-  char fresh[kGoogleAccessTokenMaxBytes + 1];
+  TokenCache::Bearer fresh;
   int64_t expires_in = 0;
   const TokenResult result = Refresh(deadline_ms, fresh, &expires_in);
 
   lock.Lock();
   refreshing_ = false;
   if (result == TokenResult::Ok) {
-    memcpy(access_token_, fresh, sizeof(access_token_));
-    have_token_ = true;
-    ++generation_;
-    // Counted from before the request: the token cannot be older than that.
-    const int64_t lifetime = expires_in * 1000;
-    const int64_t margin = lifetime / 2 < kPlayOAuthRefreshMarginMs ? lifetime / 2
-                                                                    : kPlayOAuthRefreshMarginMs;
-    refresh_at_ms_ = started + lifetime - margin;
-    failure_until_ms_ = 0;
-    memcpy(output, access_token_, sizeof(access_token_));
-    *generation = generation_;
+    generation = token_cache_.Store(fresh, started, expires_in);
+    memcpy(output, fresh, sizeof(fresh));
   } else {
-    have_token_ = false;
-    mbedtls_platform_zeroize(access_token_, sizeof(access_token_));
-    last_failure_ = result == TokenResult::Timeout ? TokenResult::Unavailable : result;
-    failure_until_ms_ = MonotonicMs() + kPlayOAuthFailureBackoffMs;
+    token_cache_.RecordFailure(result, MonotonicMs());
   }
   changed_.Broadcast();
   lock.Unlock();
@@ -843,11 +847,7 @@ PlayIntegrityGoogleClient::TokenResult PlayIntegrityGoogleClient::AccessToken(
 // already replaced it.
 void PlayIntegrityGoogleClient::InvalidateToken(uint64_t generation) {
   fortis::base::LockGuard lock(mutex_);
-  if (have_token_ && generation_ == generation) {
-    have_token_ = false;
-    refresh_at_ms_ = 0;
-    mbedtls_platform_zeroize(access_token_, sizeof(access_token_));
-  }
+  token_cache_.Invalidate(generation);
 }
 
 uint64_t PlayIntegrityGoogleClient::oauth_exchanges() const {
@@ -910,7 +910,7 @@ PlayDecodeResult PlayIntegrityGoogleClient::Decode(const PlayDecodeInput& input)
 
   for (int attempt = 0; attempt < 2; ++attempt) {
     uint64_t generation = 0;
-    const TokenResult token = AccessToken(deadline, scratch->bearer, &generation);
+    const TokenResult token = AccessToken(deadline, scratch->bearer, generation);
     if (token != TokenResult::Ok) {
       result.status = token == TokenResult::Rejected   ? PlayDecodeStatus::OAuthRejected
                       : token == TokenResult::Malformed ? PlayDecodeStatus::OAuthMalformed

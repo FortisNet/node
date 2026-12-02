@@ -43,11 +43,23 @@ struct DiscoveryProviderResult {
 using DiscoveryProviderCompletionFn = void (*)(void* context,
     const DiscoveryProviderResult& result, const unsigned char* body, size_t body_length);
 
+// Submission is the only upstream operation token search needs. An accepted
+// request completes once on the upstream owner, never inline in Submit.
+class DiscoveryRequestSource {
+ public:
+  virtual bool Submit(DiscoveryUpstream upstream, const char* path, uint64_t deadline_ms,
+                      bool background, DiscoveryProviderCompletionFn completion, void* context,
+                      uint64_t* request_id, bool retry_unparseable) = 0;
+
+ protected:
+  ~DiscoveryRequestSource() = default;
+};
+
 // One coordinator lease shared by every discovery route. Identical
 // (upstream, path) requests in flight share one provider job, as the
 // TypeScript in-process single flight does; the job runs at background lane
 // priority only while every waiter is background.
-class DiscoveryProviderOwner {
+class DiscoveryProviderOwner final : public DiscoveryRequestSource {
  public:
   DiscoveryProviderOwner(const config::ProviderRuntimeConfig& config, providers::ProviderExecutionCoordinator* coordinator);
   ~DiscoveryProviderOwner();
@@ -61,7 +73,7 @@ class DiscoveryProviderOwner {
   // the same setting.
   bool Submit(DiscoveryUpstream upstream, const char* path, uint64_t deadline_ms,
               bool background, DiscoveryProviderCompletionFn completion, void* context,
-              uint64_t* request_id, bool retry_unparseable = false);
+              uint64_t* request_id, bool retry_unparseable = false) override;
   bool Cancel(uint64_t request_id);
   // Answers every pending request as cancelled, then releases the lease.
   void Stop();
