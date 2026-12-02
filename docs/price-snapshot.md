@@ -32,8 +32,8 @@ A `200` body contains `schemaVersion: 1`, `fiat: "usd"`, `quotes`, `missing` and
 | `cacheAsOfMs` | Timestamp of the cache entry. It is not the provider's observation time |
 | `receivedAtMs` | When the node received the quote, or null if unknown |
 | `providerObservedAtMs` | When the provider observed the price, or null if the provider did not say |
-| `freshUntilMs` | End of the cache freshness period |
-| `stale` | True after `freshUntilMs`, or when the provider observation is older than five minutes |
+| `freshUntilMs` | Earlier of cache freshness expiry and five minutes after the provider observation (or receipt if the provider sends no usable timestamp) |
+| `stale` | True at or after `freshUntilMs`. Spot replies use the same freshness policy. |
 
 How to use the fields:
 
@@ -71,15 +71,34 @@ Further properties:
 
 For comparison, a spot request (`GET /v1/prices`) answers cached batches directly and queues stale IDs for background refresh. When it needs a provider, the spot owner has four seconds to answer and the response handoff has five.
 
+## Independent Kraken prices
+
+The same snapshot flag starts the background Kraken collector. The six core
+mobile coin IDs stay the same. A current primary quote retains priority. If
+the primary quote is stale or missing, the publisher checks the independently
+saved Kraken quote and applies the shared freshness policy to it. Cold
+publication can therefore recover even when CoinGecko is unavailable.
+
+Interactive spot requests can also use a fresh saved Kraken USD quote when
+the primary cache lacks a fresh quote. Background refresh still checks the
+primary cache independently. Concurrent spot requests with the same decoded
+ID list, fiat and encoding share one owner slot, while each caller keeps
+its own response reservation and quota headers.
+
+The background collector also covers a curated set of popular coins. The
+Prices dashboard at `/tokens` compares the latest available saved samples for
+the selected coin. The chart continues to show the existing cached price
+series, and the source table shows independent latest samples.
+
 ## Storage
 
 The stored quote format and the spot API bodies are the same with and without the snapshot.
 
-When a provider supplies an observation time (CoinGecko's `last_updated_at` for simple prices, requested for USD when the snapshot is enabled, or `last_updated` for markets), the node stores it in a separate metadata record, `price/spot/meta/v1/<fiat>/<id>`, in the same storage frame as the quote and the price series.
+When a provider supplies an observation time (CoinGecko's `last_updated_at` for simple prices, requested for every spot currency regardless of the snapshot setting, or `last_updated` for markets), the node stores it in a separate metadata record, `price/spot/meta/v1/<fiat>/<id>`, in the same storage frame as the quote and the price series.
 
 - A metadata record is written only for a valid supplied time, never for a negative answer. A time is never invented.
 - The record embeds the exact quote record and a checksum. A concurrent, partial or out-of-order write therefore cannot attach metadata to the wrong quote.
-- Ordinary spot lookups do not read metadata. Snapshot lookups do.
+- Both spot and snapshot use the observation time to determine freshness. Only snapshot exposes the metadata fields.
 - The records expire. A release that does not know them ignores them.
 - A full frame of quotes, series and metadata holds at most 900 mutations.
 

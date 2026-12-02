@@ -116,7 +116,7 @@ static void test_coingecko_request_adapter(uint16_t port, const char* ca) {
                                    &request) == CoinGeckoSpotRequestError::kNone);
   static const char expected_path[] =
       "/api/v3/simple/price?ids=bitcoin%2Cethereum-2&vs_currencies=usd"
-      "&include_24hr_change=true&include_24hr_vol=true";
+      "&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true";
   assert(strcmp(path, expected_path) == 0 && request.path == path &&
          strcmp(request.host, "api.coingecko.com") == 0 &&
          request.header_count == 1 &&
@@ -126,10 +126,10 @@ static void test_coingecko_request_adapter(uint16_t port, const char* ca) {
   config.price_snapshot_enabled = true;
   assert(BuildCoinGeckoSpotRequest(config, ids, 2, "usd", path, sizeof(path),
                                    &request) == CoinGeckoSpotRequestError::kNone);
-  assert(std::string(path) == std::string(expected_path) + "&include_last_updated_at=true");
+  assert(strcmp(path, expected_path) == 0);
   assert(BuildCoinGeckoSpotRequest(config, ids, 2, "eur", path, sizeof(path),
                                    &request) == CoinGeckoSpotRequestError::kNone);
-  assert(strstr(path, "last_updated_at") == nullptr);
+  assert(strstr(path, "&vs_currencies=eur&") && std::string_view(path).ends_with("&include_last_updated_at=true"));
   config.price_snapshot_enabled = false;
 
   config.coingecko_api_key_configured = true;
@@ -181,7 +181,7 @@ static void test_coingecko_request_adapter(uint16_t port, const char* ca) {
       adapter, clock, submitted.job_id, 5000, response_body, sizeof(response_body));
   static const char expected_response[] =
       "GET /api/v3/simple/price?ids=bitcoin%2Cethereum-2&vs_currencies=usd"
-      "&include_24hr_change=true&include_24hr_vol=true HTTP/1.1|"
+      "&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true HTTP/1.1|"
       "x-cg-pro-api-key: integration-key-92";
   if (!(result.response.status == 200 && result.attempts == 1 &&
         result.body_length == sizeof(expected_response) - 1 &&
@@ -244,10 +244,10 @@ static void test_coingecko_request_adapter(uint16_t port, const char* ca) {
   }
   assert(expected_id == 100);
 
-  // 20 slugs exactly fill the 2,048-byte path; increasing the final slug by
-  // one character forces a second stable-order batch instead of truncation.
-  char boundary_storage[20][101]{};
-  const char* boundary_ids[20]{};
+  // 19 slugs exactly fill the 2,048-byte path. One more character forces
+  // a second stable-order batch instead of truncation.
+  char boundary_storage[19][101]{};
+  const char* boundary_ids[19]{};
   for (size_t i = 0; i < 19; ++i) {
     memset(boundary_storage[i], 'x', 100);
     boundary_storage[i][0] = 'a';
@@ -256,17 +256,18 @@ static void test_coingecko_request_adapter(uint16_t port, const char* ca) {
     boundary_storage[i][100] = '\0';
     boundary_ids[i] = boundary_storage[i];
   }
-  boundary_storage[19][0] = 'z'; boundary_storage[19][1] = '\0';
-  boundary_ids[19] = boundary_storage[19];
-  assert(BuildCoinGeckoSpotBatchPlan(config, boundary_ids, 20, "usd", &plan) ==
+  constexpr size_t last_length = 100 + 4 - (sizeof("&include_last_updated_at=true") - 1);
+  boundary_storage[18][last_length] = '\0';
+  assert(BuildCoinGeckoSpotBatchPlan(config, boundary_ids, 19, "usd", &plan) ==
          CoinGeckoSpotPlanError::kNone);
-  assert(plan.batch_count == 1 && plan.batches[0].id_count == 20 &&
+  assert(plan.batch_count == 1 && plan.batches[0].id_count == 19 &&
          plan.batches[0].path_length == kCoinGeckoSpotMaxPathBytes);
-  boundary_storage[19][1] = 'z'; boundary_storage[19][2] = '\0';
-  assert(BuildCoinGeckoSpotBatchPlan(config, boundary_ids, 20, "usd", &plan) ==
+  boundary_storage[18][last_length] = 'z';
+  boundary_storage[18][last_length + 1] = '\0';
+  assert(BuildCoinGeckoSpotBatchPlan(config, boundary_ids, 19, "usd", &plan) ==
          CoinGeckoSpotPlanError::kNone);
-  assert(plan.batch_count == 2 && plan.batches[0].id_count == 19 &&
-         plan.batches[1].first_id == 19 && plan.batches[1].id_count == 1);
+  assert(plan.batch_count == 2 && plan.batches[0].id_count == 18 &&
+         plan.batches[1].first_id == 18 && plan.batches[1].id_count == 1);
 
   const char* duplicate_ids[] = {"Bitcoin", "bitcoin", "ETHEREUM", "ethereum"};
   assert(BuildCoinGeckoSpotBatchPlan(config, duplicate_ids, 4, "usd", &plan) ==
@@ -761,6 +762,38 @@ static void test_factory_failure_and_move() {
   assert(moved.workers_joined() && moved.live_job_count() == 0);
 }
 
+static void test_isolated_sample_during_stalled_transports(uint16_t port, const char* ca) {
+  TestClock clock;
+  ProviderLaneRegistry lanes(&clock);
+  auto result = ProviderExecutionAdapter::Create(lanes, clock, wake_owner, &clock);
+  assert(result.ok());
+  auto adapter = result.TakeValue();
+  char port_text[6];
+  snprintf(port_text, sizeof(port_text), "%u", port);
+  OutboundRequest stalled = request_for("/stall", ca, 5000);
+  stalled.port = port_text;
+  ProviderExecutionOptions foreground{20000, 1};
+  auto first = adapter.Submit("rpc:stall-first", stalled, nullptr, foreground);
+  auto second = adapter.Submit("rpc:stall-second", stalled, nullptr, foreground);
+  assert(first.status == ProviderExecutionSubmitStatus::kAccepted);
+  assert(second.status == ProviderExecutionSubmitStatus::kAccepted);
+
+  OutboundRequest sample = request_for("/ok", ca);
+  sample.port = port_text;
+  ProviderExecutionOptions sampler{20000, 1};
+  sampler.background = true;
+  sampler.isolated_transport = true;
+  const auto submitted = adapter.Submit("kraken", sample, nullptr, sampler);
+  assert(submitted.status == ProviderExecutionSubmitStatus::kAccepted);
+  assert(wait_result(adapter, clock, submitted.job_id, 1500).response.status == 200);
+
+  assert(adapter.Cancel(first.job_id));
+  assert(wait_result(adapter, clock, first.job_id, 1000).cancelled);
+  assert(adapter.Cancel(second.job_id));
+  assert(wait_result(adapter, clock, second.job_id, 1000).cancelled);
+  shutdown_and_join(adapter);
+}
+
 int main(int argc, char** argv) {
   assert(argc == 4);
   test_factory_failure_and_move();
@@ -773,6 +806,7 @@ int main(int argc, char** argv) {
   test_cancel_race_queue_and_worker_saturation(port, argv[3]);
   test_shutdown_cancels_and_joins(port, argv[3]);
   test_cancel_interrupts_running_attempt(port, argv[3]);
+  test_isolated_sample_during_stalled_transports(port, argv[3]);
   puts("provider execution adapter tests passed");
   return 0;
 }

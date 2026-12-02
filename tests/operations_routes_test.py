@@ -191,7 +191,8 @@ def check_public_pages(port, pages):
     assert status == 200 and headers["content-type"] == "text/html; charset=utf-8"
     for period in (b'5m', b'15m', b'30m', b'1h', b'8h'):
         assert b'data-range="' + period + b'"' in token_page
-    assert b'Cached Tokens' in token_page and b'id="token-list"' in token_page
+    assert b'<h1>Prices</h1>' in token_page and b'id="token-list"' in token_page
+    assert b'Price sources' in token_page
     status, head_headers, body = request(port, "/tokens", method="HEAD")
     assert status == 200 and not body and head_headers["content-length"] == str(len(token_page))
     status, _, body = request(port, "/tokens/data")

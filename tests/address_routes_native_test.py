@@ -125,7 +125,7 @@ def main():
             "json": {"jsonrpc": "2.0", "id": 1, "result": "0x10"}},
         f"POST {ETH_RPC} {rpc_body('eth_getBalance', ['0x' + 'ee' * 20, '0x10'])}": {"status": 200,
             "json": {"jsonrpc": "2.0", "id": 1, "result": huge}},
-        "GET https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true":
+        "GET https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true":
             {"status": 200, "json": {"ethereum": {"usd": 3000, "usd_24h_change": 1, "usd_24h_vol": 1}}},
     }
     for address in addresses:

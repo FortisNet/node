@@ -50,6 +50,9 @@ struct ProviderExecutionOptions {
   // as a provider fault. Off: any 2xx is the answer.
   bool retry_unparseable_json = false;
   bool background = false;
+  // Use the isolated outbound worker for periodic price samples. Admission
+  // still follows the shared provider lane's rate and concurrency limits.
+  bool isolated_transport = false;
 };
 
 struct ProviderExecutionSubmission {

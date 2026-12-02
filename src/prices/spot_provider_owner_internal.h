@@ -130,6 +130,8 @@ struct SpotTypes {
     // price is user-visible"), so it is neither shed by a busy lane nor held
     // behind the one background batch.
     bool stale_refresh = false;
+    bool source_only = false;
+    bool primary_omitted = false;
     bool kraken_fallback = false;
     bool defillama_fallback = false;
     bool mexc_fallback = false;
@@ -170,6 +172,7 @@ struct SpotTypes {
   struct SharedBatch {
     bool used = false;
     bool background = false;
+    bool source_only = false;
     bool tronscan_anonymous_retry = false;
     bool kraken_fallback = false;
     bool defillama_fallback = false;
@@ -306,7 +309,7 @@ class FlightTable {
   FlightTable(const FlightTable&) = delete;
   FlightTable& operator=(const FlightTable&) = delete;
   size_t FindOrCreateFlight(const char* fiat, const char* id, providers::PriceIdKind kind,
-                                                   bool background);
+                                                   bool background, bool source_only = false);
   void CompleteFlight(size_t flight_index, bool success,
                                              const providers::CoinGeckoSpotResult* extracted,
                                              int64_t answered_at_ms);
@@ -348,8 +351,10 @@ class SpotBatchScheduler {
   friend class FlightTable;
   friend class JupiterSpotBatch;
   friend class RobinhoodSpotBatch;
+  void ScheduleSourceBatch(uint64_t now);
   SpotRuntime& runtime_;
-  SharedBatch shared_batches[kSpotProviderOwnerMaxRequests]{};
+  // The last batch is reserved for independent Kraken samples.
+  SharedBatch shared_batches[kSpotProviderOwnerMaxRequests + 1]{};
   bool anonymous_contract_singletons = false;
 };
 

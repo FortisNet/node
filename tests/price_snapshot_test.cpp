@@ -176,9 +176,51 @@ int main() try {
     assert(cache.StoreProviderBatch("usd", "coingecko", &q, 1, nullptr, 0, true, now + 1) == fortis::prices::PriceSpotStoreStatus::kStored);
     metadata = cache.Lookup("usd", "bitcoin", now + 1, true);
     assert(metadata.value.price == 101 && metadata.value.provider_observed_at_ms == 0 && metadata.value.received_at_ms == 0);
+    // Repeated HTTP 200s with an old provider observation cannot make a quote fresh.
+    const int64_t repeat = now + fortis::prices::kPriceSpotDefaultFreshMs + fortis::prices::kPriceSpotStaleMs + 100;
+    q.as_of_ms = repeat;
+    q.provider_observed_at_ms = repeat - fortis::prices::kPriceObservationMaxAgeMs;
+    assert(cache.StoreProviderBatch("usd", "coingecko", &q, 1, nullptr, 0, true, repeat) ==
+           fortis::prices::PriceSpotStoreStatus::kStored);
+    plain = cache.Lookup("usd", "bitcoin", repeat);
+    assert(plain.stale && plain.revalidate_needed && plain.value.fresh_until_ms == repeat);
+    assert(publisher.Rebuild(repeat));
+    assert(view.Copy(repeat, body, sizeof(body), &length, etag, sizeof(etag)));
+    text.assign(reinterpret_cast<char*>(body), length);
+    assert(text.find("\"freshUntilMs\":" + std::to_string(repeat)) != std::string::npos);
+    assert(text.find("\"stale\":true") != std::string::npos);
+    q.as_of_ms = repeat + 1;
+    q.provider_observed_at_ms = q.as_of_ms;
+    assert(cache.StoreProviderBatch("usd", "coingecko", &q, 1, nullptr, 0, true, q.as_of_ms) ==
+           fortis::prices::PriceSpotStoreStatus::kStored);
+    assert(!cache.Lookup("usd", "bitcoin", q.as_of_ms).stale);
+    assert(publisher.Rebuild(q.as_of_ms));
+    assert(view.Copy(q.as_of_ms, body, sizeof(body), &length, etag, sizeof(etag)));
+    assert(std::string(reinterpret_cast<char*>(body), length).find("\"stale\":false") != std::string::npos);
+    // A healthy aggregate wins while the Kraken sample remains independent.
+    const auto primary_at = q.as_of_ms;
+    auto kraken = q;
+    kraken.price = 99;
+    assert(cache.StoreSourceQuotes("kraken", &kraken, 1, primary_at));
+    kraken.price = 1;
+    --kraken.provider_observed_at_ms;
+    assert(cache.StoreSourceQuotes("kraken", &kraken, 1, primary_at + 1));
+    assert(cache.LookupSource("bitcoin", "kraken", primary_at + 1).value.price == 99);
+    assert(publisher.Rebuild(primary_at + 1));
+    assert(view.Copy(primary_at + 1, body, sizeof(body), &length, etag, sizeof(etag)));
+    assert(std::string(reinterpret_cast<char*>(body), length).find("\"price\":101,\"source\":\"coingecko\"") != std::string::npos);
+    const int64_t backup_at = primary_at + fortis::prices::kPriceSpotDefaultFreshMs;
+    assert(publisher.Rebuild(backup_at));
+    assert(view.Copy(backup_at, body, sizeof(body), &length, etag, sizeof(etag)));
+    text.assign(reinterpret_cast<char*>(body), length);
+    assert(text.find("\"price\":99,\"source\":\"kraken\"") != std::string::npos);
+    assert(text.find("\"stale\":false") != std::string::npos);
+    assert(view.Copy(primary_at + 45000, body, sizeof(body), &length, etag, sizeof(etag)));
+    assert(std::string(reinterpret_cast<char*>(body), length).find("\"stale\":true") != std::string::npos);
+
     // The reader keeps serving a complete generation when the price store
     // cannot refresh it. A late or expired generation cannot replace it.
-    const int64_t later = now + fortis::prices::kPriceSpotDefaultFreshMs + fortis::prices::kPriceSpotStaleMs + 2;
+    const int64_t later = repeat + fortis::prices::kPriceSpotDefaultFreshMs + fortis::prices::kPriceSpotStaleMs + 2;
     assert(publisher.Rebuild(later));
     const auto current = view.Status(later);
     PriceSnapshotGeneration invalid{};
@@ -195,6 +237,7 @@ int main() try {
     assert(view.Copy(later + 1, body, sizeof(body), &length, etag, sizeof(etag)));
     assert(view.Status(later + 1).sequence == current.sequence);
     assert(kv.Open(directory));
+    assert(cache.LookupSource("bitcoin", "kraken", backup_at).value.price == 99);
     routes(publisher, view, kv);
     assert(publisher.Start());
     publisher.Stop();

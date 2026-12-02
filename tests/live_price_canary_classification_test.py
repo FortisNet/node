@@ -223,7 +223,7 @@ def check_plan():
     to = now // 86400 * 86400
     assert plan[1][1] == f"/v1/prices/history?id=bitcoin&interval=1d&from={to - 7 * 86400}&to={to}"
     assert plan[0][2] == ("/api/v3/simple/price?ids=bitcoin&vs_currencies=usd"
-                          "&include_24hr_change=true&include_24hr_vol=true")
+                          "&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true")
     assert plan[2][2] == "/api/v3/coins/bitcoin/ohlc?vs_currency=usd&days=1"
 
 

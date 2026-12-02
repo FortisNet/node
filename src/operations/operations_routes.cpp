@@ -819,6 +819,8 @@ void handle_service_page(int client, const http::HttpRequest& request, bool head
     html_text(out, service.details);
     out.Text(service.enabled ? "</p><p>Service enabled.</p>" : "</p><p>Service disabled.</p>");
     append_service_links(out, service.id);
+    if (service.enabled && strcmp(service.id, "prices") == 0)
+      out.Text("<p><a href=\"/tokens\">Compare price sources by coin</a></p>");
     append_service_traffic(out, service.id);
     end_service_page(out, service.id);
     if (!out.ok) { send_internal(client, head); return; }

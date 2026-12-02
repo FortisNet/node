@@ -26,7 +26,8 @@ struct PriceSpotService::Impl {
     route.owner = &owner;
     route.attestation_required = config.attestation_required;
     route.shared_price_auth = config.split_price_store;
-    if (snapshot_enabled) route.fast_cache = &cache;
+    route.cache = &cache;
+    route.cache_first = snapshot_enabled || config.split_price_store;
   }
   // Declaration order is construction order: the owner borrows both stores.
   fortis::prices::PriceSeriesStore series;
@@ -67,6 +68,16 @@ struct PriceSpotService::Impl {
         nullptr, SpotSubmitMode::kBackground, nullptr, kContractRefreshLeadMs);
   }
 
+  void WarmPopular() {
+    std::string_view ids[std::size(providers::kCoinIdRegistry)];
+    size_t count = 0;
+    for (const auto& coin : providers::kCoinIdRegistry)
+      if (!coin.core) ids[count++] = coin.id;
+    (void)owner.Submit(ids, count, "usd", SpotProviderOwnerFormat::kJson,
+        base::SystemClock().MonotonicMs() + 15000, [](void*, const SpotProviderOwnerResult&) {},
+        nullptr, SpotSubmitMode::kBackground);
+  }
+
   void WarmContracts() {
     if (!contracts) return;
     fortis::discovery::RankedCoinList ranked;
@@ -89,6 +100,7 @@ struct PriceSpotService::Impl {
   static void WarmLoop(Impl* impl) {
     auto& self = *impl;
     if (self.snapshot_enabled) self.WarmCore();
+    uint64_t next_popular = base::SystemClock().MonotonicMs() + 15000;
     fortis::base::UniqueLock warm_lock(self.warm_mutex);
     self.warm_attempted = true;
     self.warm_changed.Broadcast();
@@ -106,7 +118,14 @@ struct PriceSpotService::Impl {
       if (self.warm_stopping) break;
       warm_lock.Unlock();
       (void)self.cache.SweepMemory();
-      if (self.snapshot_enabled) self.WarmCore();
+      if (self.snapshot_enabled) {
+        self.WarmCore();
+        const uint64_t now = base::SystemClock().MonotonicMs();
+        if (now >= next_popular) {
+          self.WarmPopular();
+          next_popular = now + 60000;
+        }
+      }
       self.WarmContracts();
       warm_lock.Lock();
     }
@@ -175,8 +194,8 @@ base::Result<PriceSpotService> PriceSpotService::Create(
     if (!contracts.ok()) return base::Status(base::StatusCode::kUnavailable, "price initialization");
     impl->contracts = contracts.TakeValue();
     impl->owner.SetContractPopularity(impl->contracts.get());
-    impl->route.fast_cache = &impl->cache;
   }
+  impl->route.cache_clock = owner_clock;
   if (owner_clock) impl->owner.SetClock(owner_clock);
   const auto started = impl->owner.Initialize(start_owner);
   if (!started.ok()) {

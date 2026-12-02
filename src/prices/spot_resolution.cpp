@@ -21,7 +21,7 @@ constexpr int64_t kMaxTimestampMs = 253402300799999LL;
 constexpr size_t kCoinGeckoPathPrefixBytes = sizeof("/api/v3/simple/price?ids=") - 1;
 constexpr size_t kCoinGeckoPathFiatBytes = sizeof("&vs_currencies=") - 1;
 constexpr size_t kCoinGeckoPathFieldsBytes =
-    sizeof("&include_24hr_change=true&include_24hr_vol=true") - 1;
+    sizeof("&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true") - 1;
 constexpr size_t kJupiterPathPrefixBytes = sizeof("/price/v3?ids=") - 1;
 constexpr size_t kVestigePathPrefixBytes = sizeof("/assets/price?network_id=0&asset_ids=") - 1;
 constexpr size_t kVestigePathSuffixBytes = sizeof("&denominating_asset_id=31566704") - 1;
@@ -336,7 +336,7 @@ bool SpotResolutionWorkspace::ResponseReady() const {
 fortis::base::Status BeginSpotResolution(
     const std::string_view* raw_ids, size_t raw_count, std::string_view fiat,
     fortis::prices::PriceSpotCache& cache, int64_t now_ms,
-    SpotResolutionWorkspace* workspace, int64_t refresh_lead_ms) {
+    SpotResolutionWorkspace* workspace, int64_t refresh_lead_ms, bool use_cached_backup) {
   if (workspace) workspace->Reset();
   if (!workspace || !raw_ids || raw_count == 0 ||
       raw_count > kSpotResolutionMaxIds || !valid_fiat(fiat) || now_ms < 0 ||
@@ -353,6 +353,7 @@ fortis::base::Status BeginSpotResolution(
   workspace->fetch_count_ = 0;
   workspace->started_at_ms_ = now_ms;
   workspace->provider_completed_ = false;
+  workspace->use_cached_backup_ = use_cached_backup;
   memcpy(workspace->fiat_, fiat.data(), fiat.size());
   workspace->fiat_[fiat.size()] = '\0';
 
@@ -384,8 +385,11 @@ fortis::base::Status BeginSpotResolution(
           providers::CoinGeckoPlatformForNetwork(parsed.network) == nullptr;
       const bool fetchable = SpotResolutionKindFetchable(unique.kind, workspace->fiat_) &&
           !unindexed_contract;
-      const fortis::prices::PriceSpotLookup lookup =
-          cache.Lookup(workspace->fiat_, unique.source_id, now_ms);
+      const auto lookup = use_cached_backup
+          ? cache.LookupWithKraken(workspace->fiat_, unique.source_id, now_ms)
+          : cache.Lookup(workspace->fiat_, unique.source_id, now_ms);
+      const bool cooling_down = fetchable && lookup.state != PriceSpotLookupState::kFresh &&
+          cache.UnknownCoolingDown(workspace->fiat_, unique.source_id, now_ms);
       switch (lookup.state) {
         case fortis::prices::PriceSpotLookupState::kFresh:
           unique.state = SpotResolutionWorkspace::ValueState::kPositive;
@@ -431,6 +435,12 @@ fortis::base::Status BeginSpotResolution(
             const char* unknown_id = unique.source_id;
             cache.StoreProviderBatch(workspace->fiat_, "none", nullptr, 0,
                                      &unknown_id, 1, true, now_ms);
+          } else if (cooling_down) {
+            unique.state = SpotResolutionWorkspace::ValueState::kMissing;
+            if (lookup.has_floor_candidate) {
+              unique.state = SpotResolutionWorkspace::ValueState::kPositive;
+              workspace->CopyValue(lookup.value, true, true, &unique.value);
+            }
           } else if (fetchable) {
             unique.state = SpotResolutionWorkspace::ValueState::kPending;
           } else if (parsed.kind == providers::PriceIdKind::kSpl || parsed.kind == providers::PriceIdKind::kAsa || unique.kind == providers::PriceIdKind::kRobinhood) {
@@ -459,11 +469,11 @@ fortis::base::Status BeginSpotResolution(
       } else if (lookup.state == fortis::prices::PriceSpotLookupState::kStale ||
                  (refresh_lead_ms > 0 && lookup.state == fortis::prices::PriceSpotLookupState::kFresh &&
                   lookup.value.fresh_until_ms - now_ms <= refresh_lead_ms)) {
-        if (fetchable) {
+        if (fetchable && !cooling_down) {
           workspace->intents_[workspace->intent_count_++] = {
               SpotResolutionIntentKind::kBackgroundRevalidation, unique.kind,
               {unique.source_id, strlen(unique.source_id)}, lookup.stale, true};
-        } else if (parsed.kind != providers::PriceIdKind::kSpl && parsed.kind != providers::PriceIdKind::kAsa &&
+        } else if (!fetchable && parsed.kind != providers::PriceIdKind::kSpl && parsed.kind != providers::PriceIdKind::kAsa &&
                    parsed.kind != providers::PriceIdKind::kContract && parsed.kind != providers::PriceIdKind::kTrc10) {
           workspace->intents_[workspace->intent_count_++] = {
               SpotResolutionIntentKind::kUnsupportedProvider, unique.kind,
@@ -580,7 +590,8 @@ SpotResolutionCompletion CompleteSpotResolution(
       unique.value.change24h_pct = quote.change24hPct;
       unique.value.has_change24h_pct = quote.hasChange24hPct;
       unique.value.as_of_ms = completed_at_ms;
-      unique.value.stale = false;
+      unique.value.stale = completed_at_ms >= PriceQuoteFreshUntilMs(
+          INT64_MAX, completed_at_ms, quote.provider_observed_at_ms);
       unique.value.cache_hit = false;
       unique.value.has_cache_timestamp = false;
     }
@@ -605,8 +616,9 @@ SpotResolutionCompletion CompleteSpotResolution(
       // Provider work may cross floor expiry, or another request may have
       // filled/negatived a cold ID after Begin. Re-read on failure and use only
       // the cache state that is current at completion.
-      const fortis::prices::PriceSpotLookup current = cache.Lookup(
-          workspace->fiat_, unique.source_id, completed_at_ms);
+      const auto current = workspace->use_cached_backup_
+          ? cache.LookupWithKraken(workspace->fiat_, unique.source_id, completed_at_ms)
+          : cache.Lookup(workspace->fiat_, unique.source_id, completed_at_ms);
       if (current.state == fortis::prices::PriceSpotLookupState::kFresh) {
         unique.state = SpotResolutionWorkspace::ValueState::kPositive;
         workspace->CopyValue(current.value, false, true, &unique.value);
@@ -861,9 +873,13 @@ SpotResolutionCompletion FinalizeSpotResolutionBatches(
           unique.value.change24h_pct = quote.change24hPct;
           unique.value.has_change24h_pct = quote.hasChange24hPct;
           unique.value.as_of_ms = accumulator->quote_answered_at_ms_[q];
+          unique.value.stale = completed_at_ms >= PriceQuoteFreshUntilMs(
+              INT64_MAX, unique.value.as_of_ms, quote.provider_observed_at_ms);
         }
       } else {
-        const auto current = cache.Lookup(workspace->fiat_, id, completed_at_ms);
+        const auto current = workspace->use_cached_backup_
+            ? cache.LookupWithKraken(workspace->fiat_, id, completed_at_ms)
+            : cache.Lookup(workspace->fiat_, id, completed_at_ms);
         if (current.state == fortis::prices::PriceSpotLookupState::kFresh) {
           unique.state = SpotResolutionWorkspace::ValueState::kPositive;
           workspace->CopyValue(current.value, false, true, &unique.value);

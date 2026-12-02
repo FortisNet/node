@@ -86,6 +86,8 @@ def run(binary: str) -> None:
                         status, body = 429, b'{"status":{"error_code":10006}}'
                 elif any(value in ("bitcoin", "ethereum", "binancecoin", "ripple", "solana", "algorand") for value in ids):
                     status, body = 429, b'{"status":{"error_code":10006}}'
+                elif "cooldown-provider-error" in ids:
+                    status, body = 503, b'{"error":"fixture unavailable"}'
                 elif "shared-slow" in ids:
                     (root / "shared-active").touch()
                     time.sleep(0.5)
@@ -191,6 +193,9 @@ def run(binary: str) -> None:
             assert all(len(path.encode()) <= 2048 for path in requests)
             parsed = [parse_qs(urlsplit(path).query).get("ids", [""])[0].split(",")
                       for path in requests]
+            assert sum("cooldown-unknown" in ids for ids in parsed) == 1, parsed
+            assert sum("coingecko:cooldown-unknown" in path for path in requests) == 1, requests
+            assert sum("coingecko:cooldown-provider-error" in path for path in requests) == 2, requests
             assert sum("shared-token" in ids for ids in parsed) == 1, parsed
             assert any("unique-a" in ids and "unique-b" in ids for ids in parsed), parsed
             assert sum("shared-slow" in ids for ids in parsed) == 1, parsed

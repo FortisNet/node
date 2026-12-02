@@ -3,6 +3,7 @@
 #include <memory>
 #include <atomic>
 #include "price_spot_cache.h"
+#include "coin_id_registry.h"
 #include "ownership.h"
 #include "price_series_store.h"
 #include "threading.h"
@@ -398,6 +399,48 @@ struct PriceSpotCache::Memory {
   }
 };
 
+namespace {
+constexpr int64_t kUnknownCooldownMs = 60'000;
+base::Mutex unknown_cooldown_mutex;
+}
+
+struct PriceSpotCache::Cooldowns {
+  struct Entry {
+    int64_t until_ms = 0;
+    char key[kKeyCapacity]{};
+  };
+  Entry entries[256]{};
+};
+
+void PriceSpotCache::CooldownsDeleter::operator()(Cooldowns* entries) const { base::Delete(entries); }
+
+bool PriceSpotCache::UnknownCoolingDown(const char* fiat, const char* id, int64_t now_ms) const {
+  char key[kKeyCapacity];
+  size_t fiat_length = 0, id_length = 0;
+  uint64_t hash = 0;
+  if (!MakeIdentity(fiat, id, &fiat_length, &id_length, key, &hash)) return false;
+  base::LockGuard lock(unknown_cooldown_mutex);
+  if (!lock.locked() || !cooldowns_) return false;
+  const auto& entry = cooldowns_->entries[hash % std::size(cooldowns_->entries)];
+  return now_ms < entry.until_ms && strcmp(key, entry.key) == 0;
+}
+
+void PriceSpotCache::CoolDownUnknown(const char* fiat, const char* id, int64_t now_ms) {
+  char key[kKeyCapacity];
+  size_t fiat_length = 0, id_length = 0;
+  uint64_t hash = 0;
+  if (now_ms < 0 || now_ms > INT64_MAX - kUnknownCooldownMs ||
+      !MakeIdentity(fiat, id, &fiat_length, &id_length, key, &hash)) return;
+  base::LockGuard lock(unknown_cooldown_mutex);
+  if (!lock.locked()) return;
+  if (!cooldowns_) cooldowns_.reset(base::New<Cooldowns>());
+  if (!cooldowns_) return;
+  auto& entry = cooldowns_->entries[hash % std::size(cooldowns_->entries)];
+  if (now_ms < entry.until_ms && strcmp(key, entry.key) == 0) return;
+  memcpy(entry.key, key, strlen(key) + 1);
+  entry.until_ms = now_ms + kUnknownCooldownMs;
+}
+
 void PriceSpotCache::MemoryDeleter::operator()(Memory* memory) const { fortis::base::Delete(memory); }
 
 PriceSpotCache::~PriceSpotCache() {
@@ -491,7 +534,7 @@ PriceSpotLookup PriceSpotCache::Lookup(const char* fiat, const char* source_id,
     result.revalidate_needed = true;
     return result;
   }
-  if (!from_memory && (include_metadata || memory_) && record.state == kPositive) {
+  if (!from_memory && record.state == kPositive && (memory_ || now_ms < record.stale_until)) {
     char meta_key[kKeyCapacity + 8];
     snprintf(meta_key, sizeof(meta_key), "price/spot/meta/v1/%s/%s", fiat, source_id);
     uint8_t meta[kEncodedBytes + 20];
@@ -519,23 +562,16 @@ PriceSpotLookup PriceSpotCache::Lookup(const char* fiat, const char* source_id,
     result.value.stale_until_ms = record.stale_until;
     return result;  // A fresh provider negative suppresses an older floor.
   }
-  if (record.state == kPositive && now_ms < record.fresh_until) {
-    result.state = PriceSpotLookupState::kFresh;
-    result.cache_hit = true;
-    SetValue(record, source_id, false, &result.value);
-    if (include_metadata) {
-      result.value.received_at_ms = received;
-      result.value.provider_observed_at_ms = observed;
-    }
-    return result;
-  }
   if (record.state == kPositive && now_ms < record.stale_until) {
-    result.state = PriceSpotLookupState::kStale;
+    const int64_t fresh_until = PriceQuoteFreshUntilMs(record.fresh_until, record.as_of, observed);
+    const bool stale = now_ms >= fresh_until;
+    result.state = stale ? PriceSpotLookupState::kStale : PriceSpotLookupState::kFresh;
     result.cache_hit = true;
-    result.stale = true;
-    result.revalidate_needed = true;
-    result.has_floor_candidate = true;
+    result.stale = stale;
+    result.revalidate_needed = stale;
+    result.has_floor_candidate = stale;
     SetValue(record, source_id, false, &result.value);
+    result.value.fresh_until_ms = fresh_until;
     if (include_metadata) {
       result.value.received_at_ms = received;
       result.value.provider_observed_at_ms = observed;
@@ -551,6 +587,104 @@ PriceSpotLookup PriceSpotCache::Lookup(const char* fiat, const char* source_id,
   }
   result.state = PriceSpotLookupState::kMissing;
   return result;
+}
+
+namespace {
+constexpr size_t kSourceRecordSize = 36;
+constexpr size_t kSourceKeyCapacity = 96;
+constexpr int64_t kSourceRetentionMs = 24 * 60 * 60 * 1000;
+base::Mutex source_write_mutex;
+
+bool SourceKey(const char* id, const char* source, char (&key)[kSourceKeyCapacity]) {
+  if (!id || !source || !providers::FindCoinIdentity(id)) return false;
+  for (const char* tracked : kTrackedPriceSources) {
+    if (strcmp(source, tracked) != 0) continue;
+    const int size = snprintf(key, sizeof(key), "price/source/v1/usd/%s/%s", id, source);
+    return size > 0 && static_cast<size_t>(size) < sizeof(key);
+  }
+  return false;
+}
+}  // namespace
+
+PriceSpotLookup PriceSpotCache::LookupSource(const char* id, const char* source, int64_t now_ms) const {
+  PriceSpotLookup quote{};
+  char key[kSourceKeyCapacity];
+  if (!SourceKey(id, source, key)) return quote;
+  uint8_t bytes[kSourceRecordSize];
+  size_t size = 0;
+  const auto read = store_.GetStatus(key, now_ms, bytes, sizeof(bytes), &size);
+  if (read == storage::KvReadStatus::Missing) return quote;
+  if (read != storage::KvReadStatus::Found || size != sizeof(bytes) ||
+      Read32(bytes + 32) != Crc32(bytes, 32)) {
+    quote.state = read == storage::KvReadStatus::IoError ? PriceSpotLookupState::kIoError
+                                                       : PriceSpotLookupState::kCorrupt;
+    return quote;
+  }
+  auto& value = quote.value;
+  value.price = ReadDouble(bytes);
+  value.as_of_ms = static_cast<int64_t>(Read64(bytes + 8));
+  value.received_at_ms = value.as_of_ms;
+  value.provider_observed_at_ms = static_cast<int64_t>(Read64(bytes + 16));
+  const auto cache_until = static_cast<int64_t>(Read64(bytes + 24));
+  if (!isfinite(value.price) || value.price <= 0 || value.as_of_ms <= 0 || value.as_of_ms > now_ms ||
+      value.provider_observed_at_ms < 0 || value.provider_observed_at_ms > value.as_of_ms ||
+      cache_until <= value.as_of_ms || cache_until > INT64_MAX - kPriceSpotStaleMs) {
+    quote.state = PriceSpotLookupState::kCorrupt;
+    return quote;
+  }
+  memcpy(value.source_id, id, strlen(id) + 1);
+  memcpy(value.provider, source, strlen(source) + 1);
+  value.fresh_until_ms = PriceQuoteFreshUntilMs(cache_until, value.as_of_ms, value.provider_observed_at_ms);
+  value.stale_until_ms = cache_until + kPriceSpotStaleMs;
+  quote.stale = now_ms >= value.fresh_until_ms;
+  quote.state = quote.stale ? PriceSpotLookupState::kStale : PriceSpotLookupState::kFresh;
+  return quote;
+}
+
+PriceSpotLookup PriceSpotCache::LookupWithKraken(const char* fiat, const char* id, int64_t now_ms) const {
+  auto primary = Lookup(fiat, id, now_ms);
+  if (primary.state == PriceSpotLookupState::kFresh || !fiat || strcmp(fiat, "usd") != 0) return primary;
+  auto backup = LookupSource(id, "kraken", now_ms);
+  if (backup.state != PriceSpotLookupState::kFresh) return primary;
+  backup.cache_hit = true;
+  return backup;
+}
+
+bool PriceSpotCache::StoreSourceQuotes(const char* source, const PriceSpotQuoteInput* quotes,
+                                      size_t count, int64_t received_ms) {
+  if ((!quotes && count) || count > kPriceSpotMaxBatchItems || received_ms <= 0 ||
+      received_ms > INT64_MAX - kSourceRetentionMs) return false;
+  base::LockGuard lock(source_write_mutex);
+  if (!lock.locked()) return false;
+  constexpr size_t limit = std::size(providers::kCoinIdRegistry);
+  char keys[limit][kSourceKeyCapacity];
+  uint8_t records[limit][kSourceRecordSize];
+  storage::KvMutation mutations[limit];
+  size_t saved = 0;
+  for (size_t i = 0; i < count && saved < limit; ++i) {
+    const auto& quote = quotes[i];
+    if (!SourceKey(quote.source_id, source, keys[saved]) || !isfinite(quote.price) ||
+        quote.price <= 0 || quote.fresh_ms > kPriceSpotMaxFreshMs) continue;
+    const int64_t observed = quote.provider_observed_at_ms > 0 &&
+        quote.provider_observed_at_ms <= received_ms ? quote.provider_observed_at_ms : 0;
+    const auto previous = LookupSource(quote.source_id, source, received_ms);
+    if (previous.state == PriceSpotLookupState::kIoError) return false;
+    if (previous.value.as_of_ms >= received_ms ||
+        (previous.value.provider_observed_at_ms > 0 && observed < previous.value.provider_observed_at_ms)) continue;
+    const bool kraken = strcmp(source, "kraken") == 0;
+    const auto* coin = providers::FindCoinIdentity(quote.source_id);
+    const int64_t ttl = kraken ? (coin->core ? 45000 : 90000) :
+        (quote.fresh_ms ? quote.fresh_ms : kPriceSpotDefaultFreshMs);
+    auto* row = records[saved];
+    WriteDouble(row, quote.price);
+    Write64(row + 8, static_cast<uint64_t>(received_ms));
+    Write64(row + 16, static_cast<uint64_t>(observed));
+    Write64(row + 24, static_cast<uint64_t>(received_ms + ttl));
+    Write32(row + 32, Crc32(row, 32));
+    mutations[saved] = {keys[saved], row, kSourceRecordSize, received_ms + kSourceRetentionMs, false};
+    ++saved;
+  }
+  return !saved || store_.Write(mutations, saved);
 }
 
 PriceSpotStoreStatus PriceSpotCache::StoreProviderBatch(

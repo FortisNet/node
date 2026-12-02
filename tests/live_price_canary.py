@@ -157,7 +157,7 @@ def probe_plan(now_s: int, history_days: int):
     return (
         ("spot", "/v1/prices?ids=bitcoin",
          "/api/v3/simple/price?ids=bitcoin&vs_currencies=usd"
-         "&include_24hr_change=true&include_24hr_vol=true"),
+         "&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true"),
         ("history", f"/v1/prices/history?id=bitcoin&interval=1d&from={start}&to={to}",
          f"/api/v3/coins/bitcoin/market_chart/range?vs_currency=usd&from={start}&to={to}"),
         ("ohlc", "/v1/prices/ohlc?id=bitcoin&days=1",

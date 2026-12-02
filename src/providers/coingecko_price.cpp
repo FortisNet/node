@@ -1,4 +1,5 @@
 #include "coingecko_price.h"
+#include "coin_id_registry.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -88,6 +89,13 @@ CoinGeckoSpotResult ExtractCoinGeckoSimplePrice(
     }
   }
 
+  char upstream[kCoinGeckoMaxSpotIds][kCoinGeckoSlugCapacity]{};
+  for (size_t i = 0; i < requested_id_count; ++i) {
+    if (!valid_id(CoinGeckoIdForCoin(normalized[i]), upstream[i])) {
+      result.error = CoinGeckoSpotError::kInvalidArguments;
+      return result;
+    }
+  }
   codec::BoundedJsonDocument document;
   codec::BoundedJsonError parse_error = codec::BoundedJsonError::kNone;
   if (!document.Parse(input, input_length, token_workspace,
@@ -126,7 +134,7 @@ CoinGeckoSpotResult ExtractCoinGeckoSimplePrice(
       return result;
     }
     const uint32_t next_key = row_token->next_sibling;
-    if (requested_index(document, key, normalized, requested_id_count) >= 0) {
+    if (requested_index(document, key, upstream, requested_id_count) >= 0) {
       char decoded_key[kCoinGeckoIdCapacity * 4]{};
       if (!document.DecodeString(key, decoded_key, sizeof(decoded_key), nullptr)) {
         result.error = CoinGeckoSpotError::kInvalidJson;
@@ -175,7 +183,7 @@ CoinGeckoSpotResult ExtractCoinGeckoSimplePrice(
       return result;
     }
     const uint32_t next_key = source_value->next_sibling;
-    const int requested = requested_index(document, key, normalized, requested_id_count);
+    const int requested = requested_index(document, key, upstream, requested_id_count);
     if (requested >= 0) {
       char decoded_key[kCoinGeckoIdCapacity * 4]{};
       document.DecodeString(key, decoded_key, sizeof(decoded_key), nullptr);

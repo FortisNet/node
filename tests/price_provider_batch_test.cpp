@@ -113,7 +113,9 @@ void test_torn_and_uncertain_commit(const char* stage, bool expect_committed) {
     const auto lookup = cache.Lookup("usd", "fault-coin", 10'000'001);
     const auto series_status = series.GetSpot("usd", "fault-coin", 10'000'001, &spot);
     const auto unknown_lookup = cache.Lookup("usd", "unknown-coin", 10'000'001);
-    const bool all_present = lookup.state == PriceSpotLookupState::kFresh &&
+    // Recovery publishes the whole batch, with an already-aged quote served as stale.
+    const bool all_present = lookup.state == PriceSpotLookupState::kStale &&
+        lookup.value.price == 7.5 &&
         series_status == PriceSeriesReadStatus::kFound && spot.price == 7.5 &&
         unknown_lookup.state == PriceSpotLookupState::kNegative;
     const bool all_absent = lookup.state == PriceSpotLookupState::kMissing &&

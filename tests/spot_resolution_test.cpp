@@ -460,7 +460,7 @@ void test_jupiter_and_vestige_are_usd_fetches() {
     assert(SpotResolutionSingleIdPathLength(PriceIdKind::kSpl, "spl:short", "usd") == 0);
     assert(SpotResolutionSingleIdPathLength(PriceIdKind::kCoinGecko, "bitcoin", "usd") ==
            strlen("/api/v3/simple/price?ids=bitcoin&vs_currencies=usd"
-                  "&include_24hr_change=true&include_24hr_vol=true"));
+                  "&include_24hr_change=true&include_24hr_vol=true&include_last_updated_at=true"));
   }
   remove_store(directory);
 }
@@ -594,6 +594,7 @@ void test_mixed_kinds_finalize_with_provider_sources() {
     ethereum.quotes[0].price = 3012.44;
     ethereum.quotes[0].hasVolume24h = true;
     ethereum.quotes[0].volume24h = 5;
+    ethereum.quotes[0].provider_observed_at_ms = kNow + 8 - fortis::prices::kPriceObservationMaxAgeMs;
     CoinGeckoSpotResult jupiter{};
     jupiter.count = 1;
     memcpy(jupiter.quotes[0].id, spl, strlen(spl) + 1);
@@ -616,14 +617,15 @@ void test_mixed_kinds_finalize_with_provider_sources() {
     assert(response && ready && response->price_count == 2 && response->missing_count == 1);
     assert(memcmp(response->prices[0].source.data(), "coingecko", 9) == 0 &&
            memcmp(response->prices[1].source.data(), "jupiter", 7) == 0 &&
-           response->prices[1].has_change_24h_pct &&
+           response->prices[0].stale && !response->prices[1].stale && response->prices[1].has_change_24h_pct &&
            response->prices[1].change_24h_pct == -0.0125 &&
            memcmp(response->missing[0].data(), unknown_spl, strlen(unknown_spl)) == 0);
     const auto spl_lookup = cache.Lookup("usd", spl, kNow + 8);
     assert(spl_lookup.state == fortis::prices::PriceSpotLookupState::kFresh &&
            strcmp(spl_lookup.value.provider, "jupiter") == 0 &&
            !spl_lookup.value.has_volume24h);
-    assert(strcmp(cache.Lookup("usd", "ethereum", kNow + 8).value.provider, "coingecko") == 0);
+    const auto eth_lookup = cache.Lookup("usd", "ethereum", kNow + 8);
+    assert(eth_lookup.stale && strcmp(eth_lookup.value.provider, "coingecko") == 0);
     assert(cache.Lookup("usd", unknown_spl, kNow + 8).state ==
            fortis::prices::PriceSpotLookupState::kNegative);
     char path[768]; snprintf(path, sizeof(path), "%s/fortis.kv", directory);
@@ -743,6 +745,29 @@ void test_batch_all_success_combined_frame_and_incomplete_guard() {
   }
   remove_store(directory);
 }
+void test_live_old_observation_is_stale() {
+  char directory[] = "/tmp/fortis-spot-observation-XXXXXX";
+  assert(mkdtemp(directory));
+  {
+    fortis::storage::KvStore store;
+    assert(store.Open(directory));
+    fortis::prices::PriceSpotCache cache(store);
+    const std::string_view ids[] = {"bitcoin"};
+    assert(BeginSpotResolution(ids, 1, "usd", cache, kNow, &workspace).ok());
+    fortis::providers::CoinGeckoSpotResult result{};
+    result.count = 1;
+    strcpy(result.quotes[0].id, "bitcoin");
+    result.quotes[0].price = 100;
+    result.quotes[0].provider_observed_at_ms = kNow - fortis::prices::kPriceObservationMaxAgeMs;
+    assert(CompleteSpotResolution(&workspace, cache, &result, kNow).status ==
+           SpotResolutionCompletionStatus::kApplied);
+    bool ready = false;
+    const auto* response = SpotResolutionResponse(&workspace, &ready);
+    assert(response && ready && response->price_count == 1 && response->prices[0].stale);
+    assert(cache.Lookup("usd", "bitcoin", kNow).stale);
+  }
+  remove_store(directory);
+}
 }  // namespace
 
 int main() {
@@ -752,6 +777,7 @@ int main() {
                 "batch accumulator must remain bounded for canonical contract IDs");
   test_raw_alias_dedupe_fresh_negative_invalid();
   test_stale_is_served_and_revalidation_is_intent();
+  test_live_old_observation_is_stale();
   test_expired_floor_only_after_failed_attempt();
   test_floor_expiry_and_concurrent_cache_updates();
   test_concurrent_fill_after_cold_miss_wins_on_failure();

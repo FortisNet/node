@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Replay the frozen mixed-provider TypeScript route fixture over generated-CA TLS."""
-import copy
 import json, os, socket, ssl, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -94,18 +93,6 @@ def stop(p):
     if p and p.poll() is None:p.terminate();p.wait(timeout=10)
 def main(binary):
     fixture=retarget(json.loads(FIXTURE.read_text())); cases=fixture['cases']; fixture_i=0
-    # Empty alternate-provider replies are not authoritative ID negatives.
-    # A repeated unknown USD ID therefore gets one new primary lookup. Preserve
-    # the frozen oracle; explicitly model this changed availability-cache rule.
-    boundary=cases['allNegativeCached']['providerCalls']
-    candidates=fixture['providerRequests'][cases['allCachedAfterRestart']['providerCalls']:boundary]
-    retry=[copy.deepcopy(row) for row in candidates if parse_qs(urlsplit(row['url']).query).get('ids')==['unknown-coin']]
-    assert len(retry)==1
-    fixture['providerRequests'][boundary:boundary]=retry
-    after=False
-    for name,case in cases.items():
-        if name=='allNegativeCached':after=True
-        if after:case['providerCalls']+=1
     with tempfile.TemporaryDirectory(prefix='native-mixed-route-') as tmp:
         root=Path(tmp);u=Upstream(root);app_port=port();shared=root/'kv';shared.mkdir();proc=None;seg=None;obs_i=0;fallback_index=0
         try:
@@ -208,7 +195,11 @@ def main(binary):
                 if name=='cacheAfterClientDisconnect':
                     probe_status,_,probe_body=request(app_port,'/probe/test-price-owner',{})
                     assert probe_status==200 and json.loads(probe_body)=={'active':0},('disconnect left owner request/waiter active',probe_body)
-                fallback_index=assert_fallback_for_case(u,c,fallback_index,name)
+                if name=='allNegativeCached':
+                    # An already confirmed miss is cooling down. Keep the frozen wire response.
+                    with u.lock: assert len(u.fallback_observed)==fallback_index,u.fallback_observed[fallback_index:]
+                else:
+                    fallback_index=assert_fallback_for_case(u,c,fallback_index,name)
                 with u.lock: observed=list(u.observed)
                 total=c['providerCalls']; expected=[(urlsplit(x['url']).path+('?' +urlsplit(x['url']).query if urlsplit(x['url']).query else ''),x['status']) for x in fixture['providerRequests'][fixture_i:total]]
                 actual=observed[obs_i:]

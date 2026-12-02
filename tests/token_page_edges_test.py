@@ -43,6 +43,8 @@ Usage: token_page_edges_test.py build/fortis_node_token_route_test [build/fortis
 Environment: R24_ONLY_GROUPS=a,b limits groups; R24_FAIL_FAST=1 stops at the
 first failure.
 """
+from quote_contract_expectations import retarget
+
 import collections
 import hashlib
 import json
@@ -80,7 +82,7 @@ def load_fixture(directory=None):
     if digest != pinned:
         raise SystemExit(f"{FIXTURE}: sha256 {digest} does not match the pinned {pinned}")
     print(f"{FIXTURE}: sha256 {digest} matches the pin", flush=True)
-    return json.loads(data)
+    return retarget(json.loads(data))
 
 
 def pin_self_check():

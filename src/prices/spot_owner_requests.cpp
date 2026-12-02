@@ -139,23 +139,23 @@ void SpotRequestProcessor::FinishWithoutBody(size_t index, SpotProviderOwnerResu
 }
 
 size_t FlightTable::FindOrCreateFlight(const char* fiat, const char* id, providers::PriceIdKind kind,
-                                                   bool background) {
+                                                   bool background, bool source_only) {
 
   for (size_t f = 0; f < kMaxSharedFlights; ++f) {
     const SharedFlight& candidate = flights[f];
     if (candidate.state != FlightState::kFree &&
-        (candidate.waiter_count != 0 || candidate.background) &&
+        (candidate.waiter_count != 0 || candidate.background) && candidate.source_only == source_only &&
         strcmp(candidate.fiat.data(), fiat) == 0 && strcmp(candidate.id.data(), id) == 0)
     {
       if (background) flights[f].background = true;
       return f;
     }
   }
-  if (background) {
+  if (background && !source_only) {
     size_t background_only = 0;
     for (const SharedFlight& flight : flights)
       background_only += flight.state != FlightState::kFree &&
-                         flight.background && flight.waiter_count == 0;
+                         flight.background && !flight.source_only && flight.waiter_count == 0;
     if (background_only >= kMaxBackgroundOnlyFlights) return kMaxSharedFlights;
   }
   size_t index = kMaxSharedFlights;
@@ -169,6 +169,8 @@ size_t FlightTable::FindOrCreateFlight(const char* fiat, const char* id, provide
   flight.generation = generation;
   flight.state = FlightState::kWindow;
   flight.background = background;
+  flight.source_only = source_only;
+  flight.kraken_fallback = source_only;
   flight.kind = kind;
   memcpy(flight.fiat.data(), fiat, strlen(fiat) + 1);
   memcpy(flight.id.data(), id, strlen(id) + 1);
@@ -226,7 +228,7 @@ void SpotRequestProcessor::ProcessQueued(size_t index) {
 
   const int64_t now = runtime_.wall_ms();
   if (!BeginSpotResolution(slot.raw_views, slot.raw_count,
-        {slot.fiat, strlen(slot.fiat)}, cache, now, &slot.workspace, slot.refresh_lead_ms).ok()) {
+        {slot.fiat, strlen(slot.fiat)}, cache, now, &slot.workspace, slot.refresh_lead_ms, !slot.background).ok()) {
     FinishWithoutBody(index, SpotProviderOwnerResultStatus::kInternalFailure,
                       SpotResolutionCompletionStatus::kInvalidWorkspace);
     return;

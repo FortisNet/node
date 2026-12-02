@@ -44,7 +44,7 @@ int main() {
   // Fill until the bounded probe budget is exhausted. Reject the new subject
   // while preserving existing device and IP counters.
   char fill_key[64]; bool overflowed = false;
-  for (unsigned i = 0; i < 20000; ++i) {
+  for (unsigned i = 0; i < 300000; ++i) {
     snprintf(fill_key, sizeof(fill_key), "q:fill:%05u", i);
     assert(fortis::storage::RuntimeKvIncrementWindow(fill_key, 7000000, 60000, &value));
     if (value == UINT64_MAX) {
@@ -69,8 +69,7 @@ int main() {
     }
   }
 
-  // Characterize the existing quota policy at the replica rollout target.
-  // Overflow refuses new subjects without evicting an admitted device.
+  // The quota shards must grow without refusing any of this device cohort.
   constexpr unsigned kSubjects = 100000;
   constexpr int64_t kLoadTime = 90000000;
   unsigned admitted = 0;
@@ -80,9 +79,14 @@ int main() {
     assert(value == 1 || value == UINT64_MAX);
     admitted += value == 1;
   }
-  assert(admitted > 0 && admitted <= 16384 && admitted < kSubjects);
+  assert(admitted == kSubjects);
   assert(fortis::storage::RuntimeKvIncrementWindow("q:dev:load-000000:1500", kLoadTime, 60000, &value));
   assert(value == 2);
+  // A delayed request from an earlier minute must not reset this shard.
+  assert(fortis::storage::RuntimeKvIncrementWindow("q:dev:load-000000:1500", kLoadTime - 1, 60000, &value));
+  assert(value == UINT64_MAX);
+  assert(fortis::storage::RuntimeKvIncrementWindow("q:dev:load-000000:1500", kLoadTime, 60000, &value));
+  assert(value == 3);
   printf("single quota window: %u admitted, %u refused of %u subjects\n",
          admitted, kSubjects - admitted, kSubjects);
 

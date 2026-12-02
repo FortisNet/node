@@ -18,7 +18,7 @@ This document describes what the node does when its primary price provider, Coin
 | Step | Provider | Covers |
 | --- | --- | --- |
 | 1 | CoinGecko | Primary source for coin IDs and contract addresses |
-| 2 | Kraken, recent trades | `tron`, `avalanche-2` and `the-open-network` only |
+| 2 | Kraken, recent trades | TRON, Avalanche and Toncoin. With snapshots enabled, the reviewed coin registry supplies additional markets |
 | 3 | DefiLlama | Any canonical CoinGecko coin ID, through DefiLlama's `coingecko:ID` namespace, and ERC-20 contracts on mapped chains |
 | 4 | MEXC, recent trades | Wiki Cat only (see below) |
 
@@ -42,6 +42,12 @@ The lane budget is the node's own conservative choice, not a limit stated by Def
 A quote is accepted only when it has the exact requested key, a finite positive price, a confidence of at least 0.9 and a provider timestamp that is at most five minutes old and not in the future. The node stores the provider's observation time and the source `defillama` with the quote and its price series.
 
 A missing, stale or low-confidence fallback quote does not create a negative cache entry and is not evidence that the coin ID is wrong.
+
+For unregistered USD assets, a successful primary omission followed by a
+successful DefiLlama response with no usable quote starts a 60-second retry
+cooldown. The cooldown is bounded and process-local. Spot can still serve
+a price already in cache. Transport failures, rate limits and invalid
+provider replies leave the asset eligible for a later retry.
 
 ## Wiki Cat through MEXC
 

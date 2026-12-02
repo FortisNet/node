@@ -208,6 +208,7 @@ bool store_batch(const Deps& deps, Work& w, discovery::DiscoveryCache& cache, Pr
   size_t quote_count = 0;
   auto flush_quotes = [&]() {
     if (!quote_count) return;
+    if (strcmp(fiat, "usd") == 0) (void)spot.StoreSourceQuotes("coingecko", w.quotes, quote_count, now);
     PriceSeriesStoreStatus series_status{};
     const PriceSpotStoreStatus status = spot.StoreProviderBatchWithSeries(
         *deps.series, fiat, "coingecko", w.quotes, quote_count, nullptr, 0, true, now, &series_status);

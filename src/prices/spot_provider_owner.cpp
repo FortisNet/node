@@ -320,6 +320,10 @@ void SpotRuntime::OwnerLoop() {
   auto& flights = flight_table.flights;
   auto& groups = jupiter.groups;
   uint64_t next_cache_sweep = MonotonicMs() + 5000;
+  uint64_t next_kraken_dispatch = 0;
+  uint64_t next_source_sample[std::size(providers::kCoinIdRegistry)]{};
+  for (size_t i = 0; i < std::size(providers::kCoinIdRegistry); ++i)
+    if (!providers::kCoinIdRegistry[i].core) next_source_sample[i] = next_cache_sweep + 5000 + i * 1000;
   for (;;) {
     fortis::base::UniqueLock lock(mutex);
     const bool stopping = stop_requested;
@@ -338,6 +342,21 @@ void SpotRuntime::OwnerLoop() {
     ProviderPoll();
     DrainResults(stopping);
     if (!stopping) {
+      // Background admission sheds requests while the lane lacks a token.
+      // Offer one job per interval so the first asset cannot consume a wave.
+      if (config.price_snapshot_enabled && now >= next_kraken_dispatch) {
+        for (size_t i = 0; i < std::size(providers::kCoinIdRegistry); ++i) {
+          if (now < next_source_sample[i]) continue;
+          const auto& coin = providers::kCoinIdRegistry[i];
+          const size_t flight = flight_table.FindOrCreateFlight("usd", coin.id,
+              providers::PriceIdKind::kCoinGecko, true, true);
+          if (flight < kMaxSharedFlights) {
+            next_source_sample[i] = now + (coin.core ? 20000 : 60000);
+            next_kraken_dispatch = now + 1250;
+          }
+          break;
+        }
+      }
       batches.ScheduleSharedBatches();
     }
     const size_t live_jobs = ProviderLiveJobCount();

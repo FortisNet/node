@@ -84,3 +84,13 @@ The dashboard links to and explains the other public pages: the error board (`/e
 All of these run in `make test`. Layout, keyboard use and accessibility in a real browser are checked by hand after a change to the dashboard.
 
 References for the operating-system counters: [Linux procfs](https://docs.kernel.org/filesystems/proc.html) and [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html).
+
+
+## Price sources
+
+Open **Prices** in the dashboard and select a coin or token. The page displays
+the existing cached USD series and the latest independently saved quote for
+each available source. For registered coins it shows the provider observation
+time, freshness and the percentage difference between fresh Kraken and CoinGecko
+quotes. CoinGecko is an aggregate. Kraken is a single exchange. The page reads
+local data and makes no provider requests. [Collector and outage behavior](price-snapshot.md#independent-kraken-prices)

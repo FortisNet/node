@@ -72,29 +72,33 @@ bool PriceSnapshotPublisher::Rebuild(int64_t now) {
     memcpy(bytes + used, text, n); used += n; return true;
   };
   char line[768];
-  // Copy transitions each quote to stale in memory. Only the hard expiry
-  // requires a new generation, so a late publisher cannot interrupt a
-  // fresh-to-stale transition or cause a stale quote to be reported fresh.
+  // Wake at the first freshness boundary so a valid alternate source can
+  // replace the expired quote. Copy still marks it stale if publication is late.
   int64_t valid_until = INT64_MAX;
+  int64_t fresh_until = INT64_MAX;
   snprintf(line, sizeof(line), "{\"schemaVersion\":1,\"fiat\":\"usd\",\"quotes\":[");
   if (!append(line)) return false;
   bool first = true;
   bool missing[fortis::prices::kPriceCoreCount]{};
   size_t available = 0;
   for (size_t i = 0; i < fortis::prices::kPriceCoreCount; ++i) {
-    const auto quote = cache_.Lookup("usd", fortis::prices::kPriceCoreIds[i], now, true);
+    const char* id = kPriceCoreIds[i];
+    auto quote = cache_.Lookup("usd", id, now, true);
+    if (quote.state != PriceSpotLookupState::kFresh) {
+      const auto backup = cache_.LookupSource(id, "kraken", now);
+      const bool usable = backup.state == PriceSpotLookupState::kFresh ||
+          (backup.state == PriceSpotLookupState::kStale && now < backup.value.stale_until_ms);
+      if (usable && (backup.state == PriceSpotLookupState::kFresh ||
+          quote.state != PriceSpotLookupState::kStale || backup.value.as_of_ms > quote.value.as_of_ms))
+        quote = backup;
+    }
     if (quote.state == fortis::prices::PriceSpotLookupState::kIoError) return false;
     if ((quote.state != fortis::prices::PriceSpotLookupState::kFresh &&
          quote.state != fortis::prices::PriceSpotLookupState::kStale) || quote.value.price <= 0) {
       missing[i] = true; continue;
     }
     const auto& v = quote.value;
-    constexpr int64_t kObservationMaxAgeMs = 300000;
-    const int64_t observed_at = v.provider_observed_at_ms > 0
-        ? v.provider_observed_at_ms : v.as_of_ms;
-    const bool stale = quote.stale || now - observed_at >= kObservationMaxAgeMs;
-    const int64_t observation_until = observed_at + kObservationMaxAgeMs;
-    const int64_t fresh_until = observation_until < v.fresh_until_ms ? observation_until : v.fresh_until_ms;
+    const bool stale = quote.stale;
     if (v.stale_until_ms < valid_until) valid_until = v.stale_until_ms;
     char observed[32], received[32];
     strcpy(observed, "null"); strcpy(received, "null");
@@ -106,7 +110,10 @@ bool PriceSnapshotPublisher::Rebuild(int64_t now) {
     snprintf(line, sizeof(line), "%s{\"id\":\"%s\",\"price\":%.17g,\"source\":\"%s\",\"receivedAtMs\":%s,\"providerObservedAtMs\":%s,\"cacheAsOfMs\":%lld,\"freshUntilMs\":%lld,\"stale\":%s}",
         first ? "" : ",", fortis::prices::kPriceCoreIds[i], v.price, v.provider, received, observed, static_cast<long long>(v.as_of_ms), static_cast<long long>(v.fresh_until_ms), stale ? "true" : "false");
     if (!append(line)) return false;
-    if (!stale) generation.freshness[generation.freshness_count++] = {used - (sizeof("false}") - 1), fresh_until};
+    if (!stale) {
+      generation.freshness[generation.freshness_count++] = {used - (sizeof("false}") - 1), v.fresh_until_ms};
+      fresh_until = std::min(fresh_until, v.fresh_until_ms);
+    }
     first = false; ++available;
   }
   if (!append("],\"missing\":[")) return false;
@@ -124,7 +131,7 @@ bool PriceSnapshotPublisher::Rebuild(int64_t now) {
   generation.valid_until_ms = valid_until;
   if (!view_.Publish(generation, now)) return false;
   sequence_ = generation.sequence;
-  next_boundary_ms_ = valid_until;
+  next_boundary_ms_ = std::min(valid_until, fresh_until);
   return true;
 }
 
