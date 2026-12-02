@@ -42,7 +42,8 @@ struct Registered {
   Registered& operator=(const Registered&) = delete;
 };
 void registry_capacity_collisions_and_reuse() {
-  Transport one, two;
+  // Give the registry's borrowed pointers stable targets while testing it.
+  static Transport one, two;
   Require(!RegisterHttpTransport(-1, &one) && !RegisterHttpTransport(-1, nullptr), "negative fd never registered");
   struct Cleanup { ~Cleanup() { for (int i = 0; i < 257; ++i) RegisterHttpTransport(100000 + i, nullptr); } } cleanup;
   for (int i = 0; i < 256; ++i) Require(RegisterHttpTransport(100000 + i, &one), "all bounded registry slots usable");
@@ -55,7 +56,7 @@ void registry_capacity_collisions_and_reuse() {
   for (int i = 0; i < 256; ++i) if (i != 100) Require(FindHttpTransport(100000 + i) == &one, "unrelated registry entries preserved");
 }
 void registry_grows_only_while_empty() {
-  Transport one, two;
+  static Transport one, two;
   struct Cleanup { ~Cleanup() { for (int i = 0; i < 1001; ++i) RegisterHttpTransport(200000 + i, nullptr); } } cleanup;
   Require(ReserveHttpTransports(1) && ReserveHttpTransports(256), "a reservation within the table changes nothing");
   Require(RegisterHttpTransport(200000, &one), "register in the default table");

@@ -49,11 +49,15 @@ Node OS [Docker lab](https://github.com/FortisNet/node-os/blob/main/docs/manual-
 
 ## Pull request lint
 
-Every pull request opened, reopened, or updated against `main` or `develop` runs the
-**Docker lint** check. GitHub checks out the proposed merge with `main`
-and runs the strict lint stage in the same Docker tool image used by
+Every pull request that is opened, reopened, or updated runs the
+**Docker lint** check. GitHub checks out the proposed merge with the target
+branch and runs the strict lint stage in the same Docker tool image used by
 `make verify`. The job checks the whole source tree and runs the tool,
 generated-file, and boundary checks listed below.
+
+The **Native HTTP and TLS tests** job builds the node and runs the HTTP
+reply and incoming HTTPS handoff tests using `make dev-check AREA=runtime`.
+These checks and the browser smoke check also run for GitHub merge queues.
 
 The **Mobile browser smoke** job checks the service and reference dialogs
 at 320 pixels, focus restoration after Escape, the 15-minute traffic view,
@@ -76,15 +80,17 @@ See `build-verify/logs/lint.log` for details and
 `build-verify/report-lint.json` for the result. Continue to run
 `make verify` for the full compiler, analyzer and test gate.
 
-After GitHub records the first run, select **Docker lint** as a required
-status check on the branch protection rule for `main` to block merges
-when lint fails.
+After GitHub records the first run, add **Native HTTP and TLS tests**
+alongside **Docker lint** as a required status check. Require at
+least one approving review and dismiss stale approvals when new commits
+are pushed. Apply the same requirements to `develop` when using it to
+collect changes before promotion to `main`.
 
 ## GitHub security checks
 
 CodeQL scans the native C and C++ build, Python tooling and GitHub Actions
-workflows. It runs for pull requests into `main`, pushes to `main`, and
-weekly. Review findings under **Security → Code scanning**.
+workflows. It runs for pull requests, pushes to `main` and `develop`,
+merge queues, and weekly. Review findings under **Security → Code scanning**.
 
 OpenSSF Scorecard measures repository practices such as dependency
 pinning, workflow permissions and branch protection. It runs on pushes
@@ -92,6 +98,17 @@ to `main`, on branch protection events and weekly. It publishes its
 results to Scorecard and to GitHub code scanning. The README badge will
 show the score after the first published run.
 [FortisNet/node Scorecard](https://scorecard.dev/viewer/?uri=github.com/FortisNet/node)
+
+To let Scorecard inspect classic GitHub branch protection, set the
+`SCORECARD_TOKEN` Actions secret to a fine-grained token scoped to
+`FortisNet/node` with read-only Administration access. The workflow uses
+the built-in token when the secret is absent.
+[OpenSSF token setup](https://github.com/ossf/scorecard-action/blob/main/docs/authentication/fine-grained-auth-token.md)
+
+Dependabot proposes updates for GitHub Actions, Docker base images and
+the Rust test oracle's dependencies. Review pinned revisions and image
+digests before merging. The Dash Platform Git dependencies stay on v4.1.1,
+the reference version used to generate the DashPay proof corpus.
 
 ## Stages
 

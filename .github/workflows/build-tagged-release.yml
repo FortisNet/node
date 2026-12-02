@@ -45,6 +45,10 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.source.outputs.version }}
       ARCH: ${{ matrix.architecture }}
@@ -54,15 +58,29 @@ jobs:
           ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
       - name: Verify and build a static node
+        id: build
         run: |
           make lean-verify
           ./scripts/build-native-release.sh "$VERSION" "$ARCH"
+          digest=$(sha256sum "dist/native-releases/$VERSION/$ARCH/fortis-node")
+          echo "digest=sha256:${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Attest the node executable
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: fortis-node-${{ matrix.architecture }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+      - name: Save the provenance bundle
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: jq -c . "$BUNDLE" > "dist/native-releases/$VERSION/$ARCH/provenance.intoto.jsonl"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: node-${{ matrix.architecture }}
           path: |
             dist/native-releases/${{ needs.source.outputs.version }}/${{ matrix.architecture }}/fortis-node
             dist/native-releases/${{ needs.source.outputs.version }}/${{ matrix.architecture }}/manifest
+            dist/native-releases/${{ needs.source.outputs.version }}/${{ matrix.architecture }}/provenance.intoto.jsonl
           if-no-files-found: error
           overwrite: true
 
@@ -93,5 +111,6 @@ jobs:
         run: |
           for arch in x86_64 aarch64; do
             grep -Fx "version=$VERSION" "draft/$arch/manifest"
+            test -s "draft/$arch/provenance.intoto.jsonl"
           done
           ./scripts/submit-node-release.sh draft

@@ -9,7 +9,7 @@ notices when you redistribute source or binaries.
 | Material | Where | License |
 | --- | --- | --- |
 | nanopb 0.4.9.2 | `third_party/nanopb` | zlib; `LICENSE.txt` |
-| blst 0.3.12 | `third_party/blst/v0.3.12` | Apache-2.0; `LICENSE` |
+| blst 0.3.17 | `third_party/blst/v0.3.17` | Apache-2.0; `LICENSE` |
 | BLAKE3 1.8.7 | `third_party/blake3/1.8.7` | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception; the three license files |
 | Ada 2.9.2 (the URL parser that `src/codec/url.{h,cpp}` was derived from; no Ada file is included) | `third_party/ada/v2.9.2` (licence texts only) | Apache-2.0 or MIT; `LICENSE-APACHE`, `LICENSE-MIT` |
 

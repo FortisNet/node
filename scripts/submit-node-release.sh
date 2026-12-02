@@ -5,7 +5,8 @@
 #
 #   NODE_RELEASE   a node release folder holding x86_64/ and aarch64/, each
 #                  with fortis-node and manifest, as the node's release build
-#                  writes them. Any signature in it is ignored.
+#                  writes them. A tagged Actions build also carries a
+#                  provenance.intoto.jsonl for each architecture.
 #
 # It uploads the two programs and their manifests as the draft release
 # "VERSION" of this repository, which only maintainers can see, and
@@ -31,6 +32,14 @@ if ! printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{40}$'; then
 fi
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT HUP INT TERM
+if [ -e "$release/x86_64/provenance.intoto.jsonl" ] ||
+   [ -e "$release/aarch64/provenance.intoto.jsonl" ]; then
+  for architecture in x86_64 aarch64; do
+    bundle=$release/$architecture/provenance.intoto.jsonl
+    [ -s "$bundle" ] || { echo "Missing provenance for $architecture." >&2; exit 1; }
+    cp "$bundle" "$staging/fortis-node-$architecture.intoto.jsonl"
+  done
+fi
 for architecture in x86_64 aarch64; do
   folder=$release/$architecture
   for file in fortis-node manifest; do

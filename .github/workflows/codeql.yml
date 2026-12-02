@@ -1,9 +1,10 @@
 name: CodeQL
 on:
   pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    branches: [main, develop]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '23 3 * * 3'
 permissions:
