@@ -81,6 +81,15 @@ reports use `POST /api/v1/operations/crash-reports` and
 the nine service switches. Health and metrics retain `/healthz` and
 `/metrics`.
 
+On a configured Linux Node OS host, `POST /api/v1/wireguard/peers` lets
+an authorized device claim a lease for its public key. The node applies
+enrollment policy. Node OS manages the tunnel, stored leases, and traffic
+limits. [WireGuard enrollment and lease lifecycle](native-runtime.md#optional-wireguard-enrollment)
+
+The [base OpenAPI contract](../contracts/openapi.base.yaml),
+[native OpenAPI contract](../openapi.native.yaml), and
+[protobuf schemas](../proto/schema/) describe the available interfaces.
+
 ## Compatibility and local checks
 
 The older `/v1/…` paths remain direct aliases with the same methods,

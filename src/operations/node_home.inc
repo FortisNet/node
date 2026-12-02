@@ -17,13 +17,13 @@ const char kNodeHomeBeforeServices[] = R"FHOME(<!DOCTYPE html>
 <meta property="og:image" content="https://node.fortisnet.io/assets/social-preview.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="FortisNet node hall with cyan connections and the message Let intelligence move, FortisNet Blockchain.">
+<meta property="og:image:height" content="500">
+<meta property="og:image:alt" content="FortisNet Node. A network agents can use. Two server towers connected by cyan fibre.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="FortisNet Node — Intelligence in motion">
 <meta name="twitter:description" content="Explore node services, live performance and the FortisNet vision.">
 <meta name="twitter:image" content="https://node.fortisnet.io/assets/social-preview.jpg">
-<meta name="twitter:image:alt" content="FortisNet node hall with cyan connections and the message Let intelligence move, FortisNet Blockchain.">
+<meta name="twitter:image:alt" content="FortisNet Node. A network agents can use. Two server towers connected by cyan fibre.">
 <style>
 :root{color-scheme:dark;--bg:#05090d;--ink:#edf8fb;--muted:#a4bac4;--cyan:#22e1ff;--line:#25404b;font-family:Arial,system-ui,sans-serif;font-size:16px;line-height:1.6;background:var(--bg);color:var(--ink)}
 *{box-sizing:border-box}body{margin:0}a{color:inherit;text-underline-offset:5px}a:hover{color:var(--cyan)}a:focus-visible,summary:focus-visible{outline:2px solid var(--cyan);outline-offset:5px}.skip{position:absolute;left:12px;top:-80px;z-index:10;padding:12px;background:var(--cyan);color:var(--bg)}.skip:focus{top:12px}

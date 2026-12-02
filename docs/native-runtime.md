@@ -123,6 +123,12 @@ A suitable container for the node has a read-only root filesystem, a non-root us
 
 ## Storage and updates
 
+Release manifests request host interface 2 by default. This gives the host
+a private readiness check before public activation. For a host that offers
+interface 1, build with
+`FORTIS_RELEASE_HOST_INTERFACE=1 make native-release VERSION=1.2.3`.
+[Update handover](node-updates.md#update-handover)
+
 - The store survives a process kill: startup replays the log and discards an incomplete last frame ([kv-capacity.md](kv-capacity.md)).
 - Back up the whole data directory while the node is stopped, including a `fortis.kv.recover` file if one exists. [scripts/kv_backup.py](../scripts/kv_backup.py) validates and copies a store.
 - When a new release fails, go back to the previous executable and keep the current data. Do not restore an older backup over writes that the newer release has acknowledged.
