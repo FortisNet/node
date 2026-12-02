@@ -778,7 +778,6 @@ Value* BoundedProviderSnapshot(Arena& arena, const Value* value) {
   return tj::Obj(arena);
 }
 
-Value* StrOrNull(Arena& arena, const char* text) { return text ? tj::Str(arena, text) : tj::Null(arena); }
 Value* OrNull(Arena& arena, const Value* v) { return v ? const_cast<Value*>(v) : tj::Null(arena); }
 
 // ---- addresses ---------------------------------------------------------------------
@@ -1047,21 +1046,9 @@ int CompareDecimal(const char* a, const char* b) {
   return x.Compare(y);
 }
 
-const char* AddDecimal(Arena& arena, const char* a, const char* b) {
-  chains::BigInt x, y;
-  if (!parse_big(a, &x) || !parse_big(b, &y) || !x.Add(y)) return nullptr;
-  return big_text(arena, x);
-}
-
 const char* SubDecimal(Arena& arena, const char* a, const char* b) {
   chains::BigInt x, y;
   if (!parse_big(a, &x) || !parse_big(b, &y) || !x.Sub(y)) return nullptr;
-  return big_text(arena, x);
-}
-
-const char* MulDecimal(Arena& arena, const char* a, const char* b) {
-  chains::BigInt x, y;
-  if (!parse_big(a, &x) || !parse_big(b, &y) || !x.Mul(y)) return nullptr;
   return big_text(arena, x);
 }
 

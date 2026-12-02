@@ -256,13 +256,4 @@ extern const Topic kTopicOrder[kTopicCount];
 // error).
 bool NewsTextInitialize();
 
-// The verbatim TypeScript pattern tables CATEGORY_TOPICS, TEXT_RULES,
-// WATCH_PATTERNS and BOILERPLATE: UTF-8 `.source`
-// and `.flags`, with the topic for the two classifier tables. For the
-// corpus test, which compares them with the TypeScript values.
-enum class PatternTable : uint8_t { kCategory, kText, kWatch, kBoilerplate };
-size_t PatternCount(PatternTable table);
-bool PatternAt(PatternTable table, size_t index, const char** source, const char** flags,
-               Topic* topic);
-
 }  // namespace fortis::news

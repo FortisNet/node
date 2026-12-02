@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ('node-hall.webp', 'fortis-favicon.svg', 'fortisnet-lockup.svg', 'node-social-preview.jpg')
+ASSETS = ('node-hall.webp', 'fortis-favicon.svg', 'fortisnet-lockup.svg', 'social-preview.jpg')
 
 
 def outputs():

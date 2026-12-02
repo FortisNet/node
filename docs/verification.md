@@ -155,9 +155,9 @@ The command then runs seven stages:
    answers pinned in `tests/corpus`, and the checks of the error page and
    the network catalog generator. Then the HTTP/TLS replays: public error
    persistence, operations and status routes, durable asynchronous AI,
-   native, contract and Robinhood prices, the price fallback warmer, incoming
-   HTTPS and anonymous OHLC back-pressure. A failed Clang build blocks these
-   tests; stale binaries are never run.
+   native, contract and Robinhood prices, the price fallback warmer,
+   Ethereum balance evidence, incoming HTTPS and anonymous OHLC back-pressure.
+   A failed Clang build blocks these tests.
 
 Both compilers use `-Wall -Wextra -Wpedantic -Werror -Wformat=2 -Wundef
 -Wcast-align`; C++ also uses `-Woverloaded-virtual -Wnon-virtual-dtor`.
@@ -208,8 +208,8 @@ deadline. A timeout is a failed test.
 separately (`native`, `clang-analyzer`, `lint`, `cppcheck`) into one
 `report.json`. It rejects missing or duplicate groups, incomplete or failed
 stages, a dirty or wrong commit, and source or tool snapshots that differ
-between the groups. This repository has no hosted pipeline; the script exists
-for setups that run the groups on separate machines.
+between the groups. The GitHub pull request workflows run focused checks.
+Use this script when running the full gate across separate machines.
 
 ## Scope of the analyzers
 

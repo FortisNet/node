@@ -1642,7 +1642,7 @@ paths:
       operationId: resolveDashPayName
       summary: Resolve a DPNS username to its current Platform identity
       description: |
-        Uses the official Evo SDK in trusted mode to verify the Platform proof.
+        The native C++ verifier checks the Platform proof against a trusted quorum key.
         The returned identity is not a Dash Core payment address; clients must
         require an established encrypted DashPay contact channel before paying.
       parameters:

@@ -241,12 +241,6 @@ int64_t Context::Now() const {
 
 const Value* Member(const Value* object, const char* key) { return tj::Get(object, key); }
 
-const char* StringOrNull(Arena& arena, const Value* v, bool reject_empty) {
-  if (!tj::IsString(v)) return nullptr;
-  if (reject_empty && v->length == 0) return nullptr;
-  return arena.CopyText(v->text, v->length);
-}
-
 double CoerceNumber(const Value* v) {
   if (!v) return NAN;
   switch (v->type) {
@@ -1173,20 +1167,6 @@ bool Base58Encode(const uint8_t* bytes, size_t length, char* output, size_t capa
   return true;
 }
 
-bool Base58CheckDecode(const char* text, size_t length, uint8_t* payload, size_t capacity, size_t* written) {
-  uint8_t decoded[300];
-  size_t size = 0;
-  if (!Base58Decode(text, length, decoded, sizeof(decoded), &size) || size < 4) return false;
-  uint8_t first[32], second[32];
-  Sha256(decoded, size - 4, first);
-  Sha256(first, sizeof(first), second);
-  if (memcmp(second, decoded + size - 4, 4) != 0) return false;
-  if (size - 4 > capacity) return false;
-  memcpy(payload, decoded, size - 4);
-  *written = size - 4;
-  return true;
-}
-
 bool Base64Decode(const char* text, size_t length, uint8_t* output, size_t capacity, size_t* written) {
   uint32_t buffer = 0;
   int bits = 0;
@@ -1338,20 +1318,6 @@ const char* AbiGetEthBalance(Arena& arena, const char* holder) { return selector
 const char* AbiDecimals(Arena& arena) { return selector_call(arena, "313ce567", nullptr); }
 const char* AbiSymbol(Arena& arena) { return selector_call(arena, "95d89b41", nullptr); }
 const char* AbiName(Arena& arena) { return selector_call(arena, "06fdde03", nullptr); }
-const char* AbiTotalSupply(Arena& arena) { return selector_call(arena, "18160ddd", nullptr); }
-
-const char* AbiAddressTopic(Arena& arena, const char* address) {
-  const size_t length = strlen(address);
-  char* out = static_cast<char*>(arena.Alloc(2 + 64 + length + 1, 1));
-  if (!out) return nullptr;
-  size_t used = 0;
-  out[used++] = '0';
-  out[used++] = 'x';
-  append_address_word(out, &used, address);
-  out[used] = '\0';
-  return out;
-}
-
 const char* AbiAggregate3(Arena& arena, const AbiCall3* calls, size_t count) {
   size_t total = 2 + 8 + 64 * 2 + count * 64 + 1;
   for (size_t i = 0; i < count; ++i) {

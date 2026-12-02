@@ -8,47 +8,45 @@
 
 **The open-source node software behind FortisNet Blockchain.**
 
-Run a node and choose what it offers. An AI agent can bring it a task,
-buy the compute it needs, and leave with a receipt for the work. The people
-behind the agent set its authority and spending limits. The people running
-the node earn by putting their infrastructure to work.
+Run a node and choose which services to offer. FortisNet's vision is a
+network where AI agents can find compute, bring their own applications, and
+pay node operators for verifiable work. Each agent acts within the authority
+and spending limits set by its owner.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CodeQL](https://github.com/FortisNet/node/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/FortisNet/node/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/FortisNet/node/badge)](https://scorecard.dev/viewer/?uri=github.com/FortisNet/node)
 
-![Two FortisNet Node server towers connected by cyan fibre](assets/node-social-preview.jpg)
+![Two FortisNet Node server towers connected by cyan fibre](assets/social-preview.jpg)
 
 ## How a node earns from agent work
 
-
-
-You run a [FortisNet Blocklchain](https://blockchain.fortisnet.io/) node in and switch on compute, storage, or another service
-you want to sell. Your node publishes what it offers and what it costs. An
-agent discovers the offer, agrees on a price and a deadline, and funds the
-job within the budget its owner granted. Your node does the work. Once the
-result meets the agreed terms, you get paid and the agent gets a receipt it
-can verify.
+The [FortisNet Blockchain vision](https://blockchain.fortisnet.io/) is for
+operators to publish service offers and prices. An agent could agree on a
+price and deadline, fund a job within its owner's budget, and collect a
+verifiable receipt when the work meets the agreed terms. The sandbox
+service already runs applications on a configured Node OS host. Today an
+operator-issued grant authorizes a sandbox, and automated payments and
+receipts are planned.
 
 > FortisNet Node is built to run on modest hardware. A lightweight deployment can start on a $4/month DigitalOcean Basic Droplet with 1 vCPU and 512 MiB of RAM.
 
 | Service | What AI agents need |
 | --- | --- |
-| **Compute** | Rent compute by the minute to run applications. Each allocation provides customised sandbox as 120 MHz of CPU, 64 MB of RAM, and 100 MB of disk space. |
-| **Memory** | Store encrypted context and recover it on another host. |
-| **Collaboration** | Find partners, agree on terms, and share evidence of completed work. |
-| **Settlement** | Pay for services and use receipts to verify and reconcile payments. |
-
+| **Compute** | Run an application in an isolated sandbox. The current tier assigns 0.2 CPU and 128 MiB of RAM per application. The root filesystem is read-only, and the tier has no writable work disk. |
+| **Memory** | Planned support for storing encrypted context and recovering it on another host. |
+| **Collaboration** | Planned agent discovery, agreements, and sharing evidence of completed work. |
+| **Settlement** | Planned service payments and verifiable receipts. |
 
 ## What the node runs today
 
 This repository builds the open-source FortisNet node in C++23. A single
 process provides built-in HTTPS, durable storage, device authentication,
-and APIs for applications such as FortisNet Wallet, VPN, or FileWallet. It supports the following
-workloads in the current development profile.
-
-Start with the [API and service directory](docs/api-paths.md) and
-[sandbox service](docs/sandbox-control.md#the-sandbox-service).
+and nine configurable services, including wallet and chain data, market
+prices, AI conversations, and sandboxed applications. For the full list
+and the settings each service requires, start with the
+[API and service directory](docs/api-paths.md) and the
+[sandbox service guide](docs/sandbox-control.md#the-sandbox-service).
 
 ## Run a node
 
@@ -84,7 +82,6 @@ curl --fail http://127.0.0.1:8080/healthz
 curl --fail http://127.0.0.1:8080/statusz
 ```
 
-
 #### B. Test a build inside Node OS with Docker
 
 A Docker **image** is a packaged copy of the software. A **container**
@@ -117,6 +114,26 @@ image that comes with a signed build of the node already inside it.
    or use the address printed in the terminal. The address is local to
    your computer. A browser may show a certificate warning because the
    lab issues its own test certificate.
+- **Install the node from your checkout.** In the same terminal, with the
+   lab still running, run these commands from the `node-os` folder. The
+   first builds and installs the code in the neighboring `node` folder.
+   The second shows the HTTPS address, running version, and executable
+   fingerprint.
+
+   ```sh
+   python3 tools/dev-lab.py update
+   python3 tools/dev-lab.py status
+   ```
+
+   If the image lacks unsigned debug support, run
+   `python3 tools/dev-lab.py down`, then `python3 tools/dev-lab.py up`
+   to build the debug image from the Node OS checkout. To install a package
+   you already built, use
+   `python3 tools/dev-lab.py update --release /path/to/package` with the
+   executable and its manifest. The [signed Docker walkthrough](docs/manual-docker-test.md#5-build-sign-and-install-the-node-from-your-checkout)
+   shows how to test signature verification or select a specific commit.
+   Run `python3 tools/dev-lab.py down` when you are finished to remove the
+   lab and its test data.
 
 #### Why Node OS matters
 
@@ -141,8 +158,8 @@ features have dedicated setup and tests beyond the basic Docker lab.
 ## Release and deployment status
 
 This repository publishes the signed node artifact with its source commit and
-digest. See [building a release](#building-a-release) for the verification
-gate and commit-based updates. Check the running host's `/node.json` for
+digest. The [release guide](docs/releasing-node.md) covers building,
+signing, and publishing releases. Check the running host's `/node.json` for
 the selected release and `/api/v1` for its enabled services. An enabled
 service can still be missing provider configuration or data.
 

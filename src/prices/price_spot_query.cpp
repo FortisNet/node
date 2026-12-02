@@ -22,10 +22,6 @@ size_t DecodeComponent(const char* text, size_t length, char* out, size_t capaci
   return http::query_string::Component{text, length}.Decode(out, capacity);
 }
 
-size_t DecodeComponentTo(const char* text, size_t length, DecodeSink sink, void* context) {
-  return http::query_string::Component{text, length}.DecodeTo(sink, context);
-}
-
 size_t Utf16Units(const char* text, size_t length) {
   size_t units = 0;
   for (size_t i = 0; i < length; ++i) {

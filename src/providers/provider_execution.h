@@ -58,7 +58,6 @@ struct ProviderExecutionSubmission {
   uint64_t retry_after_ms = 0;
   ProviderLaneAdmissionStatus lane_status = ProviderLaneAdmissionStatus::kInvalidConfig;
 };
-const char* ProviderExecutionSubmitStatusName(ProviderExecutionSubmitStatus status);
 
 struct ProviderExecutionResult {
   uint64_t job_id = 0;

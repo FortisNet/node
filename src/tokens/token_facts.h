@@ -258,14 +258,6 @@ bool BatchableMarket(const Revalidation& task);
 bool BatchableSnapshot(const Revalidation& task, const Env& env);
 // The two revalidations read the same snapshot (network and token id).
 bool SameSnapshot(const Revalidation& a, const Revalidation& b);
-// Runs snapshot revalidations of one token as the driver's flight does when
-// their SwrCache revalidations start together: one shared read, then each
-// task's store, persistence and EndRevalidate.
-void RunSnapshotRevalidations(Work& work, const Revalidation* const* tasks, size_t count);
-// Runs market revalidations as CoinGeckoClient.coinMarket does under its
-// WindowBatcher: one /coins/markets request for every distinct coin id (in
-// first-enqueue order), then each task's row, store and persistence.
-void RunMarketRevalidations(Work& work, const Revalidation* const* tasks, size_t count);
 
 // Holder trend helpers shared with the holder history route.
 // "tf:{network}:{tokenId}:holderTrends:{encodeURIComponent(source)}".

@@ -138,8 +138,6 @@ struct Context {
 
 // object[key] (null when absent or `object` is not an object).
 const Value* Member(const Value* object, const char* key);
-// typeof v === 'string' (optionally non-empty) -> NUL-terminated arena copy.
-const char* StringOrNull(Arena& arena, const Value* v, bool reject_empty = false);
 // Number(value) for a JSON value (undefined -> NaN, null -> 0, booleans 0/1,
 // strings ECMAScript StringToNumber, arrays/objects as JavaScript does for
 // the shapes providers send: [] -> 0, [x] -> Number(x), others NaN).
@@ -259,8 +257,6 @@ bool IsHex(const char* text, size_t length);  // /^[0-9a-fA-F]*$/
 // overflow of `capacity`.
 bool Base58Decode(const char* text, size_t length, uint8_t* output, size_t capacity, size_t* written);
 bool Base58Encode(const uint8_t* bytes, size_t length, char* output, size_t capacity);
-// Base58Check: payload + 4-byte double-SHA256 checksum.
-bool Base58CheckDecode(const char* text, size_t length, uint8_t* payload, size_t capacity, size_t* written);
 // Buffer.from(text, 'base64') semantics (standard and URL alphabets accepted,
 // whitespace and invalid characters skipped, padding optional).
 bool Base64Decode(const char* text, size_t length, uint8_t* output, size_t capacity, size_t* written);
@@ -287,11 +283,9 @@ constexpr const char* kTransferEventTopic =
 // Each returns a 0x-prefixed arena string.
 const char* AbiBalanceOf(Arena& arena, const char* holder);
 const char* AbiGetEthBalance(Arena& arena, const char* holder);
-const char* AbiAddressTopic(Arena& arena, const char* address);
 const char* AbiDecimals(Arena& arena);
 const char* AbiSymbol(Arena& arena);
 const char* AbiName(Arena& arena);
-const char* AbiTotalSupply(Arena& arena);
 struct AbiCall3 {
   const char* target;
   const char* call_data;  // with or without 0x

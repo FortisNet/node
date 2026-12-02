@@ -139,17 +139,6 @@ bool OutboundPatternsReady() {
   return g_patterns_ok;
 }
 
-static_assert(kPatternCount == kSecretRequestPatternCount, "SECRET_REQUEST_PATTERNS changed");
-
-bool SecretRequestMatches(const uint16_t* text, size_t units, bool matched[kSecretRequestPatternCount]) {
-  if (!OutboundPatternsReady()) return false;
-  for (size_t i = 0; i < kPatternCount; ++i) {
-    codec::bounded_regex::Match match;
-    matched[i] = codec::bounded_regex::Exec(g_patterns[i], text, units, 0, &match) != codec::bounded_regex::MatchOutcome::kNoMatch;
-  }
-  return true;
-}
-
 bool OutboundSuppressed(const char* text, size_t length) {
   if (!OutboundPatternsReady()) return true;
   size_t clean_length = 0;

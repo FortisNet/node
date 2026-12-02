@@ -304,11 +304,6 @@ bool ModuleComposition::Start() {
   return true;
 }
 
-bool StartPlanes(const config::NativeConfig& config, const ModuleConfigs& modules,
-                 PlaneOptions& options, Planes& planes, CompositionHooks& hooks) {
-  return ModuleComposition(config, modules, options, planes, hooks).Start();
-}
-
 bool ModuleComposition::RegisterStartedRoutes(http::HttpRouter& router, http::HttpResponseHandoff& handoff,
     ModuleOwners& planes, CompositionHooks& hooks) {
 
@@ -321,12 +316,6 @@ bool ModuleComposition::RegisterStartedRoutes(http::HttpRouter& router, http::Ht
 
 bool ModuleComposition::RegisterRoutes(http::HttpRouter& router, http::HttpResponseHandoff& handoff) {
   return RegisterStartedRoutes(router, handoff, owners_, hooks_);
-}
-
-bool RegisterPlaneRoutes(http::HttpRouter& router, http::HttpResponseHandoff& handoff, Planes& planes,
-                         CompositionHooks& hooks) {
-  // Registration depends only on started owners and composition hooks.
-  return ModuleComposition::RegisterStartedRoutes(router, handoff, planes, hooks);
 }
 
 bool StartSweepers(Planes& planes, uint32_t interval_ms, fortis::base::Clock* clock) {

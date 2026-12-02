@@ -624,43 +624,6 @@ U16 TrimWhitespace(U16 text) {
 
 bool NewsTextInitialize() { return programs() != nullptr; }
 
-size_t PatternCount(PatternTable table) {
-  switch (table) {
-    case PatternTable::kCategory: return kCategoryRuleCount;
-    case PatternTable::kText: return kTextRuleCount;
-    case PatternTable::kWatch: return kWatchCount;
-    case PatternTable::kBoilerplate: return kBoilerplateCount;
-  }
-  return 0;
-}
-
-bool PatternAt(PatternTable table, size_t index, const char** source, const char** flags,
-               Topic* topic) {
-  if (index >= PatternCount(table)) return false;
-  *topic = Topic::kTrend;
-  switch (table) {
-    case PatternTable::kCategory:
-      *source = kCategoryTopics[index].source;
-      *flags = kCategoryTopics[index].flags;
-      *topic = kCategoryTopics[index].topic;
-      return true;
-    case PatternTable::kText:
-      *source = kTextRules[index].source;
-      *flags = kTextRules[index].flags;
-      *topic = kTextRules[index].topic;
-      return true;
-    case PatternTable::kWatch:
-      *source = kWatchPatterns[index].source;
-      *flags = kWatchPatterns[index].flags;
-      return true;
-    case PatternTable::kBoilerplate:
-      *source = kBoilerplate[index].source;
-      *flags = kBoilerplate[index].flags;
-      return true;
-  }
-  return false;
-}
-
 // ---- feed parsing ----------------------------------------------------------------
 
 namespace {

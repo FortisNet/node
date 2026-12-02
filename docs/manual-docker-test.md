@@ -310,7 +310,7 @@ copied before the restart.
 ## 7. Switch a service off and back on
 
 With a fresh lab and no service overrides, the status page should show
-all eight services enabled. The node's own report is `/node-services.json`.
+all nine services enabled. The node's own report is `/node-services.json`.
 Node OS uses it to populate the `services` array in `/node.json`.
 Open `https://127.0.0.1:18443/networks` in your browser to view the
 node's Network catalog service page.

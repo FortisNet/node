@@ -570,21 +570,4 @@ size_t ProviderLaneRegistry::in_flight_count() const {
   return count;
 }
 
-const char* ProviderLaneAdmissionName(ProviderLaneAdmissionStatus status) {
-  switch (status) {
-    case ProviderLaneAdmissionStatus::kDispatched: return "dispatched";
-    case ProviderLaneAdmissionStatus::kQueued: return "queued";
-    case ProviderLaneAdmissionStatus::kQueueFull: return "queue_full";
-    case ProviderLaneAdmissionStatus::kQueueTimeout: return "queue_timeout";
-    case ProviderLaneAdmissionStatus::kBreakerOpen: return "breaker_open";
-    case ProviderLaneAdmissionStatus::kBackgroundBusy: return "background_busy";
-    case ProviderLaneAdmissionStatus::kLaneCapacity: return "lane_capacity";
-    case ProviderLaneAdmissionStatus::kClosed: return "closed";
-    case ProviderLaneAdmissionStatus::kInvalidLane: return "invalid_lane";
-    case ProviderLaneAdmissionStatus::kInvalidConfig: return "invalid_config";
-    case ProviderLaneAdmissionStatus::kUnknownJob: return "unknown_job";
-  }
-  return "unknown";
-}
-
 }  // namespace fortis::providers
