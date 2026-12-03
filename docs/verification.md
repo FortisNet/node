@@ -83,6 +83,12 @@ There is no minimum coverage threshold. A build or test failure exits with
 an error. Logs are under `build-lint-coverage/` and
 `build-lint-coverage/logs/`.
 
+The device enrollment test verifies that an authenticated request proceeds
+when the quota counter reports an error and receives the route cost and full
+remaining allowance headers. It separately checks that unavailable
+authentication storage returns HTTP 500. The wallet replays check HTTP 429 at
+the quota boundary. [Device quota counter failures](compat-decisions.md#device-quota-counter-failures)
+
 ## Pull request lint
 
 Every pull request that is opened, reopened, or updated runs the
