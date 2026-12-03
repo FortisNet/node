@@ -5,6 +5,7 @@
 // revalidation live in the token_facts_*.cpp units beside this file.
 #include "token_facts_internal.h"
 #include "token_facts_service.h"
+#include "price_series_store.h"
 
 namespace tj = fortis::codec::tj;
 
@@ -262,7 +263,19 @@ FactsOutcome TokenFactsService::Compute(std::string_view network_input, std::str
   if (!facts->input || !facts->errors) return FactsOutcome::kInternal;
   Value* errors = facts->errors;
 
-  ResolveTokenIdentity(work, network, ref, coingecko_hint, &facts->resolution);
+  if (work.env->kv) {
+    prices::PriceSeriesStore policy(*work.env->kv);
+    const int64_t now = work.Now();
+    facts->pricing_disabled = ref.has_price_id && policy.IsAssetDisabled(ref.price_id, now);
+    if (!facts->pricing_disabled) {
+      ResolveTokenIdentity(work, network, ref, coingecko_hint, &facts->resolution);
+      facts->pricing_disabled = facts->resolution.has_coin &&
+          policy.IsAssetDisabled(facts->resolution.coin_id, now);
+      if (facts->pricing_disabled) facts->resolution = Resolution{};
+    }
+  } else {
+    ResolveTokenIdentity(work, network, ref, coingecko_hint, &facts->resolution);
+  }
   const char* coin_id = facts->resolution.has_coin ? facts->resolution.coin_id : nullptr;
   // factScope: a hinted coin id gets its own cache scope.
   char* scope = static_cast<char*>(a.Alloc(networks::kTokenRefMaxIdBytes + kCoinIdBytes + 2, 1));
@@ -288,6 +301,7 @@ FactsOutcome TokenFactsService::Compute(std::string_view network_input, std::str
   for (size_t i = 0; i < kFacetCount; ++i) {
     subs[i].facet = static_cast<Facet>(i);
     subs[i].wanted = wants(static_cast<Facet>(i));
+    if (facts->pricing_disabled && (i == kMarket || i == kProfile || i == kLiquidity)) subs[i].wanted = false;
     if (!fact_key(network.id, scope, cache_facet_name(FacetName(subs[i].facet), &network), subs[i].key,
                   sizeof(subs[i].key)))
       return FactsOutcome::kInternal;

@@ -58,8 +58,8 @@ CoinGeckoSpotResult ExtractKrakenPrice(const unsigned char* input, size_t length
                                        codec::BoundedJsonToken* tokens, size_t capacity) {
   CoinGeckoSpotResult result{};
   result.error = CoinGeckoSpotError::kInvalidJson;
-  const char* pair = KrakenUsdPair(id);
-  if (!pair || now_ms < kKrakenMaxTradeAgeMs || now_ms > 253402300799999LL || length > kKrakenMaxResponseBytes)
+  const auto* coin = FindCoinIdentity(id);
+  if (!coin || now_ms < kKrakenMaxTradeAgeMs || now_ms > 253402300799999LL || length > kKrakenMaxResponseBytes)
     return result;
   codec::BoundedJsonDocument doc;
   codec::BoundedJsonError error{};
@@ -69,8 +69,8 @@ CoinGeckoSpotResult ExtractKrakenPrice(const unsigned char* input, size_t length
   if (!errors || errors->type != codec::BoundedJsonType::kArray || errors->first_child != codec::kBoundedJsonNoToken)
     return result;
   const uint32_t body = doc.FindObjectValue(doc.root(), "result");
-  if (!unique_key(doc, body, pair)) return result;
-  const auto* trades = doc.token(doc.FindObjectValue(body, pair));
+  if (!unique_key(doc, body, coin->kraken_result_key)) return result;
+  const auto* trades = doc.token(doc.FindObjectValue(body, coin->kraken_result_key));
   if (!trades || trades->type != codec::BoundedJsonType::kArray) return result;
   const auto* trade = doc.token(trades->first_child);
   if (!trade || trade->type != codec::BoundedJsonType::kArray || trade->next_sibling != codec::kBoundedJsonNoToken)

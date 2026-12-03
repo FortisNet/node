@@ -6,6 +6,7 @@
 #include "spot_provider_owner_internal.h"
 
 #include "threading.h"
+#include "coin_id_registry.h"
 
 namespace fortis::prices {
 
@@ -33,6 +34,7 @@ void SpotRequestProcessor::ResetSlotFields(Slot& slot, uint32_t generation) {
   slot.background = false;
   slot.refresh_lead_ms = 0;
   slot.fiat[0] = '\0';
+  slot.device_id[0] = '\0';
   memset(slot.raw_ids, 0, sizeof(slot.raw_ids));
   for (auto& view : slot.raw_views) view = std::string_view{};
   slot.raw_count = 0;
@@ -138,30 +140,60 @@ void SpotRequestProcessor::FinishWithoutBody(size_t index, SpotProviderOwnerResu
   }
 }
 
+bool FlightTable::AdmitDiscovery(const char* device_id) {
+  constexpr uint16_t kDeviceBudget = 128;
+  const uint64_t now = runtime_.MonotonicMs();
+  if (now < discovery_window_ms_ || now - discovery_window_ms_ >= 60000) {
+    discovery_window_ms_ = now;
+    discovery_started_ = 0;
+    discovery_device_count_ = 0;
+  }
+  if (discovery_started_ >= std::size(discovery_devices_)) return false;
+  if (device_id && *device_id) {
+    size_t index = 0;
+    while (index < discovery_device_count_ && strcmp(discovery_devices_[index].id, device_id) != 0)
+      ++index;
+    auto& counter = discovery_devices_[index];
+    if (index == discovery_device_count_) {
+      snprintf(counter.id, sizeof(counter.id), "%s", device_id);
+      counter.used = 0;
+      ++discovery_device_count_;
+    }
+    if (counter.used >= kDeviceBudget) return false;
+    ++counter.used;
+  }
+  ++discovery_started_;
+  return true;
+}
+
 size_t FlightTable::FindOrCreateFlight(const char* fiat, const char* id, providers::PriceIdKind kind,
-                                                   bool background) {
+                                                   bool background, bool source_only, const char* device_id, bool cached_price) {
 
   for (size_t f = 0; f < kMaxSharedFlights; ++f) {
     const SharedFlight& candidate = flights[f];
     if (candidate.state != FlightState::kFree &&
-        (candidate.waiter_count != 0 || candidate.background) &&
+        (candidate.waiter_count != 0 || candidate.background) && candidate.source_only == source_only &&
         strcmp(candidate.fiat.data(), fiat) == 0 && strcmp(candidate.id.data(), id) == 0)
     {
       if (background) flights[f].background = true;
       return f;
     }
   }
-  if (background) {
+  if (background && !source_only) {
     size_t background_only = 0;
     for (const SharedFlight& flight : flights)
       background_only += flight.state != FlightState::kFree &&
-                         flight.background && flight.waiter_count == 0;
+                         flight.background && !flight.source_only && flight.waiter_count == 0;
     if (background_only >= kMaxBackgroundOnlyFlights) return kMaxSharedFlights;
   }
   size_t index = kMaxSharedFlights;
   for (size_t f = 0; f < kMaxSharedFlights; ++f)
     if (flights[f].state == FlightState::kFree) { index = f; break; }
-  if (index == kMaxSharedFlights) return index;
+  if (index == kMaxSharedFlights || runtime_.cache.IsDisabled(id)) return kMaxSharedFlights;
+  const int64_t now = runtime_.wall_ms();
+  const bool discovery = !source_only && !cached_price && !providers::FindCoinIdentity(id) &&
+      !runtime_.cache.HasVerifiedContract(id, now) && runtime_.cache.Lookup(fiat, id, now).value.price <= 0;
+  if (discovery && !AdmitDiscovery(device_id)) return kMaxSharedFlights;
   SharedFlight& flight = flights[index];
   uint32_t generation = flight.generation + 1;
   if (!generation) ++generation;
@@ -169,6 +201,9 @@ size_t FlightTable::FindOrCreateFlight(const char* fiat, const char* id, provide
   flight.generation = generation;
   flight.state = FlightState::kWindow;
   flight.background = background;
+  flight.source_only = source_only;
+  flight.discovery = discovery;
+  flight.kraken_fallback = source_only;
   flight.kind = kind;
   memcpy(flight.fiat.data(), fiat, strlen(fiat) + 1);
   memcpy(flight.id.data(), id, strlen(id) + 1);
@@ -202,7 +237,7 @@ void SpotRequestProcessor::ScheduleStaleRevalidations(SpotResolutionWorkspace* w
     id[intent.source_id.size()] = '\0';
     // A full fixed registry sheds only the revalidation. The stale value is
     // already ready for the caller, and a later stale read can try again.
-    const size_t flight = runtime_.flight_table.FindOrCreateFlight(fiat, id, intent.id_kind, true);
+    const size_t flight = runtime_.flight_table.FindOrCreateFlight(fiat, id, intent.id_kind, true, false, nullptr, true);
     if (flight >= kMaxSharedFlights) continue;
     if (!refresh_lead_ms) flights[flight].stale_refresh = true;
     // Record the admission attempt only when there is actual refresh work.
@@ -226,7 +261,7 @@ void SpotRequestProcessor::ProcessQueued(size_t index) {
 
   const int64_t now = runtime_.wall_ms();
   if (!BeginSpotResolution(slot.raw_views, slot.raw_count,
-        {slot.fiat, strlen(slot.fiat)}, cache, now, &slot.workspace, slot.refresh_lead_ms).ok()) {
+        {slot.fiat, strlen(slot.fiat)}, cache, now, &slot.workspace, slot.refresh_lead_ms, !slot.background).ok()) {
     FinishWithoutBody(index, SpotProviderOwnerResultStatus::kInternalFailure,
                       SpotResolutionCompletionStatus::kInvalidWorkspace);
     return;
@@ -278,7 +313,7 @@ void SpotRequestProcessor::ProcessQueued(size_t index) {
   // to other registrations; Submit only publishes bounded request slots.
   for (size_t fetch_index = 0; fetch_index < slot.plan.id_count; ++fetch_index) {
     const size_t flight_index = runtime_.flight_table.FindOrCreateFlight(
-        slot.fiat, slot.plan.ids[fetch_index], fetch_kinds[fetch_index], slot.background);
+        slot.fiat, slot.plan.ids[fetch_index], fetch_kinds[fetch_index], slot.background, false, slot.device_id);
     if (flight_index == kMaxSharedFlights) {
       RecordSpotResolutionBatchFailure(&slot.accumulator, fetch_index, true);
       continue;

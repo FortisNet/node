@@ -9,9 +9,12 @@ class ContractExpectationsTests(unittest.TestCase):
         url = 'https://api.coingecko.com/api/v3/simple/token_price/ethereum?contract_addresses=0xAA%2C0xBB&vs_currencies=usd'
         self.assertEqual(observation_url(url), url + '&include_last_updated_at=true')
         self.assertEqual(observation_url(observation_url(url)), observation_url(url))
+        simple = '/api/v3/simple/price?ids=ethereum&vs_currencies=eur'
+        self.assertEqual(retarget({'upstreamCalls': [simple]})['upstreamCalls'],
+                         [simple + '&include_last_updated_at=true'])
 
     def test_keeps_explicit_flags_and_non_contract_routes(self):
-        for url in ('/api/v3/simple/price?ids=ethereum', '/v1/prices?ids=ethereum',
+        for url in ('/v1/prices?ids=ethereum',
                     '/api/v3/simple/token_price/ethereum?include_last_updated_at=false'):
             self.assertEqual(observation_url(url), url)
 

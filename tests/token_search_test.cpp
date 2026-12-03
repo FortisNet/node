@@ -19,7 +19,16 @@
 #include <string.h>
 
 #include <map>
+#include <memory>
 #include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <sys/time.h>
+
+#include "device_auth.h"
+#include "file_descriptor.h"
+#include "kv_runtime.h"
+#include "unit_test_support.h"
 
 #include "token_json.h"
 #include "token_search_route.h"
@@ -29,6 +38,123 @@ using namespace fortis::discovery;
 namespace {
 
 namespace tj = fortis::codec::tj;
+
+using fortis::testing::Require;
+
+class FakeSearchUpstream final : public DiscoveryRequestSource {
+ public:
+  bool Submit(DiscoveryUpstream upstream, const char* path, uint64_t, bool background,
+              DiscoveryProviderCompletionFn completion, void* context,
+              uint64_t* request_id, bool retry_unparseable) override {
+    Require(!completion_ && upstream == DiscoveryUpstream::kJupiter &&
+                !background && retry_unparseable, "one foreground Jupiter request");
+    ++submissions;
+    target = path;
+    completion_ = completion;
+    context_ = context;
+    *request_id = submissions;
+    return true;
+  }
+  void Complete(const DiscoveryProviderResult& result, std::string_view body) {
+    Require(completion_ != nullptr, "complete an accepted provider request");
+    const auto callback = completion_;
+    completion_ = nullptr;
+    callback(context_, result, reinterpret_cast<const unsigned char*>(body.data()), body.size());
+  }
+  size_t submissions = 0;
+  std::string target;
+
+ private:
+  DiscoveryProviderCompletionFn completion_ = nullptr;
+  void* context_ = nullptr;
+};
+
+struct SearchFixture {
+  fortis::testing::TemporaryKv store;
+  std::unique_ptr<DiscoveryWorkspace> workspace = std::make_unique<DiscoveryWorkspace>();
+  DiscoveryCache cache{&store.kv, workspace->kv_scratch, sizeof(workspace->kv_scratch), nullptr};
+  std::unique_ptr<TokenSearchState, decltype(&DestroyTokenSearchState)> state{
+      CreateTokenSearchState(), DestroyTokenSearchState};
+  FakeSearchUpstream upstream;
+  fortis::http::HttpResponseHandoff handoff;
+  fortis::http::HttpRouter router;
+  DiscoveryRouteContext context{.workspace = workspace.get(), .handoff = &handoff, .search = state.get()};
+
+  SearchFixture() {
+    workspace->cache = &cache;
+    Require(handoff.Start(), "start response handoff");
+    router.SetResponseHandoff(&handoff);
+    Require(RegisterTokenSearchRoute(router, &context, upstream), "register an independent search route");
+  }
+  ~SearchFixture() { handoff.Stop(); }
+};
+
+fortis::base::FileDescriptor RequestSearch(SearchFixture& fixture, const char* token) {
+  int sockets[2];
+  Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "create HTTP socket pair");
+  fortis::base::FileDescriptor server(sockets[0]), peer(sockets[1]);
+  const timeval timeout{3, 0};
+  Require(setsockopt(peer.get(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0,
+          "bound the response read");
+  const std::string request =
+      std::string("GET /v1/networks/solana/tokens/search?q=test+asset HTTP/1.1\r\nHost: local\r\n") +
+      "Authorization: Bearer " + token + "\r\n\r\n";
+  Require(send(peer.get(), request.data(), request.size(), 0) == static_cast<ssize_t>(request.size()),
+          "send the search request");
+  if (fixture.router.Dispatch(server.get(), "127.0.0.1")) (void)server.release();
+  return peer;
+}
+
+std::string ReadSearchResponse(const fortis::base::FileDescriptor& peer) {
+  std::string output;
+  char bytes[1024];
+  ssize_t count;
+  while ((count = recv(peer.get(), bytes, sizeof(bytes), 0)) > 0)
+    output.append(bytes, static_cast<size_t>(count));
+  Require(count == 0, "read the complete response");
+  return output;
+}
+
+void CheckIndependentSearches() {
+  fortis::testing::TemporaryDirectory auth_directory;
+  fortis::storage::RuntimeKvSetDirectory(auth_directory.path());
+  auto* auth_kv = fortis::storage::RuntimeKvStore();
+  Require(auth_kv != nullptr, "open the development credential store");
+  fortis::auth::DeviceAuthStore auth(auth_kv);
+  fortis::auth::DeviceCredentials credentials;
+  Require(auth.EnrollDevelopment(fortis::auth::DevicePlatform::Ios, "1.0", 3,
+                                fortis::base::SystemClock().NowMs(), 3600000, &credentials),
+          "enroll a synthetic device");
+
+  SearchFixture first, second;
+  const auto a = RequestSearch(first, credentials.token);
+  const auto joined = RequestSearch(first, credentials.token);
+  const auto b = RequestSearch(second, credentials.token);
+  Require(first.upstream.submissions == 1 && second.upstream.submissions == 1 &&
+              first.upstream.target == "/tokens/v2/search?query=test%20asset" &&
+              second.upstream.target == first.upstream.target,
+          "same-key requests coalesce within one route instance");
+
+  second.upstream.Complete({.http_status = 200},
+      R"([{"id":"22222222222222222222222222222222","symbol":"SECOND","name":"Second","decimals":6},{"id":"11111111111111111111111111111111","symbol":"FIRST","name":"First","decimals":6,"isVerified":true}])");
+  const auto success = ReadSearchResponse(b);
+  const auto first_symbol = success.find("\"symbol\":\"FIRST\"");
+  const auto second_symbol = success.find("\"symbol\":\"SECOND\"");
+  Require(success.starts_with("HTTP/1.1 200 ") && second_symbol != std::string::npos &&
+              first_symbol < second_symbol && success.find("\"hit\":false") != std::string::npos,
+          "Jupiter completion ranks verified results and serves only its own waiters");
+  first.upstream.Complete({.retry_after_ms = 2000, .lane_rejected = true}, {});
+  Require(ReadSearchResponse(a).starts_with("HTTP/1.1 429 ") &&
+              ReadSearchResponse(joined).starts_with("HTTP/1.1 429 "),
+          "lane refusal reaches both coalesced requests");
+  const auto cached = ReadSearchResponse(RequestSearch(second, credentials.token));
+  const auto refused = ReadSearchResponse(RequestSearch(first, credentials.token));
+  Require(cached.starts_with("HTTP/1.1 200 ") && cached.find("\"hit\":true") != std::string::npos &&
+              refused.starts_with("HTTP/1.1 429 ") &&
+              first.upstream.submissions == 1 && second.upstream.submissions == 1,
+          "a cached result and a replayed refusal stay in their own stores");
+  auth_kv->Close();
+}
 
 int g_failures = 0;
 int g_checks = 0;
@@ -305,6 +431,7 @@ int main(int argc, char** argv) try {
   char empty_capacity[1]{};
   size_t empty_length = 0;
   check(!SearchCacheKey("base", "a", 1, empty_capacity, 0, &empty_length), "cache key", "zero capacity");
+  CheckIndependentSearches();
   free(out);
   printf("token search units: %d accepted terms, %d refusals, %d distinct keys; %d JSON answers, %d protobuf twins, "
          "%d protobuf refusals; %d checks, %d failures\n",

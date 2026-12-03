@@ -1,5 +1,6 @@
 #pragma once
 
+#include "coin_id_registry.h"
 #include "coingecko_price.h"
 #include "provider_runtime_config.h"
 #include "outbound_https.h"
@@ -10,10 +11,8 @@ namespace fortis::providers {
 
 /// Exact USD market mapping. Returns a static borrowed name, or null; no ticker inference.
 inline const char* KrakenUsdPair(std::string_view id) {
-  if (id == "tron") return "TRXUSD";
-  if (id == "avalanche-2") return "AVAXUSD";
-  if (id == "the-open-network") return "TONUSD";
-  return nullptr;
+  const auto* coin = FindCoinIdentity(id);
+  return coin ? coin->kraken_usd_pair : nullptr;
 }
 
 constexpr int64_t kKrakenMaxTradeAgeMs = 300'000;

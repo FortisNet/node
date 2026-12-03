@@ -111,16 +111,22 @@ struct ProviderExecutionAdapter::Impl {
   ProviderExecutionWakeFn wake_owner;
   void* wake_context;
   fortis::base::Mutex mutex;
-  fortis::base::ConditionVariable work_ready;
+  struct WorkQueue {
+    fortis::base::ConditionVariable ready;
+    size_t items[kProviderExecutionMaxJobs]{};
+    size_t head = 0;
+    size_t count = 0;
+  };
+  WorkQueue regular_work;
+  WorkQueue isolated_work;
   fortis::base::Thread workers[2];
+  fortis::base::Thread isolated_worker;
   size_t worker_count = 0;
   bool valid = false;
   bool stopping = false;
   bool joining = false;
   bool joined = true;
   uint64_t next_id = 1;
-  size_t queue_head = 0;
-  size_t queue_count = 0;
   size_t round_robin = 0;
   Job jobs[kProviderExecutionMaxJobs];
 
@@ -137,25 +143,32 @@ struct ProviderExecutionAdapter::Impl {
     valid = worker_count > 0;
     if (!valid) {
       stopping = true;
-      work_ready.Broadcast();
+      regular_work.ready.Broadcast();
     }
   }
 
   ~Impl() = default;
 
   static void* WorkerEntry(void* context) {
-    static_cast<Impl*>(context)->WorkerLoop();
+    auto& impl = *static_cast<Impl*>(context);
+    impl.WorkerLoop(impl.regular_work);
     return nullptr;
   }
 
-  void WorkerLoop() {
+  static void* IsolatedWorkerEntry(void* context) {
+    auto& impl = *static_cast<Impl*>(context);
+    impl.WorkerLoop(impl.isolated_work);
+    return nullptr;
+  }
+
+  void WorkerLoop(WorkQueue& queue) {
     for (;;) {
       fortis::base::UniqueLock lock(mutex);
-      while (queue_count == 0 && !stopping) work_ready.WaitLocked(mutex);
-      if (queue_count == 0 && stopping) return;
-      const size_t index = task_queue[queue_head];
-      queue_head = (queue_head + 1) % kProviderExecutionMaxJobs;
-      --queue_count;
+      while (queue.count == 0 && !stopping) queue.ready.WaitLocked(mutex);
+      if (queue.count == 0 && stopping) return;
+      const size_t index = queue.items[queue.head];
+      queue.head = (queue.head + 1) % kProviderExecutionMaxJobs;
+      --queue.count;
       Job* job = &jobs[index];
       if (job->state != State::kWorkerQueued) continue;
       job->state = State::kRunning;
@@ -196,17 +209,18 @@ struct ProviderExecutionAdapter::Impl {
 
   bool QueueTask(size_t index) {
     fortis::base::LockGuard lock(mutex);
-    if (queue_count >= kProviderExecutionMaxJobs ||
+    auto& queue = jobs[index].options.isolated_transport ? isolated_work : regular_work;
+    if (queue.count >= kProviderExecutionMaxJobs ||
         (jobs[index].state != State::kLaneQueued &&
          jobs[index].state != State::kRetryWait &&
          jobs[index].state != State::kPreparing)) {
       return false;
     }
-    const size_t tail = (queue_head + queue_count) % kProviderExecutionMaxJobs;
-    task_queue[tail] = index;
-    ++queue_count;
+    const size_t tail = (queue.head + queue.count) % kProviderExecutionMaxJobs;
+    queue.items[tail] = index;
+    ++queue.count;
     jobs[index].state = State::kWorkerQueued;
-    work_ready.Signal();
+    queue.ready.Signal();
     return true;
   }
 
@@ -469,7 +483,6 @@ struct ProviderExecutionAdapter::Impl {
     }
   }
 
-  size_t task_queue[kProviderExecutionMaxJobs]{};
 };
 
 ProviderExecutionAdapter::ProviderExecutionAdapter(std::unique_ptr<Impl, fortis::base::ObjectDeleter<Impl>> impl)
@@ -549,6 +562,11 @@ ProviderExecutionSubmission ProviderExecutionAdapter::Submit(
   }
   if (index == kProviderExecutionMaxJobs) {
     lock.Unlock();
+    result.status = ProviderExecutionSubmitStatus::kBusy;
+    return result;
+  }
+  if (options.isolated_transport && !impl_->isolated_worker.started() &&
+      !impl_->isolated_worker.StartEntry<Impl::IsolatedWorkerEntry>(impl_.get(), nullptr)) {
     result.status = ProviderExecutionSubmitStatus::kBusy;
     return result;
   }
@@ -831,7 +849,8 @@ void ProviderExecutionAdapter::BeginShutdown() {
       (job.abort_attempt).store(1, std::memory_order_release);
     }
   }
-  impl_->work_ready.Broadcast();
+  impl_->regular_work.ready.Broadcast();
+  impl_->isolated_work.ready.Broadcast();
   lock.Unlock();
   for (size_t i = 0; i < queued_count; ++i)
     impl_->lanes->CancelQueued(queued_lanes[i], queued_ids[i]);
@@ -852,6 +871,7 @@ void ProviderExecutionAdapter::JoinWorkers() {
   impl_->joining = true;
   lock.Unlock();
   for (size_t i = 0; i < impl_->worker_count; ++i) impl_->workers[i].Join();
+  if (impl_->isolated_worker.started()) impl_->isolated_worker.Join();
   lock.Lock();
   impl_->joined = true;
   impl_->joining = false;

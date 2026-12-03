@@ -70,6 +70,7 @@ struct Call {
 };
 
 struct Job {
+  TokenSearchState* owner = nullptr;
   bool used = false, background = false, partial = false, done = false;
   unsigned references = 0;
   size_t outstanding = 0;
@@ -89,6 +90,7 @@ struct Job {
 };
 
 struct DetailRefresh {
+  TokenSearchState* owner = nullptr;
   bool used = false;
   char key[kKeyBytes]{};
   char path[kDiscoveryMaxPathBytes]{};
@@ -130,19 +132,19 @@ struct Item {
 
 struct TokenSearchState {
   DiscoveryRouteContext* route = nullptr;
+  DiscoveryRequestSource* upstream = nullptr;
   JupiterRow rows[kDiscoveryTokens / 2];
   fortis::base::Mutex refs_mutex;
   Job jobs[kJobs];
   DetailRefresh refreshes[kDetailRefreshes];
   Catalog catalog;
   Item items[64];
+  char lowercase_addresses[kMaxItems][1100];
   char strings[64 * 1024];
   size_t strings_used = 0;
   uint8_t record[kRecordBytes];
   codec::BoundedJsonToken row_tokens[codec::kBoundedJsonMaxTokens];
 };
-
-TokenSearchState* g_search_state = nullptr;
 
 namespace {
 
@@ -161,8 +163,8 @@ void retain(TokenSearchState* state, Job* job) {
 
 void waiter_terminal(void* opaque, bool cancelled) {
   auto* waiter = static_cast<Waiter*>(opaque);
-  TokenSearchState* state = g_search_state;
   Job* job = waiter->job;
+  TokenSearchState* state = job->owner;
   if (cancelled) {
     fortis::base::LockGuard refs_lock(state->refs_mutex);
     waiter->cancelled = true;
@@ -434,7 +436,7 @@ void append_proto_string(OutBuffer& out, uint32_t field, const char* text, size_
                          bool sanitized) {
   if (!length) return;  // proto3 implicit presence: "" is not written
   if (!sanitized) { fortis::codec::proto_wire::PutBytes(out, field, text, length); return; }
-  static char converted[1024];
+  char converted[1024];
   const size_t used = codec::SanitizedToProtobufUtf8(text, length, converted, sizeof(converted));
   if (used == codec::kSanitizeFailed) { out.ok = false; return; }
   fortis::codec::proto_wire::PutBytes(out, field, converted, used);
@@ -502,9 +504,9 @@ http::HttpResponse internal_error() {
 // ── Item lists ──
 
 // dedupe() then slice(0, 20): `${network}:${address.toLowerCase()}`.
-size_t dedupe(Item* items, size_t count) {
-  static char lowered[kMaxItems][1100];
-  static size_t lengths[kMaxItems];
+size_t dedupe(TokenSearchState* state, Item* items, size_t count) {
+  auto& lowered = state->lowercase_addresses;
+  size_t lengths[kMaxItems];
   size_t kept = 0;
   for (size_t i = 0; i < count && kept < kMaxItems; ++i) {
     size_t length = 0;
@@ -561,7 +563,7 @@ bool build_coingecko(TokenSearchState* state, Job& job, Item* items, size_t* cou
   DiscoveryCache* cache = workspace->cache;
   const int64_t now = cache->Now();
   *count = 0;
-  static networks::TokenRef ref;
+  networks::TokenRef ref;
   for (size_t h = 0; h < job.hit_count; ++h) {
     if (job.details[h] != Detail::kReady) continue;
     char key[kKeyBytes];
@@ -801,7 +803,7 @@ bool chain_matches(const codec::BoundedJsonDocument& document, uint32_t index) {
   double value = 0;
   if (token->type == codec::BoundedJsonType::kNumber) return document.Number(index, &value) && value == 4663;
   if (token->type != codec::BoundedJsonType::kString) return false;
-  static char text[256], scratch[260];
+  char text[256], scratch[260];
   size_t length = 0;
   if (!document.DecodeString(index, text, sizeof(text), &length)) return false;
   return hb::NumberFromText(text, length, scratch, sizeof(scratch)) == 4663;
@@ -826,7 +828,7 @@ bool parse_catalog(Catalog& catalog, const codec::BoundedJsonDocument& document)
         catalog_text(catalog, document, raw, "tokenSymbol", 32, &asset.symbol, &asset.symbol_length) &&
         catalog_text(catalog, document, raw, "tokenName", 160, &asset.name, &asset.name_length);
     const uint32_t current = document.FindObjectValue(raw, "currentMultiplier");
-    static char decimal[512];
+    char decimal[512];
     size_t decimal_length = 0;
     const bool multiplier_ok = current != codec::kBoundedJsonNoToken &&
         document.token(current)->type == codec::BoundedJsonType::kString &&
@@ -898,7 +900,7 @@ bool build_robinhood(TokenSearchState* state, const Job& job, Item* items, size_
   Catalog& catalog = state->catalog;
   DiscoveryWorkspace* workspace = state->route->workspace;
   *count = 0;
-  static char lowered[2048];
+  char lowered[2048];
   for (size_t i = 0; i < catalog.count && *count < kMaxItems; ++i) {
     const CatalogAsset& asset = catalog.assets[i];
     if (!asset.active) continue;
@@ -957,7 +959,7 @@ void finish(TokenSearchState* state, Job& job, Item* items, size_t count) {
   job.done = true;
   DiscoveryWorkspace* workspace = state->route->workspace;
   DiscoveryCache* cache = workspace->cache;
-  count = dedupe(items, count);
+  count = dedupe(state, items, count);
   size_t length = 0;
   if (!job.partial && write_record(state, items, count, &length))
     cache->Write(job.cache_key, kDiscoveryTtlSearch, cache->Now(), state->record, length, nullptr);
@@ -1012,7 +1014,7 @@ bool submit(TokenSearchState* state, Job& job, Call& call, DiscoveryUpstream ups
   ++job.outstanding;
   uint64_t request_id = 0;
   // HttpClient.json retries a 2xx it cannot parse (three attempts).
-  if (!state->route->owner->Submit(upstream, path, DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs,
+  if (!state->upstream->Submit(upstream, path, DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs,
                                    false, provider_complete, &call, &request_id, true)) {
     --job.outstanding;
     release(state, &job);
@@ -1136,11 +1138,12 @@ void start_details(TokenSearchState* state, Job& job) {
           if (!candidate.used && !refresh) refresh = &candidate;
         }
         if (refresh) {
+          refresh->owner = state;
           refresh->used = true;
           snprintf(refresh->key, sizeof(refresh->key), "%s", key);
           detail_path(job.hits[h], job.hit_lengths[h], refresh->path, sizeof(refresh->path));
           uint64_t id = 0;
-          if (!state->route->owner->Submit(DiscoveryUpstream::kCoinGecko, refresh->path,
+          if (!state->upstream->Submit(DiscoveryUpstream::kCoinGecko, refresh->path,
                   DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs, false,
                   detail_refresh_complete, refresh, &id, true)) refresh->used = false;
         }
@@ -1149,7 +1152,7 @@ void start_details(TokenSearchState* state, Job& job) {
     }
     int replay = 0;
     if (cache->MissReplay(key, now, &replay)) { job.details[h] = Detail::kFailed; job.partial = true; continue; }
-    static char path[kDiscoveryMaxPathBytes];
+    char path[kDiscoveryMaxPathBytes];
     detail_path(job.hits[h], job.hit_lengths[h], path, sizeof(path));
     Call& call = job.calls[1 + h];
     call.job = &job; call.kind = CallKind::kDetail; call.hit = static_cast<uint8_t>(h);
@@ -1163,9 +1166,9 @@ void start_details(TokenSearchState* state, Job& job) {
 
 void provider_complete(void* opaque, const DiscoveryProviderResult& result,
                        const unsigned char* body, size_t length) {
-  TokenSearchState* state = g_search_state;
   auto* call = static_cast<Call*>(opaque);
   Job& job = *call->job;
+  TokenSearchState* state = job.owner;
   DiscoveryWorkspace* workspace = state->route->workspace;
   fortis::base::UniqueLock lock(workspace->mutex);
   --job.outstanding;
@@ -1241,8 +1244,8 @@ void provider_complete(void* opaque, const DiscoveryProviderResult& result,
 
 void detail_refresh_complete(void* opaque, const DiscoveryProviderResult& result,
                              const unsigned char* body, size_t length) {
-  TokenSearchState* state = g_search_state;
   auto* refresh = static_cast<DetailRefresh*>(opaque);
+  TokenSearchState* state = refresh->owner;
   DiscoveryWorkspace* workspace = state->route->workspace;
   fortis::base::LockGuard lock(workspace->mutex);
   if (!store_detail(workspace, refresh->key, result, body, length))
@@ -1255,7 +1258,7 @@ void detail_refresh_complete(void* opaque, const DiscoveryProviderResult& result
 // reference. Synchronous answers (no platform, a cached catalog) finish here.
 void start(TokenSearchState* state, Job& job) {
   DiscoveryWorkspace* workspace = state->route->workspace;
-  static char path[kDiscoveryMaxPathBytes];
+  char path[kDiscoveryMaxPathBytes];
   OutBuffer out{reinterpret_cast<uint8_t*>(path), sizeof(path) - 1};
   Call& call = job.calls[0];
   call.job = &job;
@@ -1304,6 +1307,7 @@ Job* acquire_job(TokenSearchState* state) {
   Job* found = nullptr;
   for (Job& job : state->jobs) if (!job.used) { found = &job; break; }
   if (found) {
+    found->owner = state;
     found->used = true; found->references = 1; found->background = false; found->partial = false;
     found->done = false;
     found->outstanding = 0; found->waiter_count = 0; found->hit_count = 0;
@@ -1510,7 +1514,7 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
   const int64_t now = cache->Now();
   const DiscoveryCacheEntry entry = cache->Read(cache_key, now);
   if (entry.state == DiscoveryCacheState::kFresh || entry.state == DiscoveryCacheState::kStale) {
-    static Item items[kMaxItems];
+    auto& items = state->items;
     size_t count = 0;
     http::HttpResponse response{};
     if (read_record(entry.body, entry.body_length, items, &count)) {
@@ -1523,8 +1527,11 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
       WriteHttpResponse(client, response, head);
       if (entry.state == DiscoveryCacheState::kStale && cache->AllowRevalidate(cache_key, now)) {
         bool refreshing = false;
-        for (const Job& job : state->jobs)
-          refreshing = refreshing || (job.used && job.background && strcmp(job.cache_key, cache_key) == 0);
+        {
+          fortis::base::LockGuard refs_lock(state->refs_mutex);
+          for (const Job& job : state->jobs)
+            refreshing = refreshing || (job.used && job.background && strcmp(job.cache_key, cache_key) == 0);
+        }
         Job* job = refreshing ? nullptr : acquire_job(state);
         if (job) {
           job->background = true;
@@ -1555,10 +1562,17 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
   }
   // A search already in flight for this key answers this request too.
   Job* job = nullptr;
-  for (Job& candidate : state->jobs)
-    if (candidate.used && !candidate.background && !candidate.done &&
-        candidate.waiter_count < kWaiters &&
-        strcmp(candidate.cache_key, cache_key) == 0) { job = &candidate; retain(state, job); break; }
+  {
+    fortis::base::LockGuard refs_lock(state->refs_mutex);
+    for (Job& candidate : state->jobs) {
+      if (candidate.used && !candidate.background && !candidate.done &&
+          candidate.waiter_count < kWaiters && strcmp(candidate.cache_key, cache_key) == 0) {
+        job = &candidate;
+        ++job->references;
+        break;
+      }
+    }
+  }
   const bool joined = job != nullptr;
   if (!job) job = acquire_job(state);
   if (!job) {
@@ -1649,17 +1663,17 @@ TokenSearchState* CreateTokenSearchState() {
 }
 
 void DestroyTokenSearchState(TokenSearchState* state) {
-  if (!state) return;
-  if (g_search_state == state) g_search_state = nullptr;
   fortis::base::Delete(state);
 }
 
-bool RegisterTokenSearchRoute(http::HttpRouter& router, DiscoveryRouteContext* context) {
-  if (!context || !context->owner || !context->workspace || !context->handoff ||
-      !context->search || g_search_state) return false;
+bool RegisterTokenSearchRoute(http::HttpRouter& router, DiscoveryRouteContext* context,
+                              DiscoveryRequestSource& upstream) {
+  if (!context || !context->workspace || !context->handoff ||
+      !context->search || context->search->route) return false;
+  if (!router.Add("GET", "/v1/networks/:network/tokens/search", handle, context)) return false;
   context->search->route = context;
-  g_search_state = context->search;
-  return router.Add("GET", "/v1/networks/:network/tokens/search", handle, context);
+  context->search->upstream = &upstream;
+  return true;
 }
 
 }  // namespace fortis::discovery

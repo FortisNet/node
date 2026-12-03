@@ -25,8 +25,8 @@ struct PriceHistoryRouteSeams {
 
 struct PriceHistoryRouteContext {
   fortis::prices::PriceSeriesStore* series = nullptr;
-  PriceHistoryBackfillOwner* owner = nullptr;
-  OhlcProviderOwner* ohlc_owner = nullptr;
+  HistoryGapSource* owner = nullptr;
+  OhlcRequestSource* ohlc_owner = nullptr;
   fortis::storage::KvStore* kv = nullptr;
   http::HttpResponseHandoff* handoff = nullptr;
   // NativeConfig::attestation_required, applied by the shared device policy.
@@ -42,11 +42,16 @@ bool StartPriceHistoryBatchDriver(PriceHistoryRouteContext* context);
 void StopPriceHistoryBatchDriver();
 void SweepExpiredPriceHistoryPolicy(const PriceHistoryRouteContext* context);
 
+// Registers the GET routes. Cached series reads need only the store. The
+// full service supplies the asynchronous owners for backfill and provider OHLC.
+bool RegisterPriceHistoryReadRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context);
+
 // Registers GET /v1/prices/history, GET /v1/prices/ohlc and the batch
 // POST /v1/prices/history (HEAD uses the router fallback). The batch driver
 // must be running and context->handoff set. On false the router may hold
 // some of the three routes, so the caller must not serve with it.
-bool RegisterPriceHistoryRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context);
+bool RegisterPriceHistoryRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context,
+                                OhlcProviderOwner& ohlc_owner);
 // The POST route alone; RegisterPriceHistoryRoutes calls it.
 bool RegisterPriceHistoryBatchRoute(http::HttpRouter& router, PriceHistoryRouteContext* context);
 

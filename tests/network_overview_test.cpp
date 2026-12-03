@@ -162,6 +162,42 @@ void trending(const tj::Value* rows, size_t* checked) {
   }
 }
 
+void native_trending_projection() {
+  chains::Network network;
+  if (!network_for("base", &network, nullptr)) {
+    fail("trending projection", "base not configured");
+    return;
+  }
+  constexpr char fixture[] = R"({
+    "data":[
+      {"attributes":{"market_cap_usd":"5"},"relationships":{"base_token":{"data":{"id":"token"}}}},
+      {"attributes":{"market_cap_usd":"6"},"relationships":{"base_token":{"data":{"id":"token"}}}},
+      {"attributes":{"market_cap_usd":"-1"},"relationships":{"base_token":{"data":{"id":"invalid"}}}}
+    ],
+    "included":[
+      {"type":"token","id":"token","attributes":{"address":"0x11","name":"First","symbol":"old","decimals":6}},
+      {"type":"token","id":"token","attributes":{"address":"0x22","name":"Latest","symbol":"straße","decimals":6,
+       "coingecko_coin_id":"İSTANBUL","image_url":"http://example.invalid/logo.png"}},
+      {"type":"token","id":"invalid","attributes":{"address":"0x33","name":"Invalid","symbol":"bad","decimals":6}}
+    ]})";
+  tj::Arena arena = tj::GrowingArena(1 << 20);
+  const auto* input = tj::Parse(arena, reinterpret_cast<const uint8_t*>(fixture), sizeof(fixture) - 1);
+  tj::Value* rows = nullptr;
+  if (!input || !address::OverviewProjectTrending(network, input, arena, &rows) ||
+      !tj::IsArray(rows) || rows->count != 1) {
+    fail("trending projection", "deduplicate valid rows and drop invalid market cap");
+  } else {
+    const auto* row = rows->items[0];
+    const auto* logo = tj::Get(row, "logoUrl");
+    if (!tj::StringEquals(tj::Get(row, "address"), "0x22") ||
+        !tj::StringEquals(tj::Get(row, "symbol"), "STRAßE") ||
+        !tj::StringEquals(tj::Get(row, "coinGeckoId"), "İstanbul") ||
+        !logo || logo->type != tj::Type::kNull)
+      fail("trending projection", "last token record, ASCII case or HTTPS-only logo");
+  }
+  tj::FreeArena(arena);
+}
+
 int hex_digit(char c) { return c <= '9' ? c - '0' : c - 'a' + 10; }
 
 void protobuf(const tj::Value* rows, size_t* checked) {
@@ -225,6 +261,7 @@ int main(int argc, char** argv) {
   addresses(tj::Get(units, "addresses"), &counts[0]);
   news(tj::Get(units, "news"), &counts[1]);
   trending(tj::Get(units, "trending"), &counts[2]);
+  native_trending_projection();
   protobuf(tj::Get(units, "protobuf"), &counts[3]);
   printf("network overview units: addresses %zu, news %zu, trending %zu, protobuf %zu; %d failure(s)\n", counts[0],
          counts[1], counts[2], counts[3], failures);

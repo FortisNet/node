@@ -1,4 +1,5 @@
 #include "coingecko_request.h"
+#include "coin_id_registry.h"
 
 #include "bounded_json.h"
 #include "price_id_parser.h"
@@ -92,10 +93,13 @@ CoinGeckoSpotRequestError BuildCoinGeckoSpotRequest(
 
   char normalized[100][101]{};
   size_t lengths[100]{};
+  const char* upstream_ids[100]{};
   size_t ids_length = 0;
   for (size_t i = 0; i < id_count; ++i) {
     if (!normalize_slug(ids[i], normalized[i], &lengths[i]))
       return CoinGeckoSpotRequestError::kInvalidArguments;
+    upstream_ids[i] = CoinGeckoIdForCoin(normalized[i]);
+    lengths[i] = strlen(upstream_ids[i]);
     const size_t separator = i ? sizeof(kBetweenIds) - 1 : 0;
     if (ids_length > SIZE_MAX - separator - lengths[i])
       return CoinGeckoSpotRequestError::kBufferTooSmall;
@@ -104,8 +108,7 @@ CoinGeckoSpotRequestError BuildCoinGeckoSpotRequest(
   const size_t prefix_length = sizeof(kPrefix) - 1;
   const size_t suffix_length = sizeof(kSuffix) - 1;
   const size_t fields_length = sizeof(kFields) - 1;
-  const size_t observation_length = config.price_snapshot_enabled &&
-      strcmp(fiat, "usd") == 0 ? sizeof(kObservationField) - 1 : 0;
+  constexpr size_t observation_length = sizeof(kObservationField) - 1;
   if (ids_length > SIZE_MAX - prefix_length - suffix_length - fiat_length -
           fields_length - observation_length)
     return CoinGeckoSpotRequestError::kBufferTooSmall;
@@ -130,7 +133,7 @@ CoinGeckoSpotRequestError BuildCoinGeckoSpotRequest(
   append(path_storage, &cursor, kPrefix, prefix_length);
   for (size_t i = 0; i < id_count; ++i) {
     if (i) append(path_storage, &cursor, kBetweenIds, sizeof(kBetweenIds) - 1);
-    append(path_storage, &cursor, normalized[i], lengths[i]);
+    append(path_storage, &cursor, upstream_ids[i], lengths[i]);
   }
   append(path_storage, &cursor, kSuffix, suffix_length);
   append(path_storage, &cursor, fiat, fiat_length);

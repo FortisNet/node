@@ -29,6 +29,8 @@ Recorded native differences (asserted, not ignored):
     compared, the body as {"error":"URI_TOO_LONG"} (fastify-errors).
 Usage: token_routes_test.py <binary>
 """
+from quote_contract_expectations import retarget
+
 import json
 import math
 import os
@@ -273,7 +275,7 @@ class Server:
 
 def json_or_none(data):
     try:
-        return json.loads(data)
+        return retarget(json.loads(data))
     except (ValueError, UnicodeDecodeError):
         return None
 

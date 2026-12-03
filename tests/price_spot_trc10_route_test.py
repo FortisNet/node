@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Replay the frozen TypeScript TronScan TRC-10 route contract over local TLS."""
+from quote_contract_expectations import retarget
+
 import json
 import os
 from pathlib import Path
@@ -170,7 +172,7 @@ def stop(process):
 
 
 def main(binary):
-    fixture = json.loads(FIXTURE.read_text())
+    fixture = retarget(json.loads(FIXTURE.read_text()))
     cases = fixture["cases"]
     fixture_call_index = 0
     with tempfile.TemporaryDirectory(prefix="native-tronscan-route-") as temp:

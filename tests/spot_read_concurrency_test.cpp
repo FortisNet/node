@@ -46,6 +46,7 @@
 
 #include <atomic>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -785,6 +786,73 @@ void* stop_owner_thread(void* opaque) {
 std::string cold_path(int index) { return "/v1/prices?ids=cold-" + std::to_string(index); }
 
 
+void hot_burst_under_held_lock(PriceSpotCache& cache) {
+  constexpr size_t count = 12;
+  constexpr char path[] = "/v1/prices?ids=solana";
+  SetPriceSpotRouteDeadlinesForTest(5000, 2300);
+  const int connections = g.hole->accepted.load();
+  Pending pending[count];
+  for (size_t i = 0; i < count; ++i)
+    start_spot(i == count - 1 ? "HEAD" : "GET", path, read_headers(kTokenB, "application/json"), &pending[i]);
+  for (auto& read : pending) {
+    require(returned_within(&read, 1500), "hot caller leaves handler");
+    require(!readable_within(read.peer, 0), "hot caller joins the pending response");
+  }
+  require(g.owner->active_request_count() == 1 && slots_are(0, count),
+          "twelve HTTP callers share one owner slot");
+  require(eventually([&] { return g.hole->accepted.load() == connections + 1; }, 1500),
+          "the entire burst starts one provider connection");
+  const Reply refused = spot_within("GET", "/v1/prices?ids=isolated-cold",
+      read_headers(kTokenB, "application/json"), "spot wait budget refuses immediately");
+  require_refusal(refused, 503, "{\"error\":\"UNAVAILABLE\"}", false, kAnyRemaining);
+  require(refused.header("retry-after") == "1", "overload preserves Retry-After");
+  require_cached(spot_within("GET", kCachedPath, read_headers(kTokenB, "application/json"),
+      "cached spot bypasses saturated provider wait slots"), false, false);
+  int reserved[4][2];
+  uint64_t tokens[4]{};
+  for (size_t i = 0; i < std::size(reserved); ++i) {
+    require(socketpair(AF_UNIX, SOCK_STREAM, 0, reserved[i]) == 0, "other route socket pair");
+    require(g.handoff->Reserve(reserved[i][0], false, 30000, &tokens[i]),
+            "other routes retain four response slots");
+  }
+  for (size_t i = 0; i < std::size(reserved); ++i) {
+    require(g.handoff->Complete(tokens[i], JsonResponse(200, "OK", "{}")), "other route completes");
+    require(parse(read_all(reserved[i][1])).status == 200, "other route receives reply");
+    close(reserved[i][1]);
+  }
+  close(pending[0].peer);
+  pthread_join(pending[0].thread, nullptr);
+  require(eventually([] { return slots_are(1, count - 1); }, 1000), "a disconnected caller leaves the group alive");
+  pthread_mutex_lock(&g_accounting.mutex);
+  ++g_accounting.unreported;
+  pthread_mutex_unlock(&g_accounting.mutex);
+
+  // Kraken publishes a usable sample while the primary is still stalled.
+  const int64_t now = wall_ms();
+  const PriceSpotQuoteInput backup{"solana", 135.25, 0, 0, false, false, now, 0, now};
+  require(cache.StoreSourceQuotes("kraken", &backup, 1, now), "publish an independent Kraken quote");
+  std::string body;
+  std::set<std::string> quotas;
+  for (size_t i = 1; i < count; ++i) {
+    const Reply reply = finish_within(&pending[i], 3500, "hot caller gets the backup");
+    if (i == 1) body = reply.body;
+    require_prices(reply, i == count - 1, false, body);
+    require(quotas.insert(reply.header("x-rate-limit-remaining")).second, "each caller retains its own quota headers");
+  }
+  require(body.find("\"price\":135.25") != std::string::npos &&
+              body.find("\"source\":\"kraken\"") != std::string::npos &&
+              body.find("\"stale\":false") != std::string::npos &&
+              body.find("\"missing\":[]") != std::string::npos, "fresh Kraken price in the mobile response");
+  require(eventually([] { return slot_references().empty() && g.owner->active_request_count() == 0; }, 1500),
+          "the group releases every reference");
+  const Reply cached = spot_within("GET", path, read_headers(kTokenB, "application/json"), "cached Kraken spot");
+  require_prices(cached, false, false, body);
+  require(g.hole->accepted.load() == connections + 1, "hot followers and the later cached read start no other fetch");
+  SetPriceSpotRouteDeadlinesForTest(kSpotProviderOwnerMaxDeadlineMs, kSpotProviderOwnerMaxDeadlineMs - 1000);
+  puts("hot burst: one owner slot and one provider call; four handoffs stayed available to other routes; "
+       "cached reads and surviving callers received fresh prices");
+}
+
 void owner_lifecycle_under_held_lock() {
   const char* json = "application/json";
   const std::string unavailable = "{\"error\":\"UNAVAILABLE\"}";
@@ -837,7 +905,7 @@ void owner_lifecycle_under_held_lock() {
   require(returned_within(&eighth, 2000) &&
               eventually([] { return g.owner->active_request_count() == kSpotProviderOwnerMaxRequests; }, 2000),
           "the owner is full");
-  require_refusal(spot_within("GET", kCachedPath, read_headers(kTokenB, json), "owner-full read answers"), 503,
+  require_refusal(spot_within("GET", "/v1/prices?ids=isolated-cold", read_headers(kTokenB, json), "owner-full read answers"), 503,
                   unavailable.c_str(), false, kAnyRemaining);
   require(slots_are(1, 7), "the refused read released its slot");
 
@@ -855,7 +923,7 @@ void owner_lifecycle_under_held_lock() {
     }
   }
   require(filled == HttpResponseHandoff::kCapacity - 7, "nine filler reservations fill the handoff");
-  require_refusal(spot_within("HEAD", kCachedPath, read_headers(kTokenB, json), "handoff-full read answers"), 503,
+  require_refusal(spot_within("HEAD", "/v1/prices?ids=isolated-cold", read_headers(kTokenB, json), "handoff-full read answers"), 503,
                   unavailable.c_str(), true, kAnyRemaining);
   require(slots_are(1, 7), "the unreserved read released both its references");
   for (size_t i = 0; i < filled; ++i) {
@@ -893,7 +961,7 @@ void owner_lifecycle_under_held_lock() {
 
   // A stopped owner refuses the submission: 503 UNAVAILABLE through the
   // reservation, and the slot is released by both paths.
-  require_refusal(spot_within("GET", kCachedPath, read_headers(kTokenB, json), "stopped-owner read answers"), 503,
+  require_refusal(spot_within("GET", "/v1/prices?ids=isolated-cold", read_headers(kTokenB, json), "stopped-owner read answers"), 503,
                   unavailable.c_str(), false, kAnyRemaining);
   require(eventually([] { return slot_references().empty(); }, 2000), "stopped-owner slot released");
   printf("owner lifecycle under the held lock: 8 cold reads reserved and left their handlers; owner deadline 200 "
@@ -903,7 +971,7 @@ void owner_lifecycle_under_held_lock() {
          g.hole->accepted.load());
 }
 
-void test_under_held_lock(KvRacer& racer, Gate& holder) {
+void test_under_held_lock(KvRacer& racer, Gate& holder, PriceSpotCache& cache) {
   Pending held;
   start(g.router, "GET", "/v1/slow", "", &held);
   require(eventually([&] { return holder.entered.load() >= 1; }, 5000), "slow locked route entered");
@@ -924,6 +992,7 @@ void test_under_held_lock(KvRacer& racer, Gate& holder) {
 
   cached_reads_under_held_lock(racer);
   policy_under_held_lock();
+  hot_burst_under_held_lock(cache);
   owner_lifecycle_under_held_lock();
 
   // The controls are still waiting on the lock the slow route holds.
@@ -951,7 +1020,7 @@ void test_under_held_lock(KvRacer& racer, Gate& holder) {
 void test_handoff_stopped() {
   // A stopped handoff cannot reserve: the handler answers 503 itself.
   g.handoff->Stop();
-  require_refusal(spot_within("GET", kCachedPath, read_headers(kTokenA, "application/json"),
+  require_refusal(spot_within("GET", "/v1/prices?ids=isolated-cold", read_headers(kTokenA, "application/json"),
                               "stopped-handoff read answers"),
                   503, "{\"error\":\"UNAVAILABLE\"}", false, kAnyRemaining);
   require(slot_references().empty(), "stopped-handoff slot released");
@@ -979,19 +1048,19 @@ void test_accounting() {
   pthread_mutex_unlock(&g_accounting.mutex);
   require(counted == dispatched, "Prometheus counted every spot dispatch (GET and HEAD)");
   // Reserved replies are recorded at dispatch as accepted (no status); only
-  // the handoff-full and stopped-handoff refusals are 5xx at dispatch.
-  require(errors == 2, "the two unreserved 503s are the only dispatch-time spot errors");
+  // the spot wait limit, handoff-full and stopped-handoff refusals are 5xx at dispatch.
+  require(errors == 3, "the three unreserved 503s are the only dispatch-time spot errors");
   // The hook is keyed by template only, so the POST /v1/prices control (its
   // 202) reports under "/v1/prices" too. The disconnected read is never
   // reported; every other dispatch exactly once, reserved ones by the writer.
   require(statuses[202] == 1 && hooked == dispatched - unreported + 1,
           "the completion hook saw every spot dispatch once, plus the POST control");
-  require(statuses[504] == 1 && statuses[503] == 10 && statuses[429] == 2,
-          "terminal statuses: one 504, ten 503 (2 unavailable + 6 shutdown + stopped owner + stopped handoff), "
+  require(statuses[504] == 1 && statuses[503] == 11 && statuses[429] == 2,
+          "terminal statuses: one 504, eleven 503 (3 unavailable + 6 shutdown + stopped owner + stopped handoff), "
           "two 429");
   require(untagged == 0, "every spot 200 carried its authenticated device");
   printf("accounting: %llu spot dispatches counted by Prometheus; the completion hook saw each once except the "
-         "disconnected one (%llu 200s, each device-tagged; %llu 503, %llu 504), 2 dispatch-time 5xx\n",
+         "disconnected one (%llu 200s, each device-tagged; %llu 503, %llu 504), 3 dispatch-time 5xx\n",
          counted, static_cast<unsigned long long>(statuses[200]), static_cast<unsigned long long>(statuses[503]),
          static_cast<unsigned long long>(statuses[504]));
 }
@@ -1053,7 +1122,7 @@ int main(int argc, char** argv) try {
   router.SetResponseHandoff(&handoff);
   router.SetCompletionHook(completion_hook, nullptr);
   Gate holder;
-  PriceSpotRouteContext route{&owner, &handoff, false};
+  PriceSpotRouteContext route{&owner, &handoff, false, &cache};
   require(router.Add("GET", "/v1/slow", gated_response, &holder), "slow route");
   require(RegisterPriceSpotRoute(router, &route), "spot route");
   require(router.Add("POST", "/v1/prices", immediate_response) &&
@@ -1096,7 +1165,7 @@ int main(int argc, char** argv) try {
   require(pthread_create(&race_thread, nullptr, kv_race_thread, &racer) == 0, "racer starts");
   test_reads_during_churn(racer);
   test_rotation_during_read();
-  test_under_held_lock(racer, holder);
+  test_under_held_lock(racer, holder, cache);
   racer.stop.store(true);
   pthread_join(race_thread, nullptr);
   test_handoff_stopped();

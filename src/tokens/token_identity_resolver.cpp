@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 namespace tj = fortis::codec::tj;
 namespace fortis::tokens::token_facts {
@@ -36,6 +37,25 @@ void apply_resolution(const Value* value, Resolution* resolution) {
   else if (tj::StringEquals(source, "ref")) resolution->source = ResolutionSource::kRef;
   else if (tj::StringEquals(source, "hint")) resolution->source = ResolutionSource::kHint;
   resolution->ambiguous = tj::Get(value, "ambiguous") && tj::Get(value, "ambiguous")->type == tj::Type::kTrue;
+}
+
+bool address_matches(const Value* address, const char* expected) {
+  if (!tj::IsString(address) || address->length != strlen(expected)) return false;
+  if (address->length == 42 && strncmp(expected, "0x", 2) == 0)
+    return strncasecmp(address->text, expected, address->length) == 0;
+  return memcmp(address->text, expected, address->length) == 0;
+}
+
+bool contract_response_matches(const Value* info, const char* platform, const char* address) {
+  const Value* platforms = tj::Get(info, "platforms");
+  const Value* mapped = tj::Get(platforms, platform);
+  if (mapped && !address_matches(mapped, address)) return false;
+  const Value* primary = tj::Get(info, "asset_platform_id");
+  const Value* returned = tj::Get(info, "contract_address");
+  if (tj::IsString(primary) && !tj::StringEquals(primary, platform)) return mapped != nullptr;
+  // The request itself is bound to the exact platform and address. Some
+  // replies omit echoes. Any supplied address must agree with that binding.
+  return !returned || address_matches(returned, address);
 }
 
 bool hint_valid(const char* text, size_t length) {
@@ -92,6 +112,10 @@ bool TokenIdentityResolver::ResolveLive(const networks::TokenNetwork& network, c
   }
   Value* info = nullptr;
   if (!provider_.Contract(a, platform, ref.address, &info)) return false;
+  if (!contract_response_matches(info, platform, ref.address)) {
+    *out = resolution_json(a, nullptr, ResolutionSource::kNone, false);
+    return *out != nullptr;
+  }
   const Value* id = tj::Get(info, "id");
   if (!tj::IsString(id) || id->length == 0 || id->length >= kCoinIdBytes) {
     *out = resolution_json(a, nullptr, ResolutionSource::kNone, false);

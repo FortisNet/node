@@ -156,14 +156,13 @@ def release_isolation(release_test: str, release_object: str, seam_object: str, 
         assert name in server_symbols, name
     for text in (b"playintegrity.googleapis.com", b"oauth2.googleapis.com"):
         assert text in server_bytes, text
-    # ...and never the seam: no seam type, and the only allow_test_loopback
-    # is provider_http_bridge's own (runtime-gated) one.
-    assert "PlayIntegrityGoogleTestSeam" not in server_symbols
-    bridge = symbols(str(ROOT / "build/provider_http_bridge.o")).count("allow_test_loopback(")
-    assert server_symbols.count("allow_test_loopback(void*, unsigned int)") == bridge == 1
+    # Both the Play seam and the provider HTTP bridge belong to test builds.
+    for name in ("allow_test_loopback", "PlayIntegrityGoogleTestSeam"):
+        assert name not in server_symbols, name
     makefile = (ROOT / "Makefile").read_text()
     assert re.search(r"^PLAY_INTEGRITY_OBJECTS = build/play_integrity\.o "
-                     r"build/play_integrity_google\.o build/play_integrity_enrollment\.o$",
+                     r"build/play_integrity_google\.o build/play_integrity_enrollment\.o "
+                     r"build/play_integrity_replay\.o$",
                      makefile, re.M)
     # The guest's source list is sources.mk, which its build includes.
     uk = (ROOT / "sources.mk").read_text()

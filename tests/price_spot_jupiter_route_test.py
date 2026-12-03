@@ -8,6 +8,8 @@ provider calls it caused. Segments map to processes: "cold" starts an empty KV,
 "restart" reopens the same KV, "expired" reopens it with the clock advanced
 past every envelope, "protobuf" and "keyed" start fresh KVs.
 """
+from quote_contract_expectations import retarget
+
 import json
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -214,7 +216,7 @@ def provider_paths(entries):
 
 
 def run(binary):
-    fixture = json.loads(FIXTURE.read_text())
+    fixture = retarget(json.loads(FIXTURE.read_text()))
     cases = fixture["cases"]
     provider_requests = fixture["providerRequests"]
     assert fixture["source"]["fixtureTime"] == "2026-01-02T03:04:05.000Z"

@@ -171,8 +171,37 @@ prefix omitted).
 | <a id="text-sanitizers"></a>text-sanitizers | Provider-supplied symbols, names and descriptions are stripped of control and format characters, collapsed and truncated (16 / 64 / 2,000 units, with an ellipsis) before they reach a client | Display safety for third-party text | Truncation cuts at a code point boundary: [lone-surrogates](#lone-surrogates) | `token_ref_test` (`tests/corpus/token_ref_corpus.json`) |
 | <a id="news-pipeline"></a>news-pipeline | Feed parsing, tag stripping, classification, clustering thresholds and `CanonicalArticleUrl` | The server's own product logic. The thresholds were measured | Do not re-tune the thresholds without a new measurement | `news_*` tests |
 
-Smaller rules of the same class: quota counters are held in memory and reset
-on restart, and a known path requested with another method answers 404.
+A known path requested with another method answers 404.
+
+### Device quota counter failures
+
+The shared device quota uses a process-local counter per device and wall-clock
+minute. Counters reset on restart. The node verifies the bearer and applies
+the configured attestation policy before attempting to charge the quota.
+If authentication cannot validate a device because KV is unavailable, the
+shared device policy returns HTTP 500 `INTERNAL` before charging quota.
+
+| Counter outcome after authentication | Shared device policy |
+|---|---|
+| Count recorded within the device's allowance | Admit the request and report the remaining allowance. |
+| Count exceeds the allowance, the counter cannot track a new device under capacity pressure, or the request belongs to an older minute the quota shard has already left | Return HTTP 429 `RATE_LIMITED` with `Retry-After: 60`. |
+| Counter reports an internal error | Fail open at the quota step. The request proceeds to the route with its normal `x-rate-limit-cost` and the device tier's full allowance in `x-rate-limit-remaining`. The counter recorded no charge for that request. |
+
+The compatibility rationale is to keep authenticated clients working through
+an accounting error. This comes at the cost of serving a request whose
+per-device quota charge could not be recorded. The shared fallback currently
+applies at every route cost, including the one-unit wallet balance read and
+the twenty-unit NFT read.
+
+For future policy changes, keep this fallback for cheap, bounded reads.
+Prefer temporary unavailability for expensive provider work and
+resource-intensive writes when the shared quota is their only effective
+admission limit. Set that behavior by route. A one-unit AI message write
+shows why the numeric charge alone is a poor proxy for the work a route can
+trigger. [Device policy](../src/auth/device_enrollment.cpp) ·
+[Quota counter](../src/storage/kv_runtime.cpp) ·
+[Wallet routes](../src/wallet/address_account_routes.cpp) ·
+[AI routes](../src/ai/ai_service.cpp)
 
 ## Replaced behaviours
 

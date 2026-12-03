@@ -216,6 +216,57 @@ void provider_exception_lifetime() {
   // fixture frees the arena containing its fetch records.
 }
 
+void fetch_stats_retry() {
+  Fixture f;
+  token_jobs::TokenStats stats;
+  constexpr int64_t hour = 3'600'000;
+  constexpr int64_t bucket = 460'000 * hour;
+  auto record = [&](token_jobs::FetchOutcome outcome, bool foreground, bool negative,
+                    double latency_ms, int64_t at_ms) {
+    token_jobs::FetchSample sample{};
+    sample.network = "eth-mainnet";
+    sample.token_id = "native";
+    sample.source_id = "ethereum";
+    sample.facet = token_jobs::FetchFacet::kMarket;
+    sample.outcome = outcome;
+    sample.foreground = foreground;
+    sample.negative = negative;
+    sample.latency_ms = latency_ms;
+    sample.at_ms = at_ms;
+    stats.Record(sample);
+  };
+  record(token_jobs::FetchOutcome::kFresh, true, false, 0.5, bucket + 17);
+  record(token_jobs::FetchOutcome::kFailure, false, true, 2.6, bucket + 19);
+  Require(stats.pending() == 1, "aggregate samples for one facet and hour");
+  f.storage.kv.Close();
+  bool failed = false;
+  Require(stats.Flush(&f.data, bucket + 20, &failed) == 0 && failed &&
+              stats.pending() == 1 && stats.dropped() == 0,
+          "failed write retains the pending bucket for retry");
+  Require(f.storage.kv.Open(f.storage.directory.path()), "reopen the stats store");
+  Require(stats.Flush(&f.data, bucket + 21, &failed) == 1 && !failed && stats.pending() == 0,
+          "retry persists the retained bucket exactly once");
+  Require(stats.Flush(&f.data, bucket + 22, &failed) == 0 && !failed, "empty flush is harmless");
+
+  size_t rows = 0;
+  fortis::testing::JsonArena arena;
+  const auto visit = [](void* context, const tj::Value* row) {
+    ++*static_cast<size_t*>(context);
+    const auto field_is = [row](const char* key, double expected) {
+      const auto* value = tj::Get(row, key);
+      return tj::IsNumber(value) && value->number == expected;
+    };
+    Require(tj::StringEquals(tj::Get(row, "sourceId"), "ethereum") &&
+                field_is("requests", 1) && field_is("freshHits", 1) &&
+                field_is("upstreamFailures", 1) && field_is("negativeResults", 1) &&
+                field_is("latencyMs", 4) && field_is("lastRequestedAt", bucket + 17),
+            "persist counters, rounded latency, and the last foreground request");
+    return true;
+  };
+  Require(f.data.ForEachFetchRow(bucket, bucket, bucket + 23, arena.get(), visit, &rows) && rows == 1,
+          "read one persisted hourly row");
+}
+
 void scheduler_manual() {
   Fixture f;
   auto config = std::make_unique<fortis::config::NativeConfig>();
@@ -259,6 +310,7 @@ int main() {
   suite.Run("bound fetch/interpret and typed executor", bound_fetcher);
   suite.Run("facts coordination and cached reread", facts_workflow);
   suite.Run("provider response ownership during exceptions", provider_exception_lifetime);
+  suite.Run("token fetch stats survive a failed flush", fetch_stats_retry);
   suite.Run("manual scheduler execution", scheduler_manual);
   return suite.Finish("token_group1_test");
 }

@@ -134,7 +134,7 @@ app_variant_objects = $(addprefix build/,$(addsuffix _$(1).o,$(APP_TEST_UNITS)))
 # OAuth/decode client and the required-mode Android enrollment issuer. The
 # release objects carry no test transport; the _test_seam variants below are
 # linked only into host test binaries.
-PLAY_INTEGRITY_OBJECTS = build/play_integrity.o build/play_integrity_google.o build/play_integrity_enrollment.o
+PLAY_INTEGRITY_OBJECTS = build/play_integrity.o build/play_integrity_google.o build/play_integrity_enrollment.o build/play_integrity_replay.o
 # The landing page background, embedded by landing_background.cpp (.incbin).
 LANDING_BACKGROUND = assets/background.jpg
 # The tracker's own objects for binaries that link the spot owner alone.
@@ -553,6 +553,9 @@ build/token_ref_test: tests/token_ref_test.cpp build/token_ref.o build/text_sani
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # The chain helper corpus links every object but main (the chain catalog
 # resolves the family tables).
+build/chain_evm_test: tests/chain_evm_test.cpp tests/scripted_chain_transport.h tests/fake_seams.h tests/test_support.h tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/chain_evm_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+
 build/chain_core_test: tests/chain_core_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/chain_core_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 build/sync_request_test: tests/sync_request_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
@@ -735,10 +738,10 @@ build/price_history_backfill_owner_test.o: src/prices/price_history_backfill_own
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -c $< -o $@
 
-build/price_history_backfill_test: tests/price_history_backfill_test.cpp build/price_history_backfill.o build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+build/price_history_backfill_test: tests/price_history_backfill_test.cpp build/price_history_backfill.o build/bounded_json.o build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/price_history_backfill_owner_test: tests/price_history_backfill_owner_fixture.cpp build/price_history_backfill_owner_test.o build/price_history_backfill.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) build/bounded_json.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
+build/price_history_backfill_owner_test: tests/price_history_backfill_owner_fixture.cpp build/price_history_backfill_owner_test.o build/price_history_backfill.o build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(NATIVE_CONFIG_OBJECTS) build/bounded_json.o build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -DFORTIS_KV_TEST_FAILURES $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
 build/provider_execution_coordinator_test: tests/provider_execution_coordinator_fixture.cpp build/provider_execution_coordinator.o build/provider_execution.o build/provider_lane.o build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
@@ -783,7 +786,7 @@ build/play_integrity_google_test_seam.o: src/auth/play_integrity_google.cpp $(FL
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFORTIS_PLAY_INTEGRITY_TEST_TRANSPORT -c $< -o $@
 
-PLAY_INTEGRITY_GOOGLE_DEPS = build/play_integrity.o build/bounded_json.o build/outbound_https.o
+PLAY_INTEGRITY_GOOGLE_DEPS = build/play_integrity.o build/play_integrity_replay.o build/bounded_json.o build/outbound_https.o
 build/play_integrity_google_test: tests/play_integrity_google_test.cpp build/play_integrity_google_test_seam.o $(PLAY_INTEGRITY_GOOGLE_DEPS) $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFORTIS_PLAY_INTEGRITY_TEST_TRANSPORT tests/play_integrity_google_test.cpp build/play_integrity_google_test_seam.o $(PLAY_INTEGRITY_GOOGLE_DEPS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
 
@@ -898,8 +901,11 @@ $(KV_STORE_FAILURE_OBJECTS): build/%_failure_test.o: src/storage/%.cpp $(FLAGS_S
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DFORTIS_KV_TEST_FAILURES -c $< -o $@
 
-build/kv_failure_test: tests/kv_failure_test.cpp $(KV_STORE_FAILURE_OBJECTS) build/kv_expiry_sweeper.o build/kv_runtime.o
+build/kv_failure_test: tests/kv_failure_test.cpp $(KV_STORE_FAILURE_OBJECTS) build/kv_expiry_sweeper.o build/kv_runtime.o build/device_auth.o $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -o $@
+
+build/kv_expiry_sweeper_test: tests/kv_expiry_sweeper_test.cpp tests/fake_seams.h tests/unit_test_support.h build/kv_expiry_sweeper.o build/kv_runtime.o $(KV_STORE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(filter %.cpp %.o,$^) -o $@
 
 build/test_support_test: tests/test_support_test.cpp tests/test_support.h | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/test_support_test.cpp -o $@
@@ -928,17 +934,17 @@ build/kv_runtime_test: tests/kv_runtime_test.cpp build/kv_runtime.o $(KV_STORE_O
 build/kv_runtime_concurrency_test: tests/kv_runtime_concurrency_test.cpp build/kv_runtime.o $(KV_STORE_OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/kv_runtime_concurrency_test.cpp build/kv_runtime.o $(KV_STORE_OBJECTS) -o $@
 
-build/price_spot_cache_test: tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
+build/price_spot_cache_test: tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_spot_cache_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
 
-build/price_series_store_test: tests/price_series_store_test.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_test.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
+build/price_series_store_test: tests/price_series_store_test.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_test.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
 
-build/price_provider_batch_test: tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
+build/price_provider_batch_test: tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_provider_batch_test.cpp build/price_spot_cache.o build/price_id_parser.o build/ascii_case.o build/price_series_store.o build/price_history_coverage.o $(KV_STORE_FAILURE_OBJECTS) -o $@
 
-build/price_series_store_benchmark: tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_history_coverage.o $(KV_STORE_OBJECTS) -o $@
+build/price_series_store_benchmark: tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_series_store_benchmark.cpp build/price_series_store.o build/price_id_parser.o build/ascii_case.o build/price_history_coverage.o $(KV_STORE_OBJECTS) -o $@
 
 build/price_id_parser_test: tests/price_id_parser_test.cpp build/price_id_parser.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_id_parser_test.cpp build/price_id_parser.o build/ascii_case.o -o $@
@@ -1119,9 +1125,13 @@ build/%.pb.o: proto/generated/fortisnet/intelligence/v1/%.pb.c $(FLAGS_STAMP) | 
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
+test-prereqs: build/play_integrity_test build/play_integrity_google_release_test
+
 test-prereqs: build/ingress_raii_failure_test build/file_descriptor_test build/http_transport_unit_test build/https_tls_unit_test build/https_listener_unit_test build/http_resource_test build/http_boundary_fuzz_test build/incoming_https_fixture
 
 test-prereqs: build/resource_snapshot_test build/error_board_test build/test_support_test build/history_ownership_test build/infrastructure_components_test build/content_components_test build/price_exchange_components_test build/chain_wallet_components_test build/token_group1_test build/token_identity_resolver_test build/token_facet_planner_test build/fixed_string_test build/adapter_factory_test build/price_factory_test build/history_factory_test build/discovery_factory_test build/news_factory_test build/token_factory_test build/address_factory_test build/ai_factory_test build/cross_chain_factory_test build/robinhood_factory_test build/dashpay_factory_test build/factory_contract_test build/chain_id_set_test build/repair_candidates_test build/boundary_value_test build/callable_binding_test build/exception_boundary_test build/cache_contract_test build/sync_scope_unit_test build/http_reply_unit_test build/unicode_contract_test build/app_post_decode_test build/proto_request_reader_test build/query_string_test build/device_transaction_contract_test build/price_snapshot_test build/fortis_node build/fortis_node_probe_test build/fortis_node_price_route_test build/fortis_node_network_route_test build/fortis_node_history_route_test build/fortis_node_combined_price_routes_test build/network_registry_catalog_test build/network_route_unit_test build/network_catalog_concurrency_test build/spot_read_concurrency_test build/outbound_https_test build/provider_lane_test build/provider_execution_test build/provider_execution_coordinator_test build/ohlc_provider_owner_test build/ohlc_cache_policy_test build/price_history_batch_codec_test build/coingecko_price_test build/coingecko_contract_price_test build/jupiter_price_test build/vestige_price_test build/tronscan_price_test build/robinhood_price_test build/kv_store_test build/kv_concurrency_test build/kv_failure_test build/kv_compaction_test build/kv_commit_slots_test build/kv_checksum_test build/kv_compaction_soak build/kv_backup_fixture build/kv_runtime_test build/kv_runtime_concurrency_test build/price_spot_cache_test build/price_series_store_test build/price_history_coverage_test build/price_history_backfill_test build/price_history_backfill_owner_test build/combined_provider_owners_test build/price_provider_batch_test build/price_id_parser_test build/price_spot_query_test build/price_history_query_test build/price_ohlc_query_test build/spot_response_serializer_test build/spot_resolution_test build/spot_provider_owner_test build/evm_proof_test build/device_auth_test build/device_challenge_test build/device_enrollment_test build/device_attestation_foundation_test build/device_rotation_test build/fortis_node_rotation_test build/apple_app_attest_test build/apple_app_attest_release_test build/apple_attest_fixture_tool build/fortis_node_apple_attest_test build/play_integrity_enrollment_test build/fortis_node_play_integrity_test build/http_server_test build/native_config_test build/guest_allocator_metrics_test build/metrics_auth_test build/fortis_node_operations_test build/diagnostic_redaction_test build/api_telemetry_test build/crash_report_codec_test build/operations_pages_test build/fortis_node_discovery_route_test build/base_sync_test build/wireguard_gate_test build/http_worker_scaling_test build/http_worker_pool_test build/base_ownership_test build/base_status_test build/base_log_test build/ascii_case_test build/date_parse_test build/wallet_contract_test build/json_document_writer_test build/proto_wire_golden_test build/market_view_test build/token_ref_test build/token_comparison_test build/token_comparison_edges_test build/token_atomicity_test build/token_bittensor_unit_test build/token_robinhood_unit_test build/url_test build/fortis_node_news_route_test build/news_reads_test build/media_get_test build/fortis_node_token_route_test build/fortis_node_address_route_test build/chain_core_test build/sync_request_test build/sync_edges_test build/address_balances_test build/address_insight_test build/address_nfts_test build/tron_token_holdings_test build/address_transfers_test build/transaction_test build/transaction_view_test build/network_overview_test build/token360_test build/token_history_test build/token_page_test build/token_search_test build/bittensor_analytics_test build/price_markets_test build/fortis_node_ai_route_test build/ai_conversation_test build/ai_messages_test build/fortis_node_cross_chain_route_test build/cross_chain_corpus_test build/cross_chain_providers_test build/cross_chain_post_test build/fortis_node_robinhood_route_test build/robinhood_corpus_test build/robinhood_capabilities_test build/robinhood_stock_catalog_test build/robinhood_instrument_test build/robinhood_writes_test build/dashpay_proof_test build/dashpay_resolve_test build/fortis_node_dashpay_route_test build/price_jobs_fixture build/coin_popularity_fixture
+
+test-prereqs: build/chain_evm_test build/kv_expiry_sweeper_test
 
 .PHONY: test-prereqs
 test: test-prereqs test-current-contracts
@@ -1169,6 +1179,8 @@ test: test-prereqs test-current-contracts
 	python3 tests/device_rotation_race_test.py build/fortis_node build/fortis_node_rotation_test
 	python3 tests/apple_attest_socket_test.py build/fortis_node_apple_attest_test build/fortis_node build/apple_attest_fixture_tool
 	python3 tests/apple_attest_release_check.py build/fortis_node build/fortis_node_apple_attest_test
+	./build/play_integrity_test
+	./build/play_integrity_google_release_test
 	python3 tests/play_integrity_enrollment_socket_test.py build/play_integrity_enrollment_test build/fortis_node_play_integrity_test build/fortis_node
 	python3 tests/auth_before_body_test.py build/fortis_node
 	python3 tests/metrics_route_test.py build/fortis_node
@@ -1203,6 +1215,7 @@ test: test-prereqs test-current-contracts
 	./build/ohlc_provider_owner_test
 	./build/ohlc_cache_policy_test
 	python3 tests/spot_provider_owner_test.py build/spot_provider_owner_test
+	python3 tests/price_discovery_test.py build/fortis_node_price_route_test build/fortis_node
 	./build/mexc_price_test
 	./build/defillama_price_test
 	./build/kraken_price_test
@@ -1224,6 +1237,7 @@ test: test-prereqs test-current-contracts
 	./build/kv_checksum_test
 	./build/kv_compaction_soak 21 0.25
 	./build/kv_runtime_test
+	./build/kv_expiry_sweeper_test
 	./build/kv_runtime_concurrency_test
 	./build/price_snapshot_test
 	python3 tests/price_core_warmer_test.py build/coin_popularity_fixture
@@ -1310,6 +1324,7 @@ test: test-prereqs test-current-contracts
 	python3 tests/coin_popularity_service_test.py build/fortis_node_token_route_test
 	python3 tests/coin_popularity_markets_test.py build/fortis_node_discovery_route_test
 	./build/chain_core_test tests/corpus/chain_core_corpus.json
+	./build/chain_evm_test
 	python3 tests/address_routes_test.py build/fortis_node_address_route_test
 	python3 tests/address_routes_native_test.py build/fortis_node build/fortis_node_address_route_test
 	./build/address_balances_test tests/corpus/address_balances_edges.json
@@ -1430,7 +1445,7 @@ sanitize-clean:
 # lint-all covers all of src/ and tests/ and fails on any finding. format-diffstat
 # measures what .clang-format would change; the tree is not reformatted
 # with it yet.
-.PHONY: lint lint-all format-diffstat print-compile-flags print-mbedtls-stamp
+.PHONY: lint lint-all lint-coverage lint-coverage-all test-coverage-integrations format-diffstat print-compile-flags print-mbedtls-stamp
 # The complete pre-push gate; isolated real Clang/GCC builds, two analyzers,
 # full clang-tidy lint and native unit tests. See docs/verification.md.
 .PHONY: test-current-contracts
@@ -1456,6 +1471,18 @@ test-current-contracts: test-prereqs
 	python3 tests/price_spot_robinhood_route_test.py build/fortis_node_price_route_test
 	python3 tests/price_spot_mixed_integration_route_test.py build/fortis_node_price_route_test
 	python3 tests/price_ohlc_back_pressure_test.py build/fortis_node_history_route_test
+
+test-coverage-integrations: test-current-contracts
+	python3 tests/price_discovery_test.py build/fortis_node_price_route_test build/fortis_node
+	python3 tests/provider_execution_test.py build/provider_execution_test
+	python3 tests/spot_provider_owner_test.py build/spot_provider_owner_test
+	python3 tests/cross_chain_providers_route_test.py build/fortis_node_cross_chain_route_test
+	python3 tests/kv_compaction_service_test.py build/fortis_node_operations_test build/fortis_node
+	python3 tests/ai_post_message_route_test.py build/fortis_node_ai_route_test
+	python3 tests/ai_durable_thread_route_test.py build/fortis_node_ai_route_test
+	python3 tests/sync_route_test.py build/fortis_node_address_route_test
+	python3 tests/sync_edges_test.py build/fortis_node_address_route_test
+	python3 tests/token_history_edges_test.py build/fortis_node_token_route_test --groups main,aged,weekly,quota,attestation
 
 .PHONY: verify lean-verify cppcheck verify-tool-tests dev-check
 
@@ -1486,6 +1513,11 @@ lint:
 lint-all:
 	python3 tests/lint_tool_test.py
 	python3 scripts/lint.py tidy --all
+lint-coverage:
+	python3 scripts/unit_coverage.py $(if $(COVERAGE_JOBS),--jobs "$(COVERAGE_JOBS)")
+lint-coverage-all:
+	python3 scripts/unit_coverage.py --with-integration $(if $(COVERAGE_JOBS),--jobs "$(COVERAGE_JOBS)")
+
 format-diffstat:
 	python3 scripts/lint.py format-diffstat
 # For scripts/lint.py: the default compile flags of a src/ object, and the

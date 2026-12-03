@@ -47,6 +47,48 @@ database and disables external DNS lookups. For node installation, the
 sandbox, and signed updates, use the
 Node OS [Docker lab](https://github.com/FortisNet/node-os/blob/main/docs/manual-node-debug-test.md#quick-docker-lab).
 
+## C++ test coverage
+
+```sh
+make lint-coverage      # native unit tests
+make lint-coverage-all  # native unit tests and selected integration replays
+```
+
+Install Clang and matching `llvm-profdata` and `llvm-cov` tools. On macOS,
+the command uses the selected Xcode toolchain. On Linux it prefers the
+versioned LLVM 18 tools when available. It builds and runs the same native
+C++ tests as the unit stage of `make verify`, using an isolated instrumented
+build. Use `make lint-coverage COVERAGE_JOBS=4` to limit parallel jobs.
+
+Both targets write a unit report to `build-lint-coverage/report.txt` and a
+machine-readable `summary.json` alongside it. The combined target adds the
+same two files under `build-lint-coverage/integration/` and
+`build-lint-coverage/combined/`. Its integration stage runs
+`test-current-contracts` and focused KV compaction, wallet sync, durable AI, token history, price discovery,
+provider, and cross-chain replays listed in `test-coverage-integrations` in the
+Makefile. The selected token history groups exercise seeded history and
+retention, quotas, and attestation. The normal `make test` recipe still runs
+the complete token history replay, including the long provider and concurrency
+groups.
+
+All three reports measure the same native production code under `src/`.
+Coverage includes lines, functions, regions, and branches. LLVM credits hits
+that match the production coverage map, including startup coverage from replays
+that launch the production executable. The combined report merges execution
+profiles, counting each covered line or branch once regardless of which suite
+exercised it. Child processes must exit in a way that lets LLVM write their
+profiles for those executions to contribute coverage.
+
+There is no minimum coverage threshold. A build or test failure exits with
+an error. Logs are under `build-lint-coverage/` and
+`build-lint-coverage/logs/`.
+
+The device enrollment test verifies that an authenticated request proceeds
+when the quota counter reports an error and receives the route cost and full
+remaining allowance headers. It separately checks that unavailable
+authentication storage returns HTTP 500. The wallet replays check HTTP 429 at
+the quota boundary. [Device quota counter failures](compat-decisions.md#device-quota-counter-failures)
+
 ## Pull request lint
 
 Every pull request that is opened, reopened, or updated runs the

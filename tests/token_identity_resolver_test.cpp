@@ -115,6 +115,24 @@ struct Fixture {
     return out;
   }
 };
+void conflicting_contract_metadata() {
+  Fixture wrong_address;
+  wrong_address.provider.body = R"({"id":"copy","symbol":"USDC","name":"USD Coin","asset_platform_id":"ethereum",
+      "contract_address":"0x0000000000000000000000000000000000000002"})";
+  Require(!wrong_address.Resolve().has_coin && wrong_address.registry.patches == 0,
+          "contradictory address does not bind a market");
+  Fixture wrong_chain;
+  wrong_chain.provider.body = R"({"id":"copy","asset_platform_id":"binance-smart-chain",
+      "contract_address":"0x0000000000000000000000000000000000000001"})";
+  Require(!wrong_chain.Resolve().has_coin && wrong_chain.registry.patches == 0,
+          "same address on another chain does not bind a market");
+  Fixture exact;
+  exact.provider.body = R"({"id":"example","symbol":"EX","name":"Example",
+      "platforms":{"ethereum":"0x0000000000000000000000000000000000000001"}})";
+  Require(exact.Resolve().has_coin && exact.registry.name == "Example" &&
+          exact.registry.symbol == "EX", "exact platform match caches display metadata separately");
+}
+
 void precedence() {
   Fixture direct;
   direct.ref.has_coingecko_id = true;
@@ -256,6 +274,7 @@ int main() {
   suite.Run("cached answers and stale refresh", cached_and_stale);
   suite.Run("symbol exact matching and ambiguity", search_ambiguity);
   suite.Run("contract identity and patch semantics", contract_patching);
+  suite.Run("conflicting chain and address evidence", conflicting_contract_metadata);
   suite.Run("failure holds and hint grammar", failures_and_hint_bounds);
   suite.Run("reservation and cache-key boundaries", empty_platform_and_reservation);
   suite.Run("live lookup and successful absence", live_and_absent_results);

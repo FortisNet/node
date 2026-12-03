@@ -10,7 +10,7 @@ The current design is described in [price-snapshot.md](price-snapshot.md), [pric
 flowchart TB
   subgraph HTTP["HTTP"]
     A["Pending queue, 256 by default"] --> W["4 workers, more under load"]
-    H["Response handoff: 16 slots, 2 writers, 504 at the deadline"]
+    H["Response handoff: 16 total, at most 12 for spot"]
   end
   subgraph SNAP["Snapshot route, no route lock"]
     SR["GET /v1/prices/snapshot"]
@@ -28,7 +28,7 @@ flowchart TB
   subgraph AUTH["Device authorization"]
     AC["Authorization cache: 4,096 slots, 30 s"]
     AU["Two reads of the device store"]
-    Q["Quota counters in memory: 16,384 slots, per minute"]
+    Q["Quota counters in memory: 32 growing shards, up to 262,144 slots per minute"]
     ROT["Rotate and revoke: conditional write, cache entry invalidated around it"]
     AC -->|"miss"| AU
   end
@@ -57,7 +57,7 @@ Decision: the view computes each quote's `stale` flag itself and changes the `ET
 
 **2. The spot route waited longer than its clients.** The route reserved a response slot for 30 seconds and gave the provider owner 29 seconds. The client gave up after 15 seconds, so slots were held for clients that had left.
 
-Decision: an interactive spot request reserves five seconds and the owner must answer within four. A request whose IDs are all in the cache is answered at once and does not wait for provider work; stale IDs are refreshed in the background.
+Decision: an interactive spot request reserves five seconds and the owner must answer within four. Snapshot and split-store deployments check the cache first. When admission fails, every deployment can still answer a small batch from available cache values. At most 12 of the 16 response slots can be tied up by spot, leaving four for other asynchronous routes.
 
 **3. A lost response to a rotation or revocation makes the credential's state unknown to the client.** In one run the proxy in front of the node logged client disconnects on mutation requests, and the retries of those requests then failed with `401`. That pattern fits a mutation that was committed while its response was lost.
 
@@ -104,3 +104,41 @@ The same program and the same cohort of 100 devices ran three bursts per mode in
 The run did not show a benefit from group commit: the number of syncs equaled the number of frames in both modes, and the mode with group commit completed fewer writes. Group commit is off by default ([kv-group-commit.md](kv-group-commit.md)).
 
 Client latency in these runs includes connection and TLS setup. The runs did not record enough timing to divide it between TLS, the proxy and the node.
+
+## Reproduce the 10,000 quote reads per second test
+
+Run the price route fixture with an unused loopback port:
+
+```sh
+make build/fortis_node_price_route_test
+python3 tests/price_scale_load_test.py build/fortis_node_price_route_test --port 18080
+```
+
+The driver offers 1,700 requests per second in two 36-second phases from
+50,000 enrolled test devices. It splits the traffic evenly between the
+snapshot and six-coin spot requests. The second phase also offers 30
+cold lookups per second whose provider replies stall. The independent
+Kraken collector has its own batch slot and outbound worker. It can
+refresh quotes while both regular outbound workers are stalled, using
+the same Kraken rate limit as on-demand fallback.
+
+The test requires at least 10,000 fresh quotes delivered per second in
+each phase, with all hot HTTP requests succeeding and at least 99.9%
+containing all six fresh quotes. It also verifies the cold overload
+replies and reports HTTP and scheduling latency separately.
+It runs the native device authorization and pricing routes over loopback
+HTTP, with a local TLS provider fixture. It measures the node's serving
+path and leaves public ingress, real provider availability, and the
+smallest supported host to separate capacity tests.
+
+A Linux ARM64 Docker run with RAM-backed fixture storage delivered these
+results at 10,200 offered quote reads per second:
+
+| Phase | Fresh quote reads per second | Hot HTTP requests with six fresh quotes | Hot p99 |
+| --- | ---: | ---: | ---: |
+| Healthy providers | 10,199.2 | 61,200 of 61,200 | 22.44 ms |
+| Cold lookups stalled | 10,199.7 | 61,200 of 61,200 | 12.61 ms |
+
+During the stall, 942 of the 1,080 cold requests returned
+`503 UNAVAILABLE` with `Retry-After: 1`. The other 138 returned the
+existing `missing` result.

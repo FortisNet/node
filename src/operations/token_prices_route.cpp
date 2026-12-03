@@ -2,7 +2,9 @@
 #include "query_string.h"
 #include "token_prices_route.h"
 
+#include "coin_id_registry.h"
 #include "kv_runtime.h"
+#include "price_spot_cache.h"
 #include "price_history_batch_codec.h"
 #include "price_series_store.h"
 #include "token_prices_page.h"
@@ -94,6 +96,21 @@ void handle_list(int client, const http::HttpRequest&, bool head, void* context)
     out.Text(",\"price\":"); AppendNumber(out, spot.price);
     out.Byte('}');
   }
+  const fortis::prices::PriceSpotCache source_cache(*kv);
+  for (const auto& coin : providers::kCoinIdRegistry) {
+    bool already_listed = false;
+    for (size_t i = 0; i < count; ++i)
+      already_listed |= strcmp(spots[i].fiat, "usd") == 0 && strcmp(spots[i].source_id, coin.id) == 0;
+    if (already_listed) continue;
+    const auto sample = source_cache.LookupSource(coin.id, "kraken", now);
+    if (sample.state != fortis::prices::PriceSpotLookupState::kFresh &&
+        sample.state != fortis::prices::PriceSpotLookupState::kStale) continue;
+    if (included++) out.Byte(',');
+    out.Text("{\"id\":"); AppendJsonString(out, coin.id, strlen(coin.id));
+    out.Text(",\"asOf\":"); AppendInteger(out, sample.value.received_at_ms);
+    out.Text(",\"price\":"); AppendNumber(out, sample.value.price);
+    out.Byte('}');
+  }
   out.Text("]}");
   if (out.ok) {
     const http::HttpResponse response{200, "OK", "application/json; charset=utf-8", body, out.used};
@@ -154,8 +171,28 @@ void handle_chart(int client, const http::HttpRequest& request, bool head, void*
   fortis::prices::PriceSeriesSpot spot{};
   if (series.GetSpot("usd", id, now, &spot) == fortis::prices::PriceSeriesReadStatus::kFound) {
     out.Text("{\"price\":"); AppendNumber(out, spot.price);
-    out.Text(",\"asOf\":"); AppendInteger(out, spot.as_of_ms); out.Byte('}');
+    out.Text(",\"asOf\":"); AppendInteger(out, spot.as_of_ms);
+    out.Text(",\"source\":"); AppendJsonString(out, spot.source, strlen(spot.source));
+    out.Byte('}');
   } else out.Text("null");
+  out.Text(",\"sources\":[");
+  const fortis::prices::PriceSpotCache source_cache(*kv);
+  bool first = true;
+  for (const char* source : fortis::prices::kTrackedPriceSources) {
+    const auto quote = source_cache.LookupSource(id, source, now);
+    if (quote.state != fortis::prices::PriceSpotLookupState::kFresh &&
+        quote.state != fortis::prices::PriceSpotLookupState::kStale) continue;
+    if (!first) out.Byte(',');
+    first = false;
+    out.Text("{\"source\":"); AppendJsonString(out, source, strlen(source));
+    out.Text(",\"price\":"); AppendNumber(out, quote.value.price);
+    out.Text(",\"receivedAtMs\":"); AppendInteger(out, quote.value.received_at_ms);
+    out.Text(",\"observedAtMs\":");
+    if (quote.value.provider_observed_at_ms > 0) AppendInteger(out, quote.value.provider_observed_at_ms);
+    else out.Text("null");
+    out.Text(quote.stale ? ",\"stale\":true}" : ",\"stale\":false}");
+  }
+  out.Byte(']');
   out.Byte('}');
   if (out.ok) {
     const http::HttpResponse response{200, "OK", "application/json; charset=utf-8", body, out.used};

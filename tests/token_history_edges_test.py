@@ -46,6 +46,7 @@ Environment: R20_ONLY_GROUPS=a,b limits groups; R20_FAIL_FAST=1 stops at the
 first failure; R20_ONLY_ROUTES=holders,history,pools,summary limits the
 request records (seeds and states always run).
 """
+import argparse
 import collections
 import hashlib
 import json
@@ -363,7 +364,7 @@ class Harness:
         kv_dir = self.root / f"kv-{kv_name}"
         kv_dir.mkdir(exist_ok=True)
         harness.set_clock(self.clock, start)
-        return base.Server(self.binary, kv_dir, self.clock, self.upstream, start, env)
+        return base.Server(self.binary, kv_dir, self.clock, self.upstream, start, harness.legacy_attestation_env(env))
 
     def no_secret(self, payload, label):
         text = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else payload
@@ -626,12 +627,19 @@ def production(binary, root):
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit(__doc__)
-    binary = sys.argv[1]
+    parser = argparse.ArgumentParser(description="Replay native token history HTTP contracts")
+    parser.add_argument("binary")
+    parser.add_argument("production_binary", nargs="?")
+    parser.add_argument("--groups", default=os.environ.get("R20_ONLY_GROUPS", ""),
+                        help="comma-separated fixture groups to replay")
+    args = parser.parse_args()
+    binary = args.binary
     fixture = load_fixture()
     pin_ok = pin_self_check()
-    only = [g for g in os.environ.get("R20_ONLY_GROUPS", "").split(",") if g]
+    only = {group for group in args.groups.split(",") if group}
+    unknown = only - {group["name"] for group in fixture["groups"]}
+    if unknown:
+        parser.error("unknown fixture groups: " + ", ".join(sorted(unknown)))
     only_routes = [r for r in os.environ.get("R20_ONLY_ROUTES", "").split(",") if r]
     with tempfile.TemporaryDirectory(prefix="fortis-r20-") as root:
         h = Harness(binary, root, fixture)
@@ -678,8 +686,8 @@ def main():
             for server in servers.values():
                 server.stop()
             h.upstream.close()
-        if len(sys.argv) == 3 and not only:
-            COUNTS[("production", "matched" if production(sys.argv[2], root) else "failed")] += 1
+        if args.production_binary and not only:
+            COUNTS[("production", "matched" if production(args.production_binary, root) else "failed")] += 1
         if h.table.extra:
             print("requests no TypeScript case made:", sorted(set(h.table.extra))[:20])
     for (group, kind), count in sorted(COUNTS.items()):

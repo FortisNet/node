@@ -74,7 +74,7 @@ class SpotResolutionWorkspace {
  private:
   friend fortis::base::Status BeginSpotResolution(
       const std::string_view*, size_t, std::string_view, fortis::prices::PriceSpotCache&,
-      int64_t, SpotResolutionWorkspace*, int64_t);
+      int64_t, SpotResolutionWorkspace*, int64_t, bool);
   friend SpotResolutionCompletion CompleteSpotResolution(
       SpotResolutionWorkspace*, fortis::prices::PriceSpotCache&,
       const providers::CoinGeckoSpotResult*, int64_t);
@@ -127,6 +127,7 @@ class SpotResolutionWorkspace {
   const char* fetch_ids_[kSpotResolutionMaxIds]{};
   providers::PriceIdKind fetch_kinds_[kSpotResolutionMaxIds]{};
   int64_t started_at_ms_ = 0;
+  bool use_cached_backup_ = true;
   bool provider_completed_ = false;
   bool batch_managed_ = false;
   uint32_t generation_ = 0;
@@ -204,7 +205,8 @@ size_t SpotResolutionSingleIdPathLength(providers::PriceIdKind kind, const char*
 fortis::base::Status BeginSpotResolution(
     const std::string_view* raw_ids, size_t raw_count, std::string_view fiat,
     fortis::prices::PriceSpotCache& cache, int64_t now_ms,
-    SpotResolutionWorkspace* workspace, int64_t refresh_lead_ms = 0);
+    SpotResolutionWorkspace* workspace, int64_t refresh_lead_ms = 0,
+    bool use_cached_backup = true);
 
 // Complete the one fetch attempt selected by Begin. `provider_result` carries
 // quotes keyed by canonical source ID (CoinGecko slug or `spl:` mint) for the

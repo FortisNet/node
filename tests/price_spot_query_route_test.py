@@ -13,6 +13,8 @@ distinct reads, client disconnects and privacy of error replies.
 
 usage: price_spot_query_route_test.py build/fortis_node_price_route_test
 """
+from quote_contract_expectations import retarget
+
 import json
 import os
 from pathlib import Path
@@ -479,7 +481,7 @@ def edge_blocks(binary, root, upstream, upstream_port, ca, fixture_ms, token):
 def main():
     binary = sys.argv[1]
     from history_contract_expectations import spot
-    fixture = spot(json.loads(FIXTURE.read_text()))
+    fixture = retarget(spot(json.loads(FIXTURE.read_text())))
     fixture_ms = fixture["fixtureTimeMs"]
     groups = {group["name"]: group for group in fixture["groups"]}
     ZOD_URLS.update(case["url"] for group in fixture["groups"] for case in group["cases"]

@@ -457,6 +457,7 @@ bool initial_pass(BatchSlot& slot) {
     item.state = ItemState::kSettled;
     // Only CoinGecko IDs are backfilled, and only into a storable series.
     if (parsed.kind != providers::PriceIdKind::kCoinGecko || !route->owner || !route->handoff ||
+        route->series->IsAssetDisabled(parsed.source_id, static_cast<int64_t>(time(nullptr)) * 1000) ||
         !fortis::prices::history_batch::HistorySourceIdStorable(parsed.source_id)) continue;
     plan_gaps(slot, item, count, parsed.source_id);
     // A fully covered ID settles here: no provider call and cache.hit stays true.

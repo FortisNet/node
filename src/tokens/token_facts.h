@@ -212,6 +212,7 @@ struct Facts {
   networks::TokenRef ref;
   Value* input = nullptr;  // ref.input: the trimmed raw ref
   Resolution resolution;
+  bool pricing_disabled = false;
   Registry registry;
   Value* chain_meta = nullptr;
   Value* market = nullptr;

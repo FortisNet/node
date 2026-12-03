@@ -46,7 +46,7 @@
         "auth/play_integrity_enrollment.h",
         "auth/play_integrity_google.h"
       ],
-      "private": []
+      "private": ["auth/play_integrity_replay.h"]
     },
     "base": {
       "public": [
@@ -257,6 +257,7 @@
         "prices/spot_response_serializer.h"
       ],
       "private": [
+        "prices/price_ohlc_codec.h",
         "prices/spot_provider_owner_internal.h"
       ]
     },
@@ -264,6 +265,7 @@
       "public": [
         "providers/coingecko_contract_price.h",
         "providers/coingecko_price.h",
+        "providers/coin_id_registry.h",
         "providers/coingecko_request.h",
         "providers/jupiter_price.h",
         "providers/jupiter_request.h",

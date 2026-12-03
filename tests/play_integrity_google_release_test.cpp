@@ -6,11 +6,14 @@
 // inspects the release object and server binary for seam symbols.
 
 #include "../src/auth/play_integrity_google.h"
+#include "test_support.h"
+#include "unit_test_support.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <string>
 #include <type_traits>
 
 using namespace fortis::auth;
@@ -43,9 +46,117 @@ static_assert(sizeof(fortis::auth::kPlayIntegrityDecodePath) ==
                   sizeof("/v1/io.fortisnet.wallet:decodeIntegrityToken"),
               "decode path is fixed");
 
+void CheckCredentialRefusals() {
+  fortis::testing::TemporaryDirectory folder;
+  const std::string credential = std::string(folder.path()) + "/account.json";
+  const std::string symlink_path = std::string(folder.path()) + "/link.json";
+  PlayServiceAccount account;
+  CHECK(LoadPlayServiceAccount(nullptr, &account) == ServiceAccountStatus::NotConfigured);
+  CHECK(LoadPlayServiceAccount(credential.c_str(), &account) == ServiceAccountStatus::OpenFailed);
+  CHECK(LoadPlayServiceAccount(folder.path(), &account) == ServiceAccountStatus::NotRegularFile);
+
+  auto write_fixture = [&](const char* contents) {
+    FILE* file = fopen(credential.c_str(), "w");
+    CHECK(file != nullptr);
+    CHECK(fputs(contents, file) >= 0 && fclose(file) == 0);
+    CHECK(chmod(credential.c_str(), 0600) == 0);
+  };
+  write_fixture("");
+  CHECK(LoadPlayServiceAccount(credential.c_str(), &account) == ServiceAccountStatus::SizeInvalid);
+  CHECK(symlink(credential.c_str(), symlink_path.c_str()) == 0);
+  CHECK(LoadPlayServiceAccount(symlink_path.c_str(), &account) == ServiceAccountStatus::OpenFailed);
+  write_fixture(R"({"type":"service_account","type":"service_account"})");
+  CHECK(LoadPlayServiceAccount(credential.c_str(), &account) == ServiceAccountStatus::Malformed);
+  CHECK(chmod(credential.c_str(), 0644) == 0);
+  CHECK(LoadPlayServiceAccount(credential.c_str(), &account) == ServiceAccountStatus::PermissionsTooOpen);
+  write_fixture(R"({"type":"service_account","client_email":"fixture@unit-fixture.iam.gserviceaccount.com","private_key_id":"fixture","token_uri":"https://fixture.invalid/token"})");
+  CHECK(LoadPlayServiceAccount(credential.c_str(), &account) == ServiceAccountStatus::EndpointMismatch);
+  write_fixture(R"({"type":"service_account","client_email":"fixture@unit-fixture.iam.gserviceaccount.com","private_key_id":"fixture","private_key":"invalid test key"})");
+  CHECK(LoadPlayServiceAccount(credential.c_str(), &account) == ServiceAccountStatus::PrivateKeyInvalid);
+  CHECK(!account.loaded() && account.client_email()[0] == '\0' && account.key_id()[0] == '\0');
+
+  char assertion[32] = "unset";
+  size_t length = 32;
+  CHECK(!BuildPlayOAuthAssertion(account, 1'700'000'000, assertion, sizeof(assertion), &length));
+  CHECK(length == 0 && assertion[0] == '\0');
+}
+
+void CheckOAuthCache() {
+  using play_oauth_detail::TokenCache;
+  using Result = TokenCache::Result;
+  const TokenCache::Bearer first = "fixture-first";
+  const TokenCache::Bearer second = "fixture-second";
+  TokenCache cache;
+  TokenCache::Bearer output = "sentinel";
+  uint64_t generation = 0;
+  CHECK(!cache.CopyIfFresh(1000, output, generation));
+  CHECK(strcmp(output, "sentinel") == 0 && generation == 0);
+  CHECK(cache.HeldFailure(1000) == Result::Ok);
+
+  // A 60-second token refreshes at half life, measured from before the exchange.
+  const auto first_generation = cache.Store(first, 1000, 60);
+  cache.Expire(30'999);
+  CHECK(cache.CopyIfFresh(30'999, output, generation));
+  CHECK(strcmp(output, first) == 0 && generation == first_generation);
+  CHECK(!cache.CopyIfFresh(31'000, output, generation));
+  cache.Expire(31'000);
+
+  // A 1-hour token refreshes five minutes early. A delayed 401 for the
+  // previous bearer cannot invalidate this generation.
+  const auto second_generation = cache.Store(second, 31'000, 3600);
+  CHECK(second_generation != first_generation);
+  cache.Invalidate(first_generation);
+  CHECK(cache.CopyIfFresh(3'330'999, output, generation));
+  CHECK(strcmp(output, second) == 0 && generation == second_generation);
+  CHECK(!cache.CopyIfFresh(3'331'000, output, generation));
+  cache.Invalidate(second_generation);
+  CHECK(!cache.CopyIfFresh(3'331'000, output, generation));
+
+  const auto active = cache.Store(first, 3'331'000, 60);
+  cache.Invalidate(active);
+  CHECK(!cache.CopyIfFresh(3'331'001, output, generation));
+  cache.Store(first, 3'331'002, 60);
+  cache.RecordFailure(Result::Rejected, 3'332'000);
+  CHECK(!cache.CopyIfFresh(3'332'000, output, generation));
+  CHECK(cache.HeldFailure(3'336'999) == Result::Rejected);
+  CHECK(cache.HeldFailure(3'337'000) == Result::Ok);
+
+  cache.RecordFailure(Result::Timeout, 3'337'000);
+  CHECK(cache.HeldFailure(3'337'001) == Result::Unavailable);
+  cache.Store(second, 3'337'002, 60);
+  CHECK(cache.HeldFailure(3'337'002) == Result::Ok &&
+        cache.CopyIfFresh(3'337'002, output, generation) && strcmp(output, second) == 0);
+}
+
+void CheckReplayGuard() {
+  using play_integrity_detail::ReplayGuard;
+  using Result = ReplayGuard::Result;
+  ReplayGuard guard;
+  uint8_t digest[32]{};
+  guard.Sweep(1000);
+  CHECK(guard.Record(digest, 1000, 1100) == Result::kFull);
+  CHECK(guard.Initialize());
+  CHECK(guard.Record(digest, 1000, 1100) == Result::kRecorded);
+  for (size_t i = 1; i < kPlayReplayCacheEntries; ++i) {
+    memcpy(digest, &i, sizeof(i));
+    CHECK(guard.Record(digest, 1000, 1200) == Result::kRecorded);
+  }
+  const size_t extra = kPlayReplayCacheEntries;
+  memcpy(digest, &extra, sizeof(extra));
+  CHECK(guard.Record(digest, 1099, 1300) == Result::kFull);
+  guard.Sweep(1100);
+  CHECK(guard.Record(digest, 1100, 1300) == Result::kRecorded);
+  CHECK(guard.Initialize());
+  CHECK(guard.Record(digest, 1100, 1300) == Result::kDuplicate);
+  const size_t next = extra + 1;
+  memcpy(digest, &next, sizeof(next));
+  CHECK(guard.Record(digest, 1199, 1300) == Result::kFull);
+  CHECK(guard.Record(digest, 1200, 1300) == Result::kRecorded);
+}
+
 }  // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
   using namespace fortis;
   CHECK(strcmp(kGoogleOAuthHost, "oauth2.googleapis.com") == 0);
   CHECK(strcmp(kGoogleOAuthPath, "/token") == 0);
@@ -98,8 +209,14 @@ int main(int argc, char** argv) {
     CHECK(client.Decode(bad).status == PlayDecodeStatus::InputInvalid);
     CHECK(client.oauth_exchanges() == 0 && client.decode_requests() == 0);
   }
-  CHECK(client.Decode(input).status == PlayDecodeStatus::NotConfigured || argc == 3);
+  if (argc != 3) CHECK(client.Decode(input).status == PlayDecodeStatus::NotConfigured);
+  CheckCredentialRefusals();
+  CheckOAuthCache();
+  CheckReplayGuard();
   printf("play_integrity_google_release_test: no seam in the release config; unconfigured "
-         "and misconfigured clients refuse%s\n", argc == 3 ? "; configured client checks inputs offline" : "");
+         "and misconfigured clients refuse; OAuth expiry and backoff verified%s\n",
+         argc == 3 ? "; configured client checks inputs offline" : "");
   return 0;
+} catch (...) {
+  return fortis::test::ReportException();
 }

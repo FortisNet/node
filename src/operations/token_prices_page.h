@@ -9,7 +9,7 @@ inline constexpr char kTokenPricesPage[] = R"FORTISHTML(<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cached Tokens · FortisNet Node</title>
+  <title>Prices · FortisNet Node</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0b0b0d; color: #e2e2e2; }
     * { box-sizing: border-box; }
@@ -36,6 +36,10 @@ inline constexpr char kTokenPricesPage[] = R"FORTISHTML(<!DOCTYPE html>
     .ranges button { padding: 7px 11px; border-radius: 8px; border: 1px solid #554365; background: #221b2a; color: #ddd; cursor: pointer; }
     .ranges button[aria-pressed="true"] { border-color: #b990ff; background: #50376a; color: white; }
     .chartbody { padding: 20px; }
+    .source-panel { padding: 0 20px 20px; }
+    .source-scroll { overflow-x: auto; }
+    .source-panel table { border-collapse: collapse; width: 100%; }
+    .source-panel th, .source-panel td { padding: 8px 10px; border-bottom: 1px solid #30283a; text-align: left; }
     #chart { width: 100%; height: auto; display: block; overflow: visible; }
     #chart-status { min-height: 24px; margin: 12px 0 0; color: #a1a1aa; font-size: 13px; }
     #chart .grid { stroke: #3a3442; stroke-width: 1; }
@@ -47,7 +51,7 @@ inline constexpr char kTokenPricesPage[] = R"FORTISHTML(<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <header><a href="/">← FortisNet Node</a><h1>Cached Tokens</h1><p>USD prices already stored by this node. Select a token to inspect its recent price history.</p></header>
+  <header><a href="/">← FortisNet Node</a><h1>Prices</h1><p>Select a coin or token to see its cached USD price history and latest quotes by source.</p></header>
   <main>
     <section class="sidebar" aria-label="Cached tokens">
       <div class="sidehead"><h2>Tokens <span id="token-count" class="muted"></span></h2><input id="search" type="search" placeholder="Search token ID" aria-label="Search cached tokens"></div>
@@ -58,6 +62,14 @@ inline constexpr char kTokenPricesPage[] = R"FORTISHTML(<!DOCTYPE html>
         <button data-range="5m" aria-pressed="false">5m</button><button data-range="15m" aria-pressed="false">15m</button><button data-range="30m" aria-pressed="false">30m</button><button data-range="1h" aria-pressed="true">1h</button><button data-range="8h" aria-pressed="false">8h</button>
       </div></div>
       <div class="chartbody"><svg id="chart" viewBox="0 0 900 400" role="img" aria-label="Price over time"></svg><p id="chart-status" aria-live="polite">Select a cached token.</p><p class="muted" style="font-size:12px">The chart uses cached five-minute price buckets. It does not request a new price or backfill missing points.</p></div>
+      <div class="source-panel">
+        <h3>Price sources</h3>
+        <p id="source-status" class="muted" aria-live="polite">Select a coin or token.</p>
+        <div class="source-scroll"><table id="source-table" hidden>
+          <thead><tr><th scope="col">Source</th><th scope="col">USD</th><th scope="col">Observed</th><th scope="col">Freshness</th></tr></thead>
+          <tbody id="source-rows"></tbody>
+        </table></div>
+      </div>
     </section>
   </main>
   <script>
@@ -96,10 +108,36 @@ inline constexpr char kTokenPricesPage[] = R"FORTISHTML(<!DOCTYPE html>
       for (const point of points) { const dot = svg('circle', {cx:x(point[0]), cy:y(point[1]), r:points.length < 12 ? 4 : 2, class:'dot'}); const title = svg('title', {}); title.textContent = time(point[0]) + ' · ' + money(point[1]); dot.append(title); chart.append(dot); }
       status.textContent = points.length + (points.length === 1 ? ' cached point' : ' cached points') + ' · five-minute buckets';
     }
+    const sourceLabels = {coingecko:'CoinGecko (aggregate)', kraken:'Kraken (exchange)', defillama:'DefiLlama', 'mexc-defillama':'MEXC (USD conversion)'};
+    function renderSources(quotes, spot, message) {
+      const rows = document.getElementById('source-rows');
+      rows.replaceChildren();
+      const table = document.getElementById('source-table');
+      const status = document.getElementById('source-status');
+      table.hidden = quotes.length === 0;
+      for (const quote of quotes) {
+        const row = document.createElement('tr');
+        const observed = quote.observedAtMs ? new Date(quote.observedAtMs).toLocaleString() : '—';
+        for (const value of [sourceLabels[quote.source] || quote.source, money(quote.price), observed, quote.stale ? 'Stale' : 'Fresh']) {
+          const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+        }
+        rows.append(row);
+      }
+      const aggregate = quotes.find(q => q.source === 'coingecko' && !q.stale);
+      const exchange = quotes.find(q => q.source === 'kraken' && !q.stale);
+      if (aggregate && exchange && aggregate.price > 0) {
+        const difference = 100 * (exchange.price / aggregate.price - 1);
+        status.textContent = 'Kraken vs. CoinGecko: ' + new Intl.NumberFormat(undefined, {signDisplay:'always', maximumFractionDigits: 2}).format(difference) + '%';
+      } else {
+        status.textContent = message || (quotes.length ? 'Latest saved quote from each source.' :
+          spot?.source ? 'Last cached spot source: ' + (sourceLabels[spot.source] || spot.source) : 'No source quotes saved yet.');
+      }
+    }
     async function loadChart() {
       if (!selected) return;
       const current = ++requestNumber;
       status.textContent = 'Loading cached prices…';
+      renderSources([], null, 'Loading price sources…');
       try {
         const response = await fetch('/tokens/data/' + encodeURIComponent(selected) + '?range=' + range, {cache:'no-store'});
         if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -109,9 +147,16 @@ inline constexpr char kTokenPricesPage[] = R"FORTISHTML(<!DOCTYPE html>
         const points = data.points.filter(point => Number.isFinite(point[0]) && Number.isFinite(point[1]));
         if (data.spot && data.spot.asOf >= now - windowMs && Number.isFinite(data.spot.price) && (!points.length || data.spot.asOf > points[points.length-1][0])) points.push([data.spot.asOf, data.spot.price]);
         draw(points);
-        document.getElementById('latest-price').textContent = data.spot ? money(data.spot.price) : '—';
-        document.getElementById('last-updated').textContent = data.spot ? 'Last quote ' + new Date(data.spot.asOf).toLocaleString() : 'No current spot quote';
-      } catch (error) { if (current === requestNumber) { chart.replaceChildren(); status.textContent = 'Could not read cached prices: ' + error.message; } }
+        const sources = Array.isArray(data.sources) ? data.sources : [];
+        renderSources(sources, data.spot);
+        const backup = sources.find(quote => !quote.stale);
+        const latest = data.spot || backup;
+        document.getElementById('latest-price').textContent = latest ? money(latest.price) : '—';
+        document.getElementById('last-updated').textContent = data.spot
+          ? 'Last chart quote ' + new Date(data.spot.asOf).toLocaleString()
+          : backup ? (sourceLabels[backup.source] || backup.source) + ' · ' +
+            new Date(backup.observedAtMs || backup.receivedAtMs).toLocaleString() : 'No current spot quote';
+      } catch (error) { if (current === requestNumber) { chart.replaceChildren(); status.textContent = 'Could not read cached prices: ' + error.message; renderSources([], null, 'Price sources unavailable.'); } }
     }
     function renderList() {
       const needle = search.value.trim().toLowerCase();

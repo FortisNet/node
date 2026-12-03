@@ -1,5 +1,7 @@
 #include "exception_boundary.h"
 #include "sandbox_control.h"
+#include "price_spot_cache.h"
+#include "price_id_parser.h"
 // Production entry point: local sandbox control is handled before server
 // startup; otherwise the normal composition owns all service lifetimes. Replay
 // binaries replace this entry point and do not expose the operator CLI.
@@ -9,6 +11,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <cerrno>
 
 namespace fortis::app {
 namespace {
@@ -31,7 +35,49 @@ constexpr Service services[] = {
 
 void print_usage() {
   std::puts("Usage: fortis-node [--disable-service ID | --enable-service ID]... [PORT]");
+  std::puts("       fortis-node token disable PRICE_ID");
   std::puts("Service IDs: prices news ai networks wallet cross-chain stocks dash-payments sandbox");
+}
+
+int disable_token(int argc, char** argv) {
+  providers::ParsedPriceId parsed{};
+  if (argc != 4 || std::strcmp(argv[2], "disable") != 0 ||
+      !providers::ParsePriceId(argv[3], std::strlen(argv[3]), &parsed)) {
+    std::fputs("Usage: fortis-node token disable PRICE_ID\n", stderr);
+    return 2;
+  }
+  const char* directory = std::getenv("FORTIS_KV_DIR");
+  if (!directory || !*directory) directory = "/data";
+  char split_path[1100];
+  const int length = std::snprintf(split_path, sizeof(split_path), "%s/prices-v1", directory);
+  if (length <= 0 || static_cast<size_t>(length) >= sizeof(split_path)) return 2;
+  const char* mode = std::getenv("FORTIS_KV_DURABILITY");
+  if (mode && *mode && std::strcmp(mode, "commit-slots") != 0 && std::strcmp(mode, "rollback-marker") != 0) {
+    std::fputs("Invalid FORTIS_KV_DURABILITY\n", stderr);
+    return 2;
+  }
+  const auto durability = mode && std::strcmp(mode, "commit-slots") == 0
+      ? storage::KvDurability::CommitSlots : storage::KvDurability::RollbackMarker;
+  storage::KvStore primary(false, false, durability);
+  storage::KvStore split;
+  if (!primary.Open(directory)) {
+    std::fputs("Could not exclusively open Node storage. Stop the node and check FORTIS_KV_DIR.\n", stderr);
+    return 1;
+  }
+  struct stat info{};
+  const bool has_split = stat(split_path, &info) == 0;
+  if ((!has_split && errno != ENOENT) || (has_split && (!S_ISDIR(info.st_mode) || !split.Open(split_path)))) {
+    std::fputs("Could not exclusively open Node storage. Stop the node and check FORTIS_KV_DIR.\n", stderr);
+    return 1;
+  }
+  const int64_t now = base::SystemClock().NowMs();
+  if (!prices::PriceSpotCache::DisableAsset(primary, parsed.source_id, now) ||
+      (has_split && !prices::PriceSpotCache::DisableAsset(split, parsed.source_id, now))) {
+    std::fputs("Token cleanup did not finish. Rerun this command before restarting the node.\n", stderr);
+    return 1;
+  }
+  std::printf("Disabled %s and invalidated its cached quotes.\n", parsed.source_id);
+  return 0;
 }
 
 bool configure_defaults() {
@@ -54,6 +100,7 @@ bool configure_defaults() {
 int main(int argc, char** argv) {
   return fortis::base::FatalBoundary("main", [&] {
     if (const auto handled = fortis::operations::SandboxControlMain(argc, argv)) return *handled;
+    if (argc > 1 && std::strcmp(argv[1], "token") == 0) return fortis::app::disable_token(argc, argv);
     if (argc == 2 && std::strcmp(argv[1], "--help") == 0) {
       fortis::app::print_usage();
       return 0;

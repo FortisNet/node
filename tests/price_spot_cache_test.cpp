@@ -1,4 +1,5 @@
 #include "../src/prices/price_spot_cache.h"
+#include "../src/prices/price_series_store.h"
 
 #include <assert.h>
 #include <fcntl.h>
@@ -128,7 +129,7 @@ void test_fresh_stale_negative_floor_restart_and_bounds() {
                                    true, now) == PriceSpotStoreStatus::kStored);
     result = cache.Lookup("usd", max_id, now);
     assert(result.state == PriceSpotLookupState::kFresh &&
-           result.value.fresh_until_ms == now + kPriceSpotMaxFreshMs);
+           result.value.fresh_until_ms == now + kPriceObservationMaxAgeMs);
     const PriceSpotQuoteInput too_fresh = quote(max_id, 1, now, kPriceSpotMaxFreshMs + 1);
     assert(cache.StoreProviderBatch("usd", "coingecko", &too_fresh, 1, nullptr, 0,
                                    true, now) == PriceSpotStoreStatus::kInvalidArguments);
@@ -174,13 +175,16 @@ void test_monotonic_floor_and_warm_ttl() {
            result.has_floor_candidate && result.value.price == 10 &&
            result.value.as_of_ms == t);
 
-    // 60-minute warmer cadence plus the TypeScript coordinator's 10% jitter.
+    // The warmer's long cache TTL extends stale availability, not freshness.
     const PriceSpotQuoteInput warm = quote("warm", 2, t, 3'960'000);
     assert(cache.StoreProviderBatch("usd", "coingecko", &warm, 1, nullptr, 0,
                                    true, t) == PriceSpotStoreStatus::kStored);
     result = cache.Lookup("usd", "warm", t);
     assert(result.state == PriceSpotLookupState::kFresh &&
-           result.value.fresh_until_ms == t + 3'960'000);
+           result.value.fresh_until_ms == t + kPriceObservationMaxAgeMs &&
+           result.value.stale_until_ms == t + 3'960'000 + kPriceSpotStaleMs);
+    assert(cache.Lookup("usd", "warm", t + kPriceObservationMaxAgeMs).state ==
+           PriceSpotLookupState::kStale);
   }
   remove_store_files(directory);
 }
@@ -376,7 +380,62 @@ void test_memory_age_releases_empty_page_and_reloads_durable_quote() {
   remove_store_files(directory);
 }
 
+void test_verified_identity_and_offline_disable() {
+  char directory[] = "/tmp/fortis-disabled-asset-XXXXXX";
+  assert(mkdtemp(directory));
+  constexpr char ethereum[] = "eip155:1:erc20:0x1111111111111111111111111111111111111111";
+  constexpr char alias[] = "eth-mainnet:erc20:0x1111111111111111111111111111111111111111";
+  constexpr char bnb[] = "bnb:erc20:0x1111111111111111111111111111111111111111";
+  const int64_t now = 1'700'000'000'000LL;
+  KvStore store;
+  assert(store.Open(directory));
+  {
+    PriceSpotCache cache(store);
+    assert(cache.RememberContract(ethereum, "coingecko", now));
+    assert(cache.HasVerifiedContract(alias, now + kPriceSpotFloorMs + 1));
+    assert(!cache.HasVerifiedContract(bnb, now));
+    assert(cache.Lookup("usd", ethereum, now).state == PriceSpotLookupState::kMissing);
+    const PriceSpotQuoteInput quotes[] = {quote(ethereum, 3, now), quote(alias, 4, now), quote(bnb, 5, now)};
+    PriceSeriesStore series(store);
+    for (const char* fiat : {"usd", "eur"})
+      assert(cache.StoreProviderBatchWithSeries(series, fiat, "coingecko", quotes, 3, nullptr, 0,
+          true, now, nullptr) == PriceSpotStoreStatus::kStored);
+  }
+  assert(PriceSpotCache::DisableAsset(store, alias, now));
+  assert(PriceSpotCache::DisableAsset(store, ethereum, now));
+  store.Close();
+  assert(store.Open(directory));
+  {
+    PriceSpotCache cache(store);
+    assert(cache.IsDisabled(ethereum) && cache.IsDisabled(alias) && !cache.IsDisabled(bnb));
+    assert(!cache.HasVerifiedContract(ethereum, now));
+    PriceSeriesStore series(store);
+    for (const char* fiat : {"usd", "eur"}) {
+      assert(cache.Lookup(fiat, ethereum, now).state == PriceSpotLookupState::kNegative);
+      assert(cache.Lookup(fiat, bnb, now).state == PriceSpotLookupState::kFresh);
+      PriceSeriesSpot floor{};
+      assert(series.GetSpot(fiat, alias, now, &floor) == PriceSeriesReadStatus::kMissing);
+      PriceSeriesCandle candle{};
+      size_t count = 1;
+      assert(series.Range(PriceSeriesInterval::k1h, fiat, ethereum, now - 3600000, now,
+                          now, &candle, 1, &count) == PriceSeriesReadStatus::kMissing && count == 0);
+      char key[128];
+      snprintf(key, sizeof(key), "price/spot/v1/%s/%s", fiat, ethereum);
+      size_t size = 0;
+      assert(store.GetStatus(key, now, nullptr, 0, &size) == KvReadStatus::Missing);
+    }
+    const PriceSpotQuoteInput refresh[] = {quote(ethereum, 8, now), quote(bnb, 9, now)};
+    assert(cache.StoreProviderBatchWithSeries(series, "usd", "coingecko", refresh, 2,
+        nullptr, 0, true, now, nullptr) == PriceSpotStoreStatus::kStored);
+    assert(cache.Lookup("usd", ethereum, now).state == PriceSpotLookupState::kNegative);
+    assert(cache.Lookup("usd", bnb, now).value.price == 9);
+  }
+  store.Close();
+  remove_store_files(directory);
+}
+
 int main() {
+  test_verified_identity_and_offline_disable();
   test_memory_publication_and_reopen();
   test_memory_age_releases_empty_page_and_reloads_durable_quote();
   test_fresh_stale_negative_floor_restart_and_bounds();

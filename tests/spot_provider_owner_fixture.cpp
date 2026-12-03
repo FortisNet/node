@@ -1,3 +1,4 @@
+#include <atomic>
 #include <string_view>
 #include "env_clock.h"
 #include "kv_store.h"
@@ -17,6 +18,12 @@ using namespace fortis::config;
 using namespace fortis::prices;
 
 namespace {
+class AdvanceableWallClock final : public fortis::base::Clock {
+ public:
+  int64_t NowMs() override { return PriceOwnerEnvClock().NowMs() + offset_ms.load(); }
+  std::atomic<int64_t> offset_ms{0};
+};
+
 uint64_t AcceptedId(const fortis::prices::SpotProviderOwnerSubmission& submitted) {
   assert(submitted.status() == fortis::prices::SpotProviderOwnerSubmitStatus::kAccepted);
   assert(submitted.ticket() && submitted.ticket()->request_id);
@@ -176,10 +183,31 @@ int main(int argc, char** argv) {
     }
     config.ca_bundle_configured = true;
     snprintf(config.ca_bundle_path, sizeof(config.ca_bundle_path), "%s", argv[2]);
+    AdvanceableWallClock wall_clock;
     auto owner = fortis::testing::StartTestSpotOwner(cache, series, config, nullptr,
-        &PriceOwnerEnvClock(), [&](SpotProviderOwnerStartup& startup) {
+        &wall_clock, [&](SpotProviderOwnerStartup& startup) {
           return startup.StartRedirected("localhost", argv[1], argv[2], allow_loopback, nullptr);
         });
+
+    auto expect_missing = [&](std::string_view id) {
+      CompletionState completed{};
+      (void)AcceptedId(owner.Submit(&id, 1, "usd", SpotProviderOwnerFormat::kJson,
+                                    monotonic_ms() + 10000, on_completion, &completed));
+      wait_state(completed);
+      assert(completed.status == SpotProviderOwnerResultStatus::kComplete);
+      const std::string_view body(reinterpret_cast<const char*>(completed.body), completed.body_length);
+      assert(body.find("\"missing\":[\"") != std::string_view::npos && body.find(id) != std::string_view::npos);
+    };
+    for (unsigned attempt = 0; attempt < 3; ++attempt) expect_missing("cooldown-unknown");
+    const int64_t cooldown_now = PriceOwnerEnvClock().NowMs();
+    assert(cache.UnknownCoolingDown("usd", "cooldown-unknown", cooldown_now));
+    assert(!cache.UnknownCoolingDown("eur", "cooldown-unknown", cooldown_now));
+    assert(!cache.UnknownCoolingDown("usd", "cooldown-unknown", cooldown_now + 60000));
+    assert(cache.Lookup("usd", "cooldown-unknown", cooldown_now).state == fortis::prices::PriceSpotLookupState::kMissing);
+    // A failed primary is transient even when the fallback has no quote.
+    expect_missing("cooldown-provider-error");
+    expect_missing("cooldown-provider-error");
+    assert(!cache.UnknownCoolingDown("usd", "cooldown-provider-error", PriceOwnerEnvClock().NowMs()));
 
     static char ids[100][101];
     static std::string_view views[100];
@@ -644,6 +672,8 @@ int main(int argc, char** argv) {
     assert(cache.Lookup("usd", "llama-cancel", static_cast<int64_t>(time(nullptr)) * 1000).state == PriceSpotLookupState::kMissing);
     // Cancel while fallback TLS is active, then shut down a second flight.
     // Neither can publish a late quote or strand an orphaned shared flight.
+    // Expire the earlier independent sample so both requests reach Kraken.
+    wall_clock.offset_ms.store(120'000);
     const PriceSpotQuoteInput old_avax{"avalanche-2", 0.1, 0, 0, false, false, expired, 0};
     assert(cache.StoreProviderBatch("usd", "coingecko", &old_avax, 1, nullptr, 0, true, expired) ==
            PriceSpotStoreStatus::kStored);

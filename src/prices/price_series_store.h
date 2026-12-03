@@ -111,6 +111,7 @@ class PriceSeriesStore {
 
   PriceSeriesStoreStatus RecordSpots(const char* fiat, const char* provider,
       const PriceSpotQuoteInput* quotes, size_t quote_count, int64_t now_ms);
+  bool IsAssetDisabled(const char* source_id, int64_t now_ms) const;
   PriceSeriesReadStatus GetSpot(const char* fiat, const char* source_id,
       int64_t now_ms, PriceSeriesSpot* output) const;
   PriceSeriesReadStatus Range(PriceSeriesInterval interval, const char* fiat,

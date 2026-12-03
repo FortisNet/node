@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include "kv_store.h"
 #include "ownership.h"
@@ -26,6 +27,19 @@ constexpr uint32_t kPriceSpotMaxFreshMs = 6'400'000;
 constexpr int64_t kPriceSpotStaleMs = 10 * 60 * 1000;
 constexpr int64_t kPriceSpotNegativeMs = 5 * 60 * 1000;
 constexpr int64_t kPriceSpotFloorMs = 7 * 24 * 60 * 60 * 1000LL;
+constexpr int64_t kPriceObservationMaxAgeMs = 300'000;
+
+// Use a valid provider observation when available, otherwise use the quote's
+// receipt time for legacy rows and providers that report no observation time.
+constexpr int64_t PriceQuoteFreshUntilMs(int64_t cache_until, int64_t as_of, int64_t observed) {
+  const int64_t reference = observed > 0 && observed <= as_of ? observed : as_of;
+  if (reference > INT64_MAX - kPriceObservationMaxAgeMs) return cache_until;
+  const int64_t observation_until = reference + kPriceObservationMaxAgeMs;
+  return observation_until < cache_until ? observation_until : cache_until;
+}
+
+inline constexpr char kDisabledPriceAssetPrefix[] = "price/disabled/v1/";
+inline constexpr const char* kTrackedPriceSources[] = {"coingecko", "kraken", "defillama"};
 
 struct PriceSpotQuoteInput {
   const char* source_id;
@@ -50,7 +64,7 @@ struct PriceSpotValue {
   bool has_change24h_pct = false;
   bool has_volume24h = false;
   int64_t as_of_ms = 0;
-  int64_t fresh_until_ms = 0;
+  int64_t fresh_until_ms = 0;  // Effective freshness after applying observation age.
   int64_t stale_until_ms = 0;
   // Sidecar metadata, absent for legacy rows. as_of_ms retains its old meaning.
   int64_t received_at_ms = 0;
@@ -110,6 +124,24 @@ class PriceSpotCache {
   PriceSpotLookup Lookup(const char* fiat, const char* source_id,
                          int64_t now_ms, bool include_metadata = false) const;
 
+  PriceSpotLookup LookupWithKraken(const char* fiat, const char* id, int64_t now_ms) const;
+  // A small process-local throttle for a healthy round of unanswered lookups.
+  // It never replaces a durable price or creates an authoritative negative.
+  bool UnknownCoolingDown(const char* fiat, const char* id, int64_t now_ms) const;
+  void CoolDownUnknown(const char* fiat, const char* id, int64_t now_ms);
+
+  // Discovery evidence is independent of fiat and quote retention.
+  bool HasVerifiedContract(const char* id, int64_t now_ms) const;
+  bool RememberContract(const char* id, const char* source, int64_t now_ms);
+  bool IsDisabled(const char* id) const;
+  // Offline operator operation. The store must be exclusively opened.
+  static bool DisableAsset(storage::KvStore& store, const char* id, int64_t now_ms);
+
+  // Latest independent USD sample for a registered coin and source.
+  PriceSpotLookup LookupSource(const char* id, const char* source, int64_t now_ms) const;
+  bool StoreSourceQuotes(const char* source, const PriceSpotQuoteInput* quotes,
+                         size_t count, int64_t received_ms);
+
   PriceSpotStoreStatus StoreProviderBatch(
       const char* fiat, const char* provider,
       const PriceSpotQuoteInput* quotes, size_t quote_count,
@@ -133,6 +165,16 @@ class PriceSpotCache {
       const char* const* unknown_source_ids, size_t unknown_count,
       bool provider_answered, int64_t now_ms,
       PriceSeriesStoreStatus* series_status);
+  struct DisabledAssets;
+  struct DisabledAssetsDeleter { void operator()(DisabledAssets*) const; };
+  void LoadDisabledAssets() const;
+  mutable std::unique_ptr<DisabledAssets, DisabledAssetsDeleter> disabled_;
+  // Published once. Operator changes require an offline store and a restart.
+  mutable std::atomic<bool> disabled_loaded_{false};
+  mutable bool disabled_read_failed_ = false;
+  struct Cooldowns;
+  struct CooldownsDeleter { void operator()(Cooldowns* entries) const; };
+  std::unique_ptr<Cooldowns, CooldownsDeleter> cooldowns_;
   struct Memory;
   // Defined beside Memory: only that unit can destroy one.
   struct MemoryDeleter { void operator()(Memory* memory) const; };

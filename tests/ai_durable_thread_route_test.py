@@ -47,6 +47,17 @@ def main(binary):
                     "assistant" not in saved, "posting saves one user turn")
             require(len(op.history(server, thread, token)) == 2, "both turns are in history")
 
+            # A client may retry after its acknowledged write and a node crash.
+            saved_payload = payload
+            server.kill()
+            server = replay.Server(binary, root, fixture, upstream)
+            status, _, payload = op.call(server, message, path=path,
+                                         extra=(f"X-Intelligence-Authorization: Bearer {token}",))
+            require(status == 201 and payload == saved_payload, "retry after crash replays the exact acknowledgement")
+            rows = op.history(server, thread, token)
+            require(len(rows) == 2 and sum(row[0] == saved["message"]["id"] for row in rows) == 1,
+                    "retry after crash keeps one copy of the acknowledged message")
+
             # Restart and move beyond the former seven-day limit. A fresh
             # wallet proof recovers the same thread with a rotated credential.
             server.stop()

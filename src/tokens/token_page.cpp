@@ -555,16 +555,18 @@ FactsOutcome ComposePage(Work& work, const Facts& facts_ref, const PageOptions& 
   sections.Add(kIdentity);  // a page without identity is not a page
   const Facts* facts = &facts_ref;
   Value* errors = facts->errors ? tj::Clone(a, facts->errors) : tj::Obj(a);
-  Value* market = sections.Has(kMarket) || sections.Has(kQuote)
-                      ? (facts->market ? token_views::MarketView(a, facts->market) : nullptr) : nullptr;
+  Value* market = !facts->pricing_disabled && (sections.Has(kMarket) || sections.Has(kQuote)) && facts->market
+                      ? token_views::MarketView(a, facts->market) : nullptr;
   if (market && market->type == tj::Type::kNull) market = nullptr;
   Value* identity_value = identity(a, *facts, market);
   if (!errors || !identity_value) return FactsOutcome::kInternal;
   SectionResult quote_result, series_result, comparison_result;
-  if (sections.Has(kQuote) && !quote(work, *facts, market, &quote_result)) return FactsOutcome::kInternal;
-  if (sections.Has(kSeries) && !series_section(work, *facts, options, errors, &series_result)) return FactsOutcome::kInternal;
-  if (sections.Has(kComparison) && !comparison_section(work, *facts, errors, &comparison_result))
-    return FactsOutcome::kInternal;
+  if (!facts->pricing_disabled) {
+    if (sections.Has(kQuote) && !quote(work, *facts, market, &quote_result)) return FactsOutcome::kInternal;
+    if (sections.Has(kSeries) && !series_section(work, *facts, options, errors, &series_result)) return FactsOutcome::kInternal;
+    if (sections.Has(kComparison) && !comparison_section(work, *facts, errors, &comparison_result))
+      return FactsOutcome::kInternal;
+  }
 
   // cache, in the TypeScript assignment order.
   Value* cache = tj::Obj(a);

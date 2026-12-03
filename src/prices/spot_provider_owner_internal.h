@@ -130,6 +130,9 @@ struct SpotTypes {
     // price is user-visible"), so it is neither shed by a busy lane nor held
     // behind the one background batch.
     bool stale_refresh = false;
+    bool source_only = false;
+    bool primary_omitted = false;
+    bool discovery = false;
     bool kraken_fallback = false;
     bool defillama_fallback = false;
     bool mexc_fallback = false;
@@ -160,6 +163,7 @@ struct SpotTypes {
     int64_t refresh_lead_ms = 0;
     SlotState state = SlotState::kFree;
     char fiat[6]{};
+    char device_id[27]{};
     char raw_ids[kSpotResolutionMaxIds][providers::kPriceIdMaxRawBytes + 1]{};
     std::string_view raw_views[kSpotResolutionMaxIds]{};
     size_t raw_count = 0;
@@ -170,6 +174,8 @@ struct SpotTypes {
   struct SharedBatch {
     bool used = false;
     bool background = false;
+    bool source_only = false;
+    bool discovery = false;
     bool tronscan_anonymous_retry = false;
     bool kraken_fallback = false;
     bool defillama_fallback = false;
@@ -204,6 +210,7 @@ struct SpotTypes {
   };
   struct RobinhoodGroup {
     bool used = false;
+    bool discovery = false;
     bool catalog_complete = false;
     uint32_t generation = 0;
     size_t flight_count = 0;
@@ -217,6 +224,7 @@ struct SpotTypes {
   static constexpr size_t kRobinhoodQuoteConcurrency = 2;
   struct JupiterGroup {
     bool used = false;
+    bool discovery = false;
     bool background = false;
     uint32_t generation = 0;
     char fiat[6]{};
@@ -306,7 +314,8 @@ class FlightTable {
   FlightTable(const FlightTable&) = delete;
   FlightTable& operator=(const FlightTable&) = delete;
   size_t FindOrCreateFlight(const char* fiat, const char* id, providers::PriceIdKind kind,
-                                                   bool background);
+                                                   bool background, bool source_only = false,
+                             const char* device_id = nullptr, bool cached_price = false);
   void CompleteFlight(size_t flight_index, bool success,
                                              const providers::CoinGeckoSpotResult* extracted,
                                              int64_t answered_at_ms);
@@ -323,6 +332,12 @@ class FlightTable {
   friend class JupiterSpotBatch;
   friend class RobinhoodSpotBatch;
   SpotRuntime& runtime_;
+  bool AdmitDiscovery(const char* device_id);
+  uint64_t discovery_window_ms_ = UINT64_MAX;
+  size_t discovery_started_ = 0;
+  struct DeviceDiscoveryCount { char id[27]; uint16_t used; };
+  DeviceDiscoveryCount discovery_devices_[512]{};
+  size_t discovery_device_count_ = 0;
   SharedFlight flights[kMaxSharedFlights]{};
 };
 
@@ -348,8 +363,10 @@ class SpotBatchScheduler {
   friend class FlightTable;
   friend class JupiterSpotBatch;
   friend class RobinhoodSpotBatch;
+  void ScheduleSourceBatch(uint64_t now);
   SpotRuntime& runtime_;
-  SharedBatch shared_batches[kSpotProviderOwnerMaxRequests]{};
+  // The last batch is reserved for independent Kraken samples.
+  SharedBatch shared_batches[kSpotProviderOwnerMaxRequests + 1]{};
   bool anonymous_contract_singletons = false;
 };
 

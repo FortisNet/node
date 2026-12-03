@@ -674,7 +674,11 @@ void TestMalformedJson() {
   bodies.push_back(trailing_comma);
   std::string lone = valid;
   lone.replace(lone.find("PLAY_RECOGNIZED"), 4, "\\ud800");
-  bodies.push_back(lone);
+  // The bounded JSON reader replaces an escaped lone surrogate with U+FFFD.
+  // The resulting label is unrecognized and cannot produce evidence.
+  PlayIntegrityEvidence rejected;
+  CHECK_STATUS(Run(lone, kNow, &rejected), Status::AppNotRecognized);
+  CHECK(rejected.version_code == 0);
   std::string bad_utf8 = valid;
   bad_utf8.replace(bad_utf8.find("PLAY_RECOGNIZED"), 1, "\xff");
   bodies.push_back(bad_utf8);

@@ -587,6 +587,7 @@ bool SeedHistoryTest(fortis::storage::KvStore* kv) {
 namespace {
 bool price_test_route = false;
 PriceTestUpstream price_test_upstream{};
+unsigned price_load_devices = 0;
 }  // namespace
 
 bool ConfigurePriceTest(const TestPlaneConfig& config, PlaneOptions& options) {
@@ -594,7 +595,17 @@ bool ConfigurePriceTest(const TestPlaneConfig& config, PlaneOptions& options) {
   price_test_route = price_route_flag && strcmp(price_route_flag, "1") == 0;
   const char* price_upstream_port = TestHookEnv("FORTIS_TEST_PRICE_UPSTREAM_PORT");
   const char* price_upstream_ca = TestHookEnv("FORTIS_TEST_PRICE_UPSTREAM_CA");
-  if (price_test_route && config.native_price_route_canary) {
+  if (const char* load = TestHookEnv("FORTIS_TEST_PRICE_LOAD_DEVICES")) {
+    char* end = nullptr;
+    const auto count = strtoul(load, &end, 10);
+    if (!price_test_route || !config.native_price_route_canary || end == load || *end ||
+        count == 0 || count > 100000) {
+      fprintf(stderr, "Price load fixture requires a redirected native price route and 1–100000 devices\n");
+      return false;
+    }
+    price_load_devices = static_cast<unsigned>(count);
+  }
+  if (price_test_route && config.native_price_route_canary && !price_load_devices) {
     fprintf(stderr, "FORTIS_ENABLE_TEST_PRICE_ROUTE and "
                     "FORTIS_NATIVE_PRICE_ROUTE_CANARY are mutually exclusive\n");
     return false;
@@ -624,6 +635,16 @@ bool SeedPriceTest(fortis::storage::KvStore* kv) {
     if (!auth.SeedPriceRouteFixture(fixture_token, fixture_id, price_test_now_ms())) {
       fprintf(stderr, "Failed to seed test price route fixture auth\n");
       return false;
+    }
+    const int64_t now = price_test_now_ms();
+    for (unsigned index = 0; index < price_load_devices; ++index) {
+      char token[55], id[27];
+      snprintf(token, sizeof(token), "fintel_dev_%043u", index);
+      snprintf(id, sizeof(id), "%026u", index);
+      if (!auth.SeedPriceRouteFixture(token, id, now)) {
+        fprintf(stderr, "Failed to seed price load fixture device %u\n", index);
+        return false;
+      }
     }
   }
   return true;

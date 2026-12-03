@@ -33,10 +33,22 @@ using OhlcProviderCompletionFn = void (*)(void* context,
 // not JSON: HttpClient.json's parse failure). Called on the owner thread.
 using OhlcBodyRetryFn = bool (*)(const unsigned char* body, size_t body_length);
 
+// Borrowed asynchronous request source. Every accepted request gets one
+// completion, including cancellation. Submit and Cancel never call it inline.
+class OhlcRequestSource {
+ public:
+  virtual bool Submit(const char* slug, int days, uint64_t deadline_ms,
+      OhlcProviderCompletionFn completion, void* context, uint64_t* request_id,
+      bool background) = 0;
+  virtual bool Cancel(uint64_t request_id) = 0;
+ protected:
+  ~OhlcRequestSource() = default;
+};
+
 // The GET /v1/prices/ohlc CoinGecko provider owner, composed by
 // PriceHistoryService behind the price canary. It leases the process-wide
 // coordinator and never creates a second adapter or lane registry.
-class OhlcProviderOwner {
+class OhlcProviderOwner final : public OhlcRequestSource {
  public:
   OhlcProviderOwner(const config::ProviderRuntimeConfig& config, providers::ProviderExecutionCoordinator* coordinator);
   ~OhlcProviderOwner();
@@ -45,8 +57,8 @@ class OhlcProviderOwner {
   bool Start();
   bool Submit(const char* slug, int days, uint64_t deadline_ms,
       OhlcProviderCompletionFn completion, void* context, uint64_t* request_id,
-      bool background = false);
-  bool Cancel(uint64_t request_id);
+      bool background = false) override;
+  bool Cancel(uint64_t request_id) override;
   // Installs the 2xx body check. A flight whose 2xx body fails it is asked
   // again after 250 ms and then 1 s (HttpClient RETRY_DELAYS_MS); the third
   // answer is delivered as it is.

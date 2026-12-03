@@ -1,5 +1,7 @@
 // Logging is a no-throw effect even while failed-append recovery is being marked.
+#include "device_auth.h"
 #include "log.h"
+#include <atomic>
 #include <new>
 #include <stdexcept>
 #include "../src/storage/kv_store.h"
@@ -154,6 +156,57 @@ static void test_recovery(fortis::storage::KvStore& store, const char* directory
   assert(store.Open(directory));
   assert(store.GetStatus(second.key, 0, value, sizeof(value), &size) ==
          fortis::storage::KvReadStatus::Missing);
+}
+
+static void test_recovery_publishes_one_epoch(KvStore& store) {
+  using namespace fortis::auth;
+  constexpr int64_t now = 1'800'000'000'000;
+  DeviceAuthStore auth(&store);
+  DeviceCredentials credentials{};
+  assert(auth.EnrollDevelopment(DevicePlatform::Android, "test", 4, now, 600000, &credentials));
+  DeviceRecord record{};
+  assert(auth.AuthenticateSnapshot(credentials.token, now, false, &record) == DeviceAuthResult::Valid);
+  const uint64_t original_epoch = store.CacheEpoch();
+  assert(original_epoch != 0);
+
+  const KvMutation acknowledged[] = {{"epoch/a", "old", 3, 0, false}, {"epoch/b", "old", 3, 0, false}};
+  assert(store.Write(acknowledged, std::size(acknowledged)));
+  char hash_key[77];
+  snprintf(hash_key, sizeof(hash_key), "device/hash/%s", record.token_hash);
+  const KvMutation durable[] = {{"epoch/a", "new", 3, 0, false}, {"epoch/b", "new", 3, 0, false},
+                                {hash_key, nullptr, 0, 0, true}};
+  assert(setenv("FORTIS_KV_TEST_FAIL", "write_after_fsync", 1) == 0);
+  assert(!store.Write(durable, std::size(durable)));
+  assert(unsetenv("FORTIS_KV_TEST_FAIL") == 0);
+  assert(store.CacheEpoch() == 0);
+  assert(auth.AuthenticateSnapshot(credentials.token, now, false, &record) == DeviceAuthResult::StorageError);
+
+  std::atomic<bool> observed_pending{false};
+  std::atomic<bool> observed_ready{false};
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  std::thread reader([&] {
+    do {
+      unsigned rows = 0;
+      const bool ok = store.Scan("epoch/", nullptr, 3, now, [&](const char*, const void* data, size_t size) {
+        assert(size == 3 && memcmp(data, "new", 3) == 0);
+        ++rows;
+        return true;
+      });
+      assert(rows == (ok ? 2u : 0u));
+      (ok ? observed_ready : observed_pending).store(true);
+      if (!ok) std::this_thread::yield();
+    } while (!observed_ready.load() && std::chrono::steady_clock::now() < deadline);
+  });
+  while (!observed_pending.load() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::yield();
+  assert(observed_pending.load());
+  assert(store.RecoverIfNeeded(35000));
+  reader.join();
+  assert(observed_ready.load());
+
+  assert(store.CacheEpoch() && store.CacheEpoch() != original_epoch);
+  assert(auth.AuthenticateSnapshot(credentials.token, now, false, &record) == DeviceAuthResult::Unauthorized);
+  expect_value(store, "ack", "first");
 }
 
 static void test_automatic_recovery(fortis::storage::KvStore& store) {
@@ -343,6 +396,7 @@ int main() {
     assert(!recovered.Get("refused", 0, value, sizeof(value), &size));
     test_scan_allocation(recovered);
     test_recovery(recovered, directory);
+    test_recovery_publishes_one_epoch(recovered);
     test_automatic_recovery(recovered);
     test_throwing_logger_recovery(recovered, directory);
   }

@@ -4,6 +4,7 @@
 #include "price_spot_route.h"
 #include "ownership.h"
 
+#include "clock.h"
 #include "device_enrollment.h"
 #include "price_spot_query.h"
 #include "threading.h"
@@ -22,7 +23,11 @@ namespace {
 // handoff times out, even when an upstream attempt stalls.
 constexpr uint32_t kInteractiveReservationMs = 5000;
 constexpr uint32_t kOwnerAnswerMarginMs = 1000;
-constexpr size_t kRequestSlots = http::HttpResponseHandoff::kCapacity;
+// Spot waits on external providers. Leave four shared response slots for
+// other asynchronous routes, even if every admitted spot caller stalls.
+constexpr size_t kReservedForOtherRoutes = 4;
+static_assert(http::HttpResponseHandoff::kCapacity > kReservedForOtherRoutes);
+constexpr size_t kRequestSlots = http::HttpResponseHandoff::kCapacity - kReservedForOtherRoutes;
 
 #ifdef FORTIS_SPOT_ROUTE_CONCURRENCY_TEST_ONLY
 uint32_t reservation_ms = kInteractiveReservationMs;
@@ -39,9 +44,61 @@ struct RequestSlot {
   PriceSpotRouteContext* route = nullptr;
   int rate_remaining = 0;
   uint64_t owner_started_ms = 0;
+  RequestSlot* next = nullptr;
 };
 RequestSlot slots[kRequestSlots]{};
 fortis::base::Mutex slots_mutex;
+
+// Reply bodies retain the caller's ID spelling, order and encoding. Equivalent
+// requests share one owner slot; individual canonical flights can still be
+// shared across different batches.
+struct ResponseGroup {
+  RequestSlot* callers = nullptr;
+  PriceSpotRouteContext* route = nullptr;
+  SpotProviderOwnerFormat format = SpotProviderOwnerFormat::kJson;
+  char fiat[6]{};
+  size_t ids_length = 0;
+  char ids[spot_query::kIdsBufferBytes]{};
+};
+ResponseGroup groups[kSpotProviderOwnerMaxRequests]{};
+
+struct GroupAdmission {
+  ResponseGroup* group = nullptr;
+  bool leader = false;
+};
+GroupAdmission join_group(RequestSlot& slot, const spot_query::Query& query, SpotProviderOwnerFormat format) {
+  fortis::base::LockGuard lock(slots_mutex);
+  ResponseGroup* available = nullptr;
+  for (auto& group : groups) {
+    if (!group.callers) {
+      if (!available) available = &group;
+      continue;
+    }
+    if (group.route == slot.route && group.format == format && strcmp(group.fiat, query.fiat) == 0 &&
+        group.ids_length == query.ids_length && memcmp(group.ids, query.ids, query.ids_length) == 0) {
+      ++slot.references;
+      slot.next = group.callers;
+      group.callers = &slot;
+      return {&group, false};
+    }
+  }
+  if (!available) return {};
+  available->route = slot.route;
+  available->format = format;
+  memcpy(available->fiat, query.fiat, sizeof(query.fiat));
+  available->ids_length = query.ids_length;
+  memcpy(available->ids, query.ids, query.ids_length);
+  ++slot.references;
+  available->callers = &slot;
+  return {available, true};
+}
+
+RequestSlot* detach_group(ResponseGroup& group) {
+  fortis::base::LockGuard lock(slots_mutex);
+  auto* callers = group.callers;
+  group.callers = nullptr;
+  return callers;
+}
 
 uint64_t monotonic_ms() {
   timespec now{};
@@ -86,8 +143,7 @@ void handoff_terminal(void* opaque, bool cancelled) {
 }
 
 void owner_complete(void* opaque, const SpotProviderOwnerResult& result) {
-  auto* slot = static_cast<RequestSlot*>(opaque);
-  const uint32_t remaining = static_cast<uint32_t>(slot->rate_remaining);
+  auto* callers = detach_group(*static_cast<ResponseGroup*>(opaque));
   http::HttpResponse response{};
   switch (result.status) {
     case SpotProviderOwnerResultStatus::kComplete:
@@ -97,22 +153,26 @@ void owner_complete(void* opaque, const SpotProviderOwnerResult& result) {
       if (result.content_type && strcmp(result.content_type, "application/json") == 0)
         response.content_type = "application/json; charset=utf-8";
       response.vary_accept = true; response.rate_limit_cost = 1;
-      response.rate_limit_remaining = remaining; break;
+      break;
     case SpotProviderOwnerResultStatus::kUnsupportedProvider:
-      response = error_response(501, "Not Implemented", "{\"error\":\"UNSUPPORTED_PROVIDER\"}", 1, remaining); break;
+      response = error_response(501, "Not Implemented", "{\"error\":\"UNSUPPORTED_PROVIDER\"}", 1); break;
     case SpotProviderOwnerResultStatus::kTimeout:
-      response = error_response(504, "Gateway Timeout", "{\"error\":\"TIMEOUT\"}", 1, remaining); break;
+      response = error_response(504, "Gateway Timeout", "{\"error\":\"TIMEOUT\"}", 1); break;
     case SpotProviderOwnerResultStatus::kShutdown:
-      response = error_response(503, "Service Unavailable", "{\"error\":\"SHUTDOWN\"}", 1, remaining); break;
+      response = error_response(503, "Service Unavailable", "{\"error\":\"SHUTDOWN\"}", 1); break;
     default:
-      response = error_response(500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", 1, remaining); break;
+      response = error_response(500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", 1); break;
   }
   const uint64_t finished = monotonic_ms();
-  if (slot->owner_started_ms && finished >= slot->owner_started_ms)
-    response.owner_ms = static_cast<double>(finished - slot->owner_started_ms);
-  const bool delivered = slot->route->handoff->Complete(slot->handoff_token, response);
-  (void)delivered;
-  release_slot(slot);
+  while (callers) {
+    auto* slot = callers;
+    callers = slot->next;
+    response.rate_limit_remaining = static_cast<uint32_t>(slot->rate_remaining);
+    response.owner_ms = slot->owner_started_ms && finished >= slot->owner_started_ms
+        ? static_cast<double>(finished - slot->owner_started_ms) : 0;
+    (void)slot->route->handoff->Complete(slot->handoff_token, response);
+    release_slot(slot);
+  }
 }
 
 // GET /v1/prices (operation getSpotPrices) — reproduces the earlier
@@ -177,8 +237,9 @@ void owner_complete(void* opaque, const SpotProviderOwnerResult& result) {
 // `missing`. Positive answers write the envelope and the series spot and
 // open candles in one KV frame (durable across restart and SIGKILL).
 //
-// Concurrency: one in-flight fetch per (fiat, source id) is shared by every
-// request (and by revalidations); a request completes from the owner thread
+// Concurrency: equivalent client requests share one owner slot. One in-flight
+// fetch per (fiat, source id) is shared across batches and revalidations. A
+// request completes from the owner thread
 // through the response handoff, never pinning an HTTP worker. The router
 // runs GET and HEAD without route_state_mutex
 // (spot_prices_run_without_state_lock in http_server.cpp): this handler may
@@ -187,8 +248,7 @@ void owner_complete(void* opaque, const SpotProviderOwnerResult& result) {
 // audit there. A slot holds one reference per owner: this handler (dropped
 // before it returns), the handoff reservation (handoff_terminal, exactly
 // once: completion, client disconnect, the handoff deadline or Stop) and the
-// owner (owner_complete, exactly once, or dropped here when Submit
-// refuses). A client that disconnects does not cancel shared provider work;
+// response group (owner_complete, or released here when Submit refuses). A client that disconnects does not cancel shared provider work;
 // the result still fills the cache. Client demand for CoinGecko slugs is
 // recorded for the coin price scheduler with the device id.
 //
@@ -196,7 +256,7 @@ void owner_complete(void* opaque, const SpotProviderOwnerResult& result) {
 // - an id longer than 512 bytes → 400 {"error":"BAD_REQUEST","detail":"ids
 //   are limited to 512 bytes each"} (TypeScript: 200 with it in `invalid`, or
 //   in `missing` for an erc20 id on a long unindexed network name);
-// - at most 8 requests in the owner at once and 16 pending handoffs → 503
+// - at most 8 requests in the owner at once and 12 pending spot handoffs → 503
 //   {"error":"UNAVAILABLE"}; shutdown → 503 {"error":"SHUTDOWN"}; an owner
 //   fault → 500 {"error":"INTERNAL"};
 // - a provider still unanswered four seconds after submission is given up for this
@@ -218,21 +278,19 @@ bool serve_cached(PriceSpotRouteContext& route, int client, bool head,
                   SpotProviderOwnerFormat format, const auth::DevicePolicyResult& policy,
                   http::HttpAdmission fallback = http::HttpAdmission::None, uint64_t token = 0) {
   constexpr size_t kFastCacheMaxIds = 32;
-  if (!route.fast_cache || count > kFastCacheMaxIds) return false;
+  if (!route.cache || count > kFastCacheMaxIds) return false;
   std::unique_ptr<SpotResolutionWorkspace, fortis::base::ObjectDeleter<SpotResolutionWorkspace>> scratch(fortis::base::NewDefaultInit<SpotResolutionWorkspace>());
   if (!scratch) return false;
   auto* work = scratch.get();
-  timespec wall{};
-  if (clock_gettime(CLOCK_REALTIME, &wall) != 0) return false;
-  const int64_t now = static_cast<int64_t>(wall.tv_sec) * 1000 + wall.tv_nsec / 1000000;
-  if (!BeginSpotResolution(ids, count, fiat, *route.fast_cache, now, work).ok()) return false;
+  const int64_t now = (route.cache_clock ? *route.cache_clock : base::SystemClock()).NowMs();
+  if (!BeginSpotResolution(ids, count, fiat, *route.cache, now, work).ok()) return false;
   size_t fetches = 0;
   SpotResolutionFetchIds(work, &fetches);
   if (fetches && fallback == http::HttpAdmission::None) return false;
   if (fallback != http::HttpAdmission::None) {
     // Use the resolver's normal provider-failure rules without storing a
     // negative. A genuinely cold batch still returns explicit overload.
-    CompleteSpotResolution(work, *route.fast_cache, nullptr, now);
+    CompleteSpotResolution(work, *route.cache, nullptr, now);
   }
   bool ready = false;
   const auto* result = SpotResolutionResponse(work, &ready);
@@ -305,7 +363,7 @@ void handle_prices(int client, const http::HttpRequest& request, bool head, void
   const std::string_view fiat{query.fiat, strlen(query.fiat)};
   const auto format = request.accept && AcceptsProtobuf(request)
       ? SpotProviderOwnerFormat::kProtobuf : SpotProviderOwnerFormat::kJson;
-  if (serve_cached(*route, client, head, raw, count, fiat, format, policy)) {
+  if (route->cache_first && serve_cached(*route, client, head, raw, count, fiat, format, policy)) {
     route->owner->RecordDemand(raw, count, policy.device.id);
     return;
   }
@@ -333,26 +391,36 @@ void handle_prices(int client, const http::HttpRequest& request, bool head, void
     HttpNoteAdmission(http::HttpAdmission::ResponseSlots);
     respond(client, error_response(503, "Service Unavailable", "{\"error\":\"UNAVAILABLE\"}", 1, policy.rate_limit_remaining), head); return;
   }
-  slots_lock.Lock(); ++slot->references; slots_lock.Unlock(); // owner callback ref
   slot->owner_started_ms = monotonic_ms();
-  const auto submitted = route->owner->Submit(raw, count, fiat, format,
-      slot->owner_started_ms + owner_answer_ms, owner_complete, slot,
-      SpotSubmitMode::kForeground, policy.device.id[0] ? policy.device.id : nullptr).status();
-  if (submitted != SpotProviderOwnerSubmitStatus::kAccepted) {
-    release_slot(slot); // No owner callback will arrive.
-    if (serve_cached(*route, client, head, raw, count, fiat, format, policy, http::HttpAdmission::SpotOwner,
-                     slot->handoff_token)) {
-      release_slot(slot);
-      return;
-    }
-    http::HttpResponse unavailable = error_response(503, "Service Unavailable", "{\"error\":\"UNAVAILABLE\"}", 1, policy.rate_limit_remaining);
-    unavailable.admission = http::HttpAdmission::SpotOwner;
-    route->handoff->Complete(slot->handoff_token, unavailable);
-    release_slot(slot); // route reference
+  const auto admission = join_group(*slot, query, format);
+  if (admission.group && !admission.leader) {
+    route->owner->RecordDemand(raw, count, policy.device.id);
+    release_slot(slot);
     return;
   }
-  // Drop the route's reference; owner and handoff each own one now.
-  release_slot(slot);
+  const auto submitted = admission.group
+      ? route->owner->Submit(raw, count, fiat, format, slot->owner_started_ms + owner_answer_ms,
+                             owner_complete, admission.group, SpotSubmitMode::kForeground,
+                             policy.device.id[0] ? policy.device.id : nullptr).status()
+      : SpotProviderOwnerSubmitStatus::kBusy;
+  if (submitted != SpotProviderOwnerSubmitStatus::kAccepted) {
+    auto* callers = admission.group ? detach_group(*admission.group) : slot;
+    while (callers) {
+      auto* caller = callers;
+      callers = caller->next;
+      auto caller_policy = policy;
+      caller_policy.rate_limit_remaining = static_cast<uint32_t>(caller->rate_remaining);
+      if (!serve_cached(*route, client, head, raw, count, fiat, format, caller_policy,
+                        http::HttpAdmission::SpotOwner, caller->handoff_token)) {
+        auto unavailable = error_response(503, "Service Unavailable", "{\"error\":\"UNAVAILABLE\"}", 1,
+                                          caller_policy.rate_limit_remaining);
+        unavailable.admission = http::HttpAdmission::SpotOwner;
+        route->handoff->Complete(caller->handoff_token, unavailable);
+      }
+      if (admission.group) release_slot(caller);
+    }
+  }
+  release_slot(slot);  // The handoff and accepted group have their own references.
 }
 } // namespace
 

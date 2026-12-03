@@ -4,6 +4,7 @@
 #include "native_config_fixtures.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,9 +42,10 @@ int main() try {
   const uint32_t automatic = AutoHttpMaxWorkers(sysconf(_SC_NPROCESSORS_ONLN));
   assert(config.https_max_connections == 256 && config.https_max_connections_per_address == 224 &&
          config.http_max_workers == automatic && automatic >= 8 && automatic <= 32);
-  static_assert(AutoHttpMaxWorkers(1) == 8 && AutoHttpMaxWorkers(2) == 8 && AutoHttpMaxWorkers(4) == 16 &&
-                AutoHttpMaxWorkers(8) == 32 && AutoHttpMaxWorkers(64) == 32 && AutoHttpMaxWorkers(0) == 8 &&
-                AutoHttpMaxWorkers(-1) == 8);
+  static_assert(AutoHttpMaxWorkers(LONG_MIN) == 8 && AutoHttpMaxWorkers(-1) == 8 &&
+                AutoHttpMaxWorkers(0) == 8 && AutoHttpMaxWorkers(1) == 8 && AutoHttpMaxWorkers(2) == 8 &&
+                AutoHttpMaxWorkers(3) == 12 && AutoHttpMaxWorkers(4) == 16 && AutoHttpMaxWorkers(7) == 28 &&
+                AutoHttpMaxWorkers(8) == 32 && AutoHttpMaxWorkers(9) == 32 && AutoHttpMaxWorkers(LONG_MAX) == 32);
   {
     NativeConfig limits{};
     const Entry blank[] = {{"FORTIS_HTTPS_MAX_CONNECTIONS", ""}, {"FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", ""},

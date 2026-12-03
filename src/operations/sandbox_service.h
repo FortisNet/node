@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clock.h"
 #include "http_server.h"
 #include "kv_store.h"
 #include "status.h"
@@ -9,6 +10,8 @@
 #include <string_view>
 
 namespace fortis::operations {
+
+namespace sandbox { class JobBroker; }
 
 /** Settings of the sandbox service. Fixed-size, copied at start.
  * `grant_token` is what stands in for a payment until payments exist: a
@@ -22,6 +25,10 @@ struct SandboxServiceConfig {
 
 struct SandboxServiceDeps {
   storage::KvStore& kv;
+  // Borrowed for the lifetime of the worker pool. Defaults use the host socket
+  // and system clock.
+  sandbox::JobBroker* broker = nullptr;
+  base::Clock& clock = base::SystemClock();
 };
 
 /** Sandboxes that agents rent, and their applications, behind
