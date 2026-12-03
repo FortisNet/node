@@ -14,6 +14,7 @@
 #include "cache_explorer_route.h"
 #include "composition_hooks.h"
 #include "crash_report_route.h"
+#include "data_backup.h"
 #include "device_enrollment.h"
 #include "device_auth.h"
 #include "http_listener.h"
@@ -477,6 +478,10 @@ int Application::Run(int argc, char** argv) {
     return 2;
   }
   bool accept_failed = false;
+  DataBackupServer data_backup;
+  if (!data_backup.Start(config::ProcessEnvironment(nullptr, "FORTIS_DATA_BACKUP_FD"),
+                         storage::RuntimeKvStoreIfOpen(), planes.price_kv))
+    base::LogWarn("storage", "Online database backup listener is unavailable");
   if (HttpsListener::Enabled()) {
     https = std::make_unique<HttpsListener>();
     app::HttpsLimits limits;
@@ -484,6 +489,7 @@ int Application::Run(int argc, char** argv) {
     limits.max_connections_per_address = config.https_max_connections_per_address;
     if (!https->Start(server, worker_pool, health.router, limits)) {
       fortis::base::LogError("https", "Native HTTPS configuration refused");
+      data_backup.Stop();
       shutdown.Complete();
       return 2;
     }
@@ -492,6 +498,7 @@ int Application::Run(int argc, char** argv) {
     accept_failed = !app::RunAcceptLoop(server, &worker_pool, &api_telemetry, gate, response_handoff);
   }
 
+  data_backup.Stop();
   shutdown.Complete();
   return accept_failed ? 1 : 0;
 }

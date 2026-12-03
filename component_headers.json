@@ -30,7 +30,9 @@
       ],
       "private": [
         "app/app_support.h",
+        "app/data_backup.h",
         "app/https_listener_internal.h",
+        "app/peer_catalog.h",
         "app/service_composition.h"
       ]
     },

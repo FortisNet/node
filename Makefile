@@ -1466,6 +1466,8 @@ test-current-contracts: test-prereqs
 	python3 tests/release_routes_test.py build/fortis_node_operations_test
 	python3 tests/firewall_routes_test.py build/fortis_node_operations_test
 	python3 tests/statusz_route_test.py build/fortis_node_operations_test
+	python3 tests/data_backup_test.py
+	python3 tests/peer_history_test.py
 	python3 tests/ai_anthropic_async_route_test.py build/fortis_node_ai_route_test
 	python3 tests/price_spot_contract_route_test.py build/fortis_node_price_route_test
 	python3 tests/price_spot_robinhood_route_test.py build/fortis_node_price_route_test

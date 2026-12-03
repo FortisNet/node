@@ -853,6 +853,14 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
     memcpy(config->sandbox_grant_token, sandbox_grant, length + 1);
   }
+  const char* history = lookup(context, "FORTIS_PEER_HISTORY_MONTHS");
+  if (!history || !*history) return true;
+  double months = 0;
+  if (!integral_number(history, &months) || (months != 3 && months != 6 && months != 12 && months != 24)) {
+    set_error(error, error_capacity, "FORTIS_PEER_HISTORY_MONTHS must be 3, 6, 12 or 24");
+    return false;
+  }
+  config->peer_history_months = static_cast<unsigned>(months);
   return true;
 }
 

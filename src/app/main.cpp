@@ -2,6 +2,7 @@
 #include "sandbox_control.h"
 #include "price_spot_cache.h"
 #include "price_id_parser.h"
+#include "peer_catalog.h"
 // Production entry point: local sandbox control is handled before server
 // startup; otherwise the normal composition owns all service lifetimes. Replay
 // binaries replace this entry point and do not expose the operator CLI.
@@ -36,6 +37,7 @@ constexpr Service services[] = {
 void print_usage() {
   std::puts("Usage: fortis-node [--disable-service ID | --enable-service ID]... [PORT]");
   std::puts("       fortis-node token disable PRICE_ID");
+  std::puts("       fortis-node peer_catalog DISPOSABLE_DB_DIRECTORY");
   std::puts("Service IDs: prices news ai networks wallet cross-chain stocks dash-payments sandbox");
 }
 
@@ -101,6 +103,7 @@ int main(int argc, char** argv) {
   return fortis::base::FatalBoundary("main", [&] {
     if (const auto handled = fortis::operations::SandboxControlMain(argc, argv)) return *handled;
     if (argc > 1 && std::strcmp(argv[1], "token") == 0) return fortis::app::disable_token(argc, argv);
+    if (argc == 3 && std::strcmp(argv[1], "peer_catalog") == 0) return fortis::app::ExportPeerCatalog(argv[2]);
     if (argc == 2 && std::strcmp(argv[1], "--help") == 0) {
       fortis::app::print_usage();
       return 0;

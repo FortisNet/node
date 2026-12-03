@@ -2,8 +2,10 @@
 #pragma once
 
 #include "function_ref.h"
+#include "file_descriptor.h"
 #include "ownership.h"
 
+#include <array>
 #include <stddef.h>
 #include <stdint.h>
 #include "threading.h"
@@ -185,6 +187,21 @@ struct KvAtomicActivityStats {
 // The live log stays the only authoritative log until that rename; the
 // rename makes the fully synced replacement authoritative. Index offsets are
 // translated lazily, then normalized in slices before the next run.
+/** A pinned, durable log prefix. Reads never require the live store lock. */
+class KvCheckpoint {
+ public:
+  uint64_t Size() const { return size_; }
+  bool Read(uint64_t offset, void* output, size_t size) const;
+
+ private:
+  friend class KvStore;
+  static constexpr size_t kHeaderCapacity = 8192;
+  base::FileDescriptor file_;
+  std::array<char, kHeaderCapacity> header_{};
+  size_t header_size_ = 0;
+  uint64_t size_ = 0;
+};
+
 class KvStore {
  public:
   // Experimental, fixed-size group commit. Lifecycle calls still require
@@ -201,6 +218,10 @@ class KvStore {
 
   bool Open(const char* directory);
   void Close();
+  /** Capture the primary log and an optional distinct price log at one point.
+   * The caller owns both stores for the duration of capture. Each successful
+   * checkpoint holds its own descriptor and survives compaction or close. */
+  bool CaptureCheckpoint(KvStore* prices, KvCheckpoint& primary, KvCheckpoint& secondary) const;
   // Nonzero process-unique generation for the authoritative index.
   uint64_t CacheEpoch() const;
   bool Get(const char* key, int64_t now_ms, void* output,
@@ -306,6 +327,7 @@ class KvStore {
 
   void AdoptUnlocked(KvStore& source);
   bool CommitSlots() const { return durability_ == KvDurability::CommitSlots; }
+  bool CaptureCheckpointUnlocked(KvCheckpoint& checkpoint) const;
 
   struct ScanBuffer;
 

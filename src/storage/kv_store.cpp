@@ -1,4 +1,5 @@
 #include <atomic>
+#include <algorithm>
 // The KV store's lifecycle and read side: open and close, point reads,
 // scans, pages, the expiry sweep and the statistics. The index, the log
 // format, recovery, the write path, compaction and KvBatch live in the other
@@ -36,6 +37,58 @@ KvStore::~KvStore() {
   fortis::base::UniqueLock lock(mutex_);
   WaitMaintenanceUnlocked();
   CloseUnlocked();
+}
+
+bool KvCheckpoint::Read(uint64_t offset, void* output, size_t size) const {
+  if (file_.get() < 0 || offset > size_ || size > size_ - offset) return false;
+  auto* bytes = static_cast<char*>(output);
+  if (offset < header_size_) {
+    const size_t count = std::min(size, header_size_ - static_cast<size_t>(offset));
+    memcpy(bytes, header_.data() + offset, count);
+    bytes += count;
+    offset += count;
+    size -= count;
+  }
+  while (size) {
+    const ssize_t count = pread(file_.get(), bytes, size, static_cast<off_t>(offset));
+    if (count < 0 && errno == EINTR) continue;
+    if (count <= 0) return false;
+    const auto copied = static_cast<size_t>(count);
+    offset += copied;
+    bytes += copied;
+    size -= copied;
+  }
+  return true;
+}
+
+bool KvStore::CaptureCheckpointUnlocked(KvCheckpoint& checkpoint) const {
+  static_assert(KvCheckpoint::kHeaderCapacity >= kCommitLogBase);
+  if (log_.fd_ < 0 || recovery_.recovery_pending_ || log_.directory_sync_pending_) return false;
+  checkpoint.file_.reset(dup(log_.fd_));
+  if (checkpoint.file_.get() < 0 || fcntl(checkpoint.file_.get(), F_SETFD, FD_CLOEXEC) != 0) return false;
+  // Commit-slot writes update the existing header. Frame bytes in the captured
+  // prefix stay fixed, and compaction replaces the inode without changing it.
+  checkpoint.size_ = log_.end_;
+  checkpoint.header_size_ = CommitSlots() ? kCommitLogBase : 0;
+  return !checkpoint.header_size_ ||
+         ReadAll(log_.fd_, checkpoint.header_.data(), checkpoint.header_size_, 0, activity_);
+}
+
+bool KvStore::CaptureCheckpoint(KvStore* prices, KvCheckpoint& primary, KvCheckpoint& secondary) const {
+  if (prices == this || &primary == &secondary) return false;
+  KvCheckpoint captured_primary, captured_secondary;
+  {
+    // Service wiring uses this same primary-then-price store order.
+    base::LockGuard main_lock(mutex_);
+    if (!main_lock.locked() || !CaptureCheckpointUnlocked(captured_primary)) return false;
+    if (prices) {
+      base::LockGuard price_lock(prices->mutex_);
+      if (!price_lock.locked() || !prices->CaptureCheckpointUnlocked(captured_secondary)) return false;
+    }
+  }
+  primary = std::move(captured_primary);
+  secondary = std::move(captured_secondary);
+  return true;
 }
 
 // Close and Open wait for compaction or replay to release the files and index

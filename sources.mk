@@ -26,6 +26,8 @@ FORTIS_SOURCES :=
 # and hooks (tests/server) belong to the host replay binaries only.
 FORTIS_SOURCES += src/app/main.cpp
 FORTIS_SOURCES += src/app/server.cpp
+FORTIS_SOURCES += src/app/data_backup.cpp
+FORTIS_SOURCES += src/app/peer_catalog.cpp
 FORTIS_SOURCES += src/app/application.cpp
 FORTIS_SOURCES += src/app/http_listener.cpp
 FORTIS_SOURCES += src/app/https_listener.cpp
