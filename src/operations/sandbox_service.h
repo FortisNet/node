@@ -5,6 +5,7 @@
 #include "kv_store.h"
 #include "status.h"
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -29,6 +30,9 @@ struct SandboxServiceDeps {
   // and system clock.
   sandbox::JobBroker* broker = nullptr;
   base::Clock& clock = base::SystemClock();
+  // Defaults to a bounded connection to the checked job socket.
+  bool (*app_listening)(std::string_view endpoints, std::string_view job,
+                        std::chrono::steady_clock::time_point deadline) = nullptr;
 };
 
 /** Sandboxes that agents rent, and their applications, behind
@@ -85,8 +89,8 @@ struct AppAnswer {
  * pass on.
  */
 bool ParseAppAnswer(std::string_view raw, AppAnswer* out);
-/// The host job of an application: a fixed-length name from the three, different for each start.
-std::string JobId(std::string_view sandbox, std::string_view app, uint64_t generation);
+/// A fixed-length host job name derived from the sandbox, application and start identifier.
+std::string JobId(std::string_view sandbox, std::string_view app, uint64_t attempt_id);
 /// `[a-z][a-z0-9-]*`, at most `limit` characters: a sandbox or application ID.
 bool Name(std::string_view value, size_t limit);
 }  // namespace sandbox

@@ -133,11 +133,16 @@ A **sandbox** has an owner, an access deadline recorded as its paid-until time, 
 | --- | --- | --- |
 | `POST /api/v1/sandbox/sandboxes` with `{"owner": "LABEL", "seconds": N}` | Whoever sends `Authorization: Bearer GRANT_TOKEN` | Creates a sandbox. Answers its ID, its address and an owner token, which is shown this once |
 | `GET /api/v1/sandbox/sandboxes/SANDBOX`, and the same at `GET /sandbox/SANDBOX` | Anyone | The sandbox page: owner, paid-until, and each application with its state, address, access rule, image and title |
-| `PUT /api/v1/sandbox/sandboxes/SANDBOX/applications/APP?image=&access=&title=`, the program as the body | The owner (`Authorization: Bearer OWNER_TOKEN`) | Uploads the program and starts it. An application with that ID is replaced: its job ends and a new one starts |
+| `PUT /api/v1/sandbox/sandboxes/SANDBOX/applications/APP?image=&access=&title=`, the program as the body | The owner (`Authorization: Bearer OWNER_TOKEN`) | Uploads the program and starts it. For an existing ID, the new job starts and its socket must accept a connection before the node switches over and retires the old job |
 | `DELETE /api/v1/sandbox/sandboxes/SANDBOX/applications/APP` | The owner | Stops the application and removes it |
 | `GET`, `POST`, `PUT`, `PATCH` and `DELETE` on `/sandbox/SANDBOX/APP` and every path below it | By the application's access rule | The application itself |
 | `GET /sandbox` | Anyone | The service's page, with a chart of its traffic: the API above and every call to an application |
 | `GET /sandbox.json` | Anyone | The host's report about its sandbox: limits, what is reserved, how many jobs are in each state. It names no job. `503` on a host that writes none |
+
+A failed replacement leaves the old application selected. Uploads and deletes
+within a sandbox are serialized, so concurrent uploads cannot exceed four
+applications. The node records pending job cleanup in storage and retries it
+after a broker outage or node restart.
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
