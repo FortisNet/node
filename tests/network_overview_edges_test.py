@@ -35,8 +35,8 @@ Native-only rules (timing-dependent, not frozen by the oracle):
     provider requests in flight (the execution adapter's two HTTPS workers);
   - `sustained`: 120 reads from 12 clients of cached overviews (JSON,
     protobuf, HEAD) are byte-identical;
-  - the production composition: the route answers 404 unless
-    FORTIS_NATIVE_ADDRESS_CANARY=1, then 401/403 before any facet work.
+  - production wallet routes default on, apply authorization before facet
+    work, and answer 404 when explicitly disabled.
 
 Asserted differences are listed in ASSERTED and documented beside
 handle_overview in src/wallet/address_network_routes.cpp.
@@ -83,25 +83,59 @@ def load_fixture():
     if digest != pinned:
         raise SystemExit(f"{FIXTURE}: sha256 {digest} does not match the pinned {pinned}")
     print(f"{FIXTURE}: sha256 {digest} matches the pin", flush=True)
-    fixture=json.loads(data)
+    fixture = json.loads(data)
     from strict_contract_expectations import _fields, _varint
-    def rewrite(data,kind):
-        result=bytearray()
-        for tag,payload,raw in _fields(data):
-            child={'overview':{18:'news'},'news':{18:'item'},'item':{18:'text',26:'text'}}[kind].get(tag)
-            if child:
-                payload=payload.replace('���'.encode(),'�'.encode()) if child=='text' else rewrite(payload,child)
-                result+=_varint(tag)+_varint(len(payload))+payload
-            else: result+=raw
+
+    # Apply only the documented UTF-8 and ASCII case changes to specific
+    # fields of the pinned response. Keep all other bytes and wire fields.
+    layouts = {
+        "overview": {18: "news", 26: "popular"},
+        "news": {18: "item"}, "item": {18: "headline", 26: "summary"},
+        "popular": {18: "token"}, "token": {26: "symbol", 66: "coinGeckoId"},
+    }
+    differences = {
+        "news-stellar": {"headline": [("���", "�")], "summary": [("���", "�")]},
+        "symbols": {"symbol": [("STRASSE", "STRAßE"), ("FF", "ﬀ")]},
+        "coingecko-ids": {"coinGeckoId": [("i̇stanbul", "İstanbul")]},
+    }
+
+    def rewrite_wire(message, kind, replacements):
+        result = bytearray()
+        for tag, payload, raw in _fields(message):
+            child = layouts[kind].get(tag)
+            if child in replacements:
+                for old, new in replacements[child]:
+                    if child in ("headline", "summary") or payload == old.encode():
+                        payload = payload.replace(old.encode(), new.encode())
+            elif child in layouts:
+                payload = rewrite_wire(payload, child, replacements)
+            else:
+                result += raw
+                continue
+            result += _varint(tag) + _varint(len(payload)) + payload
         return bytes(result)
-    for row in fixture['cases']:
-        if row['name'] not in ('news-stellar','news-stellar-protobuf'): continue
-        if 'wireHex' in row:
-            body=rewrite(bytes.fromhex(row['wireHex']),'overview');row['wireHex']=body.hex();prefix='network-overview-protobuf'
+
+    for row in fixture["cases"]:
+        replacements = differences.get(row["name"].removesuffix("-protobuf"))
+        if not replacements:
+            continue
+        if "wireHex" in row:
+            body = rewrite_wire(bytes.fromhex(row["wireHex"]), "overview", replacements)
+            row["wireHex"] = body.hex()
+            prefix = "network-overview-protobuf"
         else:
-            row['responseText']=row['responseText'].replace('���','�');body=row['responseText'].encode();prefix='network-overview'
-        row['headers']['content-length']=str(len(body))
-        row['headers']['etag']='W/"'+prefix+'-'+hashlib.sha256(body).hexdigest()[:24]+'"'
+            response = row["responseText"]
+            for field, pairs in replacements.items():
+                for old, new in pairs:
+                    if field in ("headline", "summary"):
+                        response = response.replace(old, new)
+                    else:
+                        response = response.replace(f'"{field}":"{old}"', f'"{field}":"{new}"')
+            row["responseText"] = response
+            body = response.encode()
+            prefix = "network-overview"
+        row["headers"]["content-length"] = str(len(body))
+        row["headers"]["etag"] = f'W/"{prefix}-{hashlib.sha256(body).hexdigest()[:24]}"'
     return fixture
 
 
@@ -686,7 +720,7 @@ def sustained(h, fixture):
 
 
 def production(binary, root, fixture):
-    """The production composition: the route exists only behind the canary."""
+    """The wallet routes are enabled by default and can be disabled explicitly."""
     (root / "prod-tls").mkdir()
     ca, _, _, _ = tls_ca.create_certificates(root / "prod-tls", "DNS:localhost")
     path = "/v1/networks/bitcoin/overview"
@@ -696,8 +730,9 @@ def production(binary, root, fixture):
             env["FORTIS_NATIVE_ADDRESS_CANARY"] = value
         server = catalog.Server(binary, root / f"kv-prod-off-{value}", env)
         try:
-            status, _, _ = raw(server.port, "GET", path, {"authorization": "Bearer " + catalog.token("a")})
-            check(status == 404, f"production canary {value!r}: {status}, not 404")
+            status, _, body = raw(server.port, "GET", path, {})
+            expected = (401, b'{"error":"UNAUTHORIZED"}') if value is None else (404, b'{"error":"NOT_FOUND"}')
+            check((status, body) == expected, f"production wallet setting {value!r}: {status} {body!r}")
         finally:
             server.stop()
     server = catalog.Server(binary, root / "kv-prod-on", {"FORTIS_NATIVE_ADDRESS_CANARY": "1",
@@ -717,7 +752,7 @@ def production(binary, root, fixture):
         server.stop()
         output = server.process.stdout.read() + server.process.stderr.read()
         check(fixture["providerKeys"][0].encode() not in output, "production output carries the Etherscan key")
-    print("production: canary unset/0 answers 404; on, no bearer 401 and Origin 403")
+    print("production: wallet defaults on, explicit 0 answers 404, protected routes enforce bearer and Origin policy")
 
 
 def main():
@@ -746,7 +781,7 @@ def main():
                 if only and name not in only and not (name.startswith("restart") and "restart" in only):
                     continue
                 group = groups[name]
-                server = h.server(group["kv"], group["env"], group["start"])
+                server = h.server(group["kv"], harness.legacy_attestation_env(group["env"]), group["start"])
                 lanes = routes.Lanes()
                 results = collections.Counter()
                 try:

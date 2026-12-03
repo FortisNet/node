@@ -196,10 +196,20 @@ void account_scratch_exhaustion() {
 
 std::string sync_response(fortis::http::HttpRouter& router, const char* token, const std::string& cursor,
                           bool protobuf) {
-  const std::string body = "{\"cursor\":\"" + cursor + "\",\"models\":[\"transfer\"],\"limit\":1}";
+  std::string body;
+  const char* media_type = "application/json";
+  if (protobuf) {
+    Require(cursor.size() < 128, "single-byte cursor length in the wire fixture");
+    body = {static_cast<char>(0x0a), static_cast<char>(cursor.size())};
+    body += cursor;
+    // SyncRequest: models (field 3) and limit (field 4).
+    body += "\x1a\x08" "transfer" "\x20\x01";
+    media_type = "application/protobuf";
+  } else {
+    body = "{\"cursor\":\"" + cursor + "\",\"models\":[\"transfer\"],\"limit\":1}";
+  }
   const std::string request = std::string("POST /v1/sync HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ") +
-      token + "\r\nContent-Type: application/json\r\nAccept: " +
-      (protobuf ? "application/protobuf" : "application/json") +
+      token + "\r\nContent-Type: " + media_type + "\r\nAccept: " + media_type +
       "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
   int pair[2];
   Require(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "open HTTP socketpair");
@@ -308,6 +318,9 @@ void sync_route_rechecks_scope_between_pages() {
     sync::FormatCursor("00000000000000000000", kNow, start);
     const auto a_cursor = expect_sync_page(sync_response(router, device_a.token, start, protobuf), protobuf, "first-owned");
     const auto b_cursor = expect_sync_page(sync_response(router, device_b.token, start, protobuf), protobuf, "shared-event");
+    Require(expect_sync_page(sync_response(router, device_b.token, a_cursor, protobuf), protobuf, "shared-event") ==
+                b_cursor,
+            "another device's cursor still uses the caller's scope");
     // Replacing this portfolio watch withdraws access to its previous account
     // and invalidates the warm scope while device B retains its own watch.
     watch(device_a.id, "shared", first.id);

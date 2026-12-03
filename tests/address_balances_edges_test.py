@@ -78,6 +78,22 @@ def check(condition, message):
     return condition
 
 
+# Query parsing and provider fallback were introduced after the pinned replay.
+MALFORMED_TOKEN_QUERIES = {
+    "tokens-malformed-escape", "tokens-truncated-escape", "tokens-invalid-utf8",
+    "tokens-lone-surrogate", "tokens-overlong",
+}
+LLAMA_MISSES = {
+    "tokens-mixed-junk": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "tokens-failing-balance": "0xfafafafafafafafafafafafafafafafafafafafa",
+    "swr-live": "0xfafafafafafafafafafafafafafafafafafafafa",
+    "swr-stale": "0xfafafafafafafafafafafafafafafafafafafafa",
+    "concurrent-price-warm": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "family-balancesTokens-live": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "family-balancesTokens-stale": "0x6b175474e89094c44da98b954eedeac495271d0f",
+}
+
+
 def load_fixture():
     data = (harness.FIXTURES / FIXTURE).read_bytes()
     pinned = (harness.FIXTURES / f"{FIXTURE}.sha256").read_text().split()[0]
@@ -85,7 +101,52 @@ def load_fixture():
     if digest != pinned:
         raise SystemExit(f"{FIXTURE}: sha256 {digest} does not match the pinned {pinned}")
     from quote_contract_expectations import retarget
-    return retarget(json.loads(data))
+    fixture = retarget(json.loads(data))
+    cases = {case["name"]: case for case in fixture["cases"]}
+    for name in MALFORMED_TOKEN_QUERIES:
+        cases[name]["upstream"] = []
+    # The first tokens value is accepted. Exercise a deterministic chain
+    # failure with the same pinned-height request rather than rely on an
+    # unrecorded response from the fixture's catch-all.
+    repeated = cases["repeated-tokens"]
+    calls = [dict(call) for call in cases["native-live"]["upstream"] if call["method"] == "POST"]
+    calls[1].update(status=404, body="unavailable")
+    repeated["upstream"] = calls
+    native_quote = next(call for call in cases["native-live"]["upstream"] if call["method"] == "GET")
+    # The shared quote is warm for the large balance, and cold again by the
+    # zero-width-space case. The chain requests and payloads stay pinned.
+    cases["native-big-balance"]["upstream"] = [
+        call for call in cases["native-big-balance"]["upstream"] if call["method"] != "GET"
+    ]
+    cases["tokens-zwsp"]["upstream"].append(dict(native_quote))
+    missing_contract = next(call for call in cases["tokens-failing-balance"]["upstream"]
+                            if "/simple/token_price/" in call["url"])
+    for name in ("swr-live", "swr-stale", "concurrent-price-warm"):
+        missing = LLAMA_MISSES[name]
+        # A verified quote batch and an unresolved identity no longer share
+        # the same CoinGecko request. Preserve both expected requests.
+        for call in cases[name]["upstream"]:
+            if "/simple/token_price/" in call["url"]:
+                call["url"] = call["url"].replace("%2C" + missing, "")
+        url = missing_contract["url"].replace(LLAMA_MISSES["tokens-failing-balance"], missing)
+        cases[name]["upstream"].append(dict(missing_contract, url=url))
+    # This group's captured provider has no DAI quote. Answer the new
+    # single-identity retry explicitly to prevent leakage from another group.
+    dai = LLAMA_MISSES["family-balancesTokens-live"]
+    cases["family-balancesTokens-stale"]["upstream"].append(dict(
+        missing_contract, url=missing_contract["url"].replace(LLAMA_MISSES["tokens-failing-balance"], dai), body="{}"
+    ))
+    fallbacks = {name: ("ethereum:" + address,) for name, address in LLAMA_MISSES.items()}
+    fallbacks.update({
+        "price-down": ("coingecko:ethereum", "ethereum:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"),
+        "price-missing-native": ("coingecko:ethereum", "ethereum:0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+    })
+    for name, keys in fallbacks.items():
+        cases[name]["upstream"].extend({
+            "method": "GET", "url": "https://coins.llama.fi/prices/current/" + key,
+            "status": 404, "body": "{}",
+        } for key in keys)
+    return fixture
 
 
 class CaseTable:
@@ -232,7 +293,10 @@ def chunked_prices(case, actual, observed):
     rest = lambda calls: sorted(c for c in calls if "/simple/token_price/" not in c)  # noqa: E731
     ts_rest = rest(routes.request_key(c["method"], c["url"], c.get("requestBody") or "") for c in case["upstream"])
     native_rest = rest(routes.request_key(m, f"https://{h}{t}", b) for m, h, t, b in observed)
-    return check(ts_rest == native_rest, f"{case['name']}: other provider requests differ") and ok
+    return check(ts_rest == native_rest,
+                 f"{case['name']}: other provider requests differ"
+                 f"\n  missing {list((collections.Counter(ts_rest) - collections.Counter(native_rest)).elements())}"
+                 f"\n  extra   {list((collections.Counter(native_rest) - collections.Counter(ts_rest)).elements())}") and ok
 
 
 TRON_EXTRA_TOKEN = {"tokenId": "trc10:1000001", "balanceRaw": "77", "decimals": 2,
@@ -281,7 +345,23 @@ def tron_promise_all(case, actual, observed):
                  f"{[t['tokenId'] for t in tokens_ts]}; rest equal: {want == have}") and ok
 
 
+def invalid_query(case, actual, observed):
+    """Strict percent and UTF-8 validation after authorization."""
+    return check(actual[0] == 400 and actual[2] == b'{"error":"BAD_REQUEST"}' and
+                 actual[1].get("x-rate-limit-cost") == "1" and not observed,
+                 f"{case['name']}: malformed query did not return the charged 400")
+
+
+def duplicate_query(case, actual, observed):
+    """First decoded query name wins, including when the provider is down."""
+    ok = check(actual[0] == 502 and actual[2] == b'{"error":"UPSTREAM_UNAVAILABLE"}' and
+               actual[1].get("x-rate-limit-cost") == "1", f"{case['name']}: provider refusal {actual[:1]}")
+    return compare_upstream(case["name"], case, observed, []) and ok
+
+
 ASSERTED = {
+    **dict.fromkeys(MALFORMED_TOKEN_QUERIES, invalid_query),
+    "repeated-tokens": duplicate_query,
     "tokens-fragment": parser_refusal, "tokens-fragment-after-token": parser_refusal,
     "tokens-8000-units-mixed-astral": parser_refusal, "tokens-8001-units-mixed-astral": parser_refusal,
     "tokens-12500-byte-target": parser_refusal, "tokens-8001-units-astral-431": head_limit,
@@ -354,8 +434,11 @@ def compare(label, record, actual, remaining=False, baseline=False):
 def compare_upstream(label, case, observed, secrets):
     expected = sorted(routes.request_key(c["method"], c["url"], c.get("requestBody") or "") for c in case["upstream"])
     actual = sorted(routes.request_key(m, f"https://{h}{t}", b) for m, h, t, b in observed)
-    ok = check(actual == expected, f"{label}: provider requests\n  expected {[k[:160] for k in expected]}\n"
-                                   f"  actual   {[k[:160] for k in actual]}")
+    missing = collections.Counter(expected) - collections.Counter(actual)
+    extra = collections.Counter(actual) - collections.Counter(expected)
+    ok = check(not missing and not extra,
+               f"{label}: provider requests\n  missing {[k[:400] for k in missing.elements()]}\n"
+               f"  extra   {[k[:400] for k in extra.elements()]}")
     for method, host, target, body in observed:
         text = f"{host}{target} {body}"
         for secret in secrets:
@@ -586,7 +669,7 @@ def main():
                 if only and name not in only and not (name.startswith("restart") and "restart" in only):
                     continue
                 group = groups[name]
-                server = h.server(group["kv"], group["env"], group["start"])
+                server = h.server(group["kv"], harness.legacy_attestation_env(group["env"]), group["start"])
                 lanes = routes.Lanes()
                 results = collections.Counter()
                 try:
@@ -631,7 +714,7 @@ def main():
 
 
 def production(binary, root, fixture):
-    """The production composition: the route exists only behind the canary."""
+    """The wallet routes are enabled by default and can be disabled explicitly."""
     (root / "prod-tls").mkdir()
     ca, _, _, _ = tls_ca.create_certificates(root / "prod-tls", "DNS:localhost")
     path = "/v1/networks/eth-mainnet/address/" + fixture["holders"]["H1"] + "/balances"
@@ -641,8 +724,9 @@ def production(binary, root, fixture):
             env["FORTIS_NATIVE_ADDRESS_CANARY"] = value
         server = catalog.Server(binary, root / f"kv-prod-off-{value}", env)
         try:
-            status, _, _ = catalog.raw(server.port, "GET", path, {"authorization": "Bearer " + catalog.token("a")})
-            check(status == 404, f"production canary {value!r}: {status}, not 404")
+            status, _, body = catalog.raw(server.port, "GET", path, {})
+            expected = (401, b'{"error":"UNAUTHORIZED"}') if value is None else (404, b'{"error":"NOT_FOUND"}')
+            check((status, body) == expected, f"production wallet setting {value!r}: {status} {body!r}")
         finally:
             server.stop()
     server = catalog.Server(binary, root / "kv-prod-on", {"FORTIS_NATIVE_ADDRESS_CANARY": "1",
@@ -655,7 +739,7 @@ def production(binary, root, fixture):
         check(status == 403 and body == b'{"error":"BROWSER_ORIGIN_FORBIDDEN"}', f"production origin: {status}")
     finally:
         server.stop()
-    print("production: canary unset/0 answers 404; on, no bearer 401 and Origin 403")
+    print("production: wallet defaults on, explicit 0 answers 404, protected routes enforce bearer and Origin policy")
 
 
 if __name__ == "__main__":

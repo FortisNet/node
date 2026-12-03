@@ -109,11 +109,10 @@ bool seed_address_test_device(fortis::storage::KvStore* kv) {
                                    "01ARZ3NDEKTSV4RRFFQ69G5HE5", "01ARZ3NDEKTSV4RRFFQ69G5HR6"};
   static const char kEdgeLetters[] = "abcder";
   // The test sweeper uses the fixture clock while device auth uses wall time.
-  // Valid one-hour tokens need the fixture time so a long quota wait cannot
-  // sweep them; the deliberately expired/revoked tokens use wall time so
-  // their auth assertions remain meaningful.
+  // A valid token must survive both clocks, even when the recorded corpus
+  // predates this replay. Expired and revoked cases remain relative to auth time.
   const int64_t configured_now_ms = address_test_now_ms();
-  const int64_t fixture_now_ms = configured_now_ms >= 0 ? configured_now_ms : now_ms;
+  const int64_t fixture_now_ms = configured_now_ms > now_ms ? configured_now_ms : now_ms;
   for (size_t i = 0; i < 6; ++i) {
     char edge[55];
     memcpy(edge, "fintel_dev_", 11);
