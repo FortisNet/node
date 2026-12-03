@@ -263,7 +263,7 @@ def replay_fixture(binary, root, upstream, fixture):
             harness.set_clock(clock, group["start"])
             if server is not None:
                 crash(server)
-            server = replay.Server(binary, kv_dir, clock, upstream, group["env"])
+            server = replay.Server(binary, kv_dir, clock, upstream, harness.legacy_attestation_env(group["env"]))
             if only and name not in only:
                 # Seeds still run so later groups see the same journal.
                 for case in cases:

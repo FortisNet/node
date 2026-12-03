@@ -96,6 +96,16 @@ class Upstream:
         self.thread.join(timeout=2)
 
 
+def legacy_attestation_env(environment):
+    """Apply the recorded global required policy using today's platform switches."""
+    if environment.get("ATTESTATION_MODE") != "required":
+        return environment
+    return {**environment, **{
+        f"FORTIS_{platform}_ATTESTATION_REQUIRED": "true"
+        for platform in ("ANDROID", "APPLE", "DESKTOP")
+    }}
+
+
 class Server:
     """One discovery test process on a KV directory (kept across restarts)."""
 

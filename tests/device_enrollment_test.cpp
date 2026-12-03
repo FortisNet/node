@@ -1,6 +1,7 @@
 #include "test_support.h"
 #include "../src/auth/device_enrollment.h"
 #include "../src/auth/device_challenge.h"
+#include "../src/auth/device_policy_step.h"
 #include "../src/http/http_server.h"
 #include "../src/storage/kv_runtime.h"
 #include <assert.h>
@@ -253,6 +254,88 @@ void test_required_refusals(HttpRouter& router) {
   puts("concurrent required-mode refusals leave the challenge live");
 }
 
+void protected_route(const HttpRequest& request, HttpReply& reply, void* context) {
+  const auto policy = AuthorizeDeviceRequest(request, 1, *static_cast<const bool*>(context));
+  if (!ReplyDevicePolicy(reply, policy)) {
+    HttpResponse response{204, "No Content", kHttpJsonUtf8, nullptr, 0};
+    response.rate_limit_cost = policy.rate_limit_cost;
+    response.rate_limit_remaining = policy.rate_limit_remaining;
+    reply.Send(response);
+  }
+}
+
+void test_protected_policy(fortis::storage::KvStore& kv) {
+  const time_t current = time(nullptr);
+  assert(current > 0);
+  const int64_t now = static_cast<int64_t>(current) * 1000;
+  DeviceAuthStore auth(&kv);
+  DeviceCredentials expired{}, revoked{}, android{}, apple{}, desktop{};
+  assert(auth.EnrollDevelopment(DevicePlatform::Android, "test", 4, now - 600000, 300000, &expired));
+  assert(auth.EnrollDevelopment(DevicePlatform::Android, "test", 4, now, 600000, &revoked));
+  assert(auth.Revoke(revoked.id, now));
+  assert(auth.EnrollDevelopment(DevicePlatform::Android, "test", 4, now, 600000, &android));
+  assert(auth.EnrollDevelopment(DevicePlatform::Ios, "test", 4, now, 600000, &apple));
+  assert(auth.EnrollDevelopment(DevicePlatform::Linux, "test", 4, now, 600000, &desktop));
+
+  bool required = true;
+  HttpRouter router;
+  assert(router.Add("POST", "/protected", protected_route, &required));
+  const auto call = [&](const char* token, const char* extra = "") {
+    return dispatch(router, post("/protected", "", (std::string("Authorization: Bearer ") + token +
+                                                    "\r\nAccept: application/protobuf\r\n" + extra).c_str()),
+                    "10.23.0.1");
+  };
+  ConfigureAndroidAttestation(true);
+  ConfigureAppleAttestation(true);
+  ConfigureDesktopAttestation(true);
+  struct Case { const char* token; const char* extra; int status; const char* error; };
+  for (const auto& row : {
+           Case{"invalid", "Origin: https://fixture.invalid\r\n", 403, R"({"error":"BROWSER_ORIGIN_FORBIDDEN"})"},
+           Case{"invalid", "", 401, R"({"error":"UNAUTHORIZED"})"},
+           Case{expired.token, "", 401, R"({"error":"SESSION_EXPIRED"})"},
+           Case{revoked.token, "", 401, R"({"error":"SESSION_EXPIRED"})"},
+           Case{android.token, "", 401, R"({"error":"ATTESTATION_REQUIRED"})"},
+           Case{apple.token, "", 401, R"({"error":"ATTESTATION_REQUIRED"})"},
+           Case{desktop.token, "", 401, R"({"error":"ATTESTATION_REQUIRED"})"},
+       }) {
+    const auto response = call(row.token, row.extra);
+    assert(status_of(response) == row.status && body_of(response) == row.error);
+    assert(response.find("Content-Type: application/json; charset=utf-8\r\n") != std::string::npos);
+    assert(response.find("x-rate-limit-cost:") == std::string::npos);
+  }
+  ConfigureAndroidAttestation(false);
+  ConfigureAppleAttestation(false);
+  ConfigureDesktopAttestation(false);
+  for (const char* token : {android.token, apple.token, desktop.token}) assert(status_of(call(token)) == 204);
+
+  // The counter is process-local. Fill a fresh subject to UINT64_MAX to
+  // exercise its error return without changing authentication or the disk.
+  DeviceCredentials quota{};
+  assert(auth.EnrollDevelopment(DevicePlatform::Android, "test", 4, now, 600000, &quota));
+  bool checked = false;
+  for (int attempt = 0; attempt < 3 && !checked; ++attempt) {
+    const int64_t minute = minute_now();
+    char key[96];
+    snprintf(key, sizeof(key), "q:dev:%s:%lld", quota.id, static_cast<long long>(minute));
+    uint64_t value = 0;
+    for (const int64_t increment : {INT64_MAX, INT64_MAX, INT64_C(1)})
+      assert(fortis::storage::RuntimeKvIncrementByWindow(key, increment, minute * 60000, 60000, &value));
+    assert(value == UINT64_MAX);
+    const auto response = call(quota.token);
+    if (minute_now() != minute) continue;
+    assert(status_of(response) == 204 && body_of(response).empty());
+    assert(response.find("x-rate-limit-cost: 1\r\n") != std::string::npos);
+    assert(response.find("x-rate-limit-remaining: 240\r\n") != std::string::npos);
+    checked = true;
+  }
+  assert(checked);
+
+  kv.Close();
+  const auto failure = call(android.token);
+  assert(status_of(failure) == 500 && body_of(failure) == R"({"error":"INTERNAL"})");
+  assert(failure.find("x-rate-limit-cost:") == std::string::npos);
+}
+
 }  // namespace
 
 int main() try {
@@ -281,6 +364,7 @@ int main() try {
   assert(RegisterDeviceChallengeRoute(required_router) &&
          RegisterDeviceEnrollmentRoute(required_router, &required));
   test_required_refusals(required_router);
+  test_protected_policy(*fortis::storage::RuntimeKvStore());
   fortis::test::RemoveTree(directory);
   puts("device enrollment route concurrency tests passed");
 } catch (...) {

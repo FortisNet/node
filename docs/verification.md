@@ -47,10 +47,11 @@ database and disables external DNS lookups. For node installation, the
 sandbox, and signed updates, use the
 Node OS [Docker lab](https://github.com/FortisNet/node-os/blob/main/docs/manual-node-debug-test.md#quick-docker-lab).
 
-## C++ unit test coverage
+## C++ test coverage
 
 ```sh
-make lint-coverage
+make lint-coverage      # native unit tests
+make lint-coverage-all  # native unit tests and selected integration replays
 ```
 
 Install Clang and matching `llvm-profdata` and `llvm-cov` tools. On macOS,
@@ -59,14 +60,28 @@ versioned LLVM 18 tools when available. It builds and runs the same native
 C++ tests as the unit stage of `make verify`, using an isolated instrumented
 build. Use `make lint-coverage COVERAGE_JOBS=4` to limit parallel jobs.
 
-Read `build-lint-coverage/report.txt` for per-file totals and
-`build-lint-coverage/summary.json` for machine-readable line, function,
-region, and branch counts. The reports cover native production code under
-`src/` with LLVM coverage maps. The totals include code with no matching
-test hits, including functions that were compiled differently for test
-fixtures. Python HTTP replays run under their own verification stage.
-There is no minimum coverage threshold. If a build or test fails, the target
-exits with an error and keeps the logs under `build-lint-coverage/`.
+Both targets write a unit report to `build-lint-coverage/report.txt` and a
+machine-readable `summary.json` alongside it. The combined target adds the
+same two files under `build-lint-coverage/integration/` and
+`build-lint-coverage/combined/`. Its integration stage runs
+`test-current-contracts` and focused KV compaction, wallet sync, durable AI, token history, price discovery,
+provider, and cross-chain replays listed in `test-coverage-integrations` in the
+Makefile. The selected token history groups exercise seeded history and
+retention, quotas, and attestation. The normal `make test` recipe still runs
+the complete token history replay, including the long provider and concurrency
+groups.
+
+All three reports measure the same native production code under `src/`.
+Coverage includes lines, functions, regions, and branches. LLVM credits hits
+that match the production coverage map, including startup coverage from replays
+that launch the production executable. The combined report merges execution
+profiles, counting each covered line or branch once regardless of which suite
+exercised it. Child processes must exit in a way that lets LLVM write their
+profiles for those executions to contribute coverage.
+
+There is no minimum coverage threshold. A build or test failure exits with
+an error. Logs are under `build-lint-coverage/` and
+`build-lint-coverage/logs/`.
 
 ## Pull request lint
 

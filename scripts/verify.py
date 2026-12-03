@@ -303,6 +303,16 @@ def unit_tests(jobs, built):
     return int(any(r.get('returncode', 1) != 0 for r in results))
 
 
+def integration_commands(tree, make=None, target='test-current-contracts'):
+    if make is None:
+        make = ['make', '--no-print-directory']
+    recipe = run(make + ['-n', '-o', 'test-prereqs', target], cwd=tree)
+    commands = [shlex.split(line) for line in recipe.splitlines() if line.startswith('python3 ')]
+    if not commands or len({tuple(command) for command in commands}) != len(commands):
+        raise RuntimeError('empty or duplicate current-contract integration selection')
+    return commands
+
+
 def integration_tests(log, built):
     """Run current contracts, borrowing the caller's open stage log."""
     results = []
@@ -312,10 +322,7 @@ def integration_tests(log, built):
         output.write_text(json.dumps([{'blocked': 'clang build failed', 'returncode': 1}]) + '\n')
         return 1
     tree = OUTPUT / 'clang'
-    recipe = run(['make', '--no-print-directory', '-n', '-o', 'test-prereqs', 'test-current-contracts'], cwd=tree)
-    commands = [shlex.split(line) for line in recipe.splitlines() if line.startswith('python3 ')]
-    if not commands or len({tuple(command) for command in commands}) != len(commands):
-        raise RuntimeError('empty or duplicate current-contract integration selection')
+    commands = integration_commands(tree)
     for command in commands:
         started = time.monotonic()
         log.flush()

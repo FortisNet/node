@@ -901,7 +901,7 @@ DevicePolicyResult authorize_device(const http::HttpRequest& request, uint32_t c
   const bool counted = snprintf(key, sizeof(key), "q:dev:%s:%lld", policy.device.id,
       static_cast<long long>(now / 60000)) > 0 &&
       fortis::storage::RuntimeKvIncrementByWindow(key, cost, now, 60000, &used);
-  // The TS quota hook is deliberately fail-open when its KV counter fails.
+  // Preserve the quota contract when the process-local counter reports an error.
   if (!counted) used = 0;
   policy.rate_limit_remaining = used >= limit ? 0 : limit - static_cast<uint32_t>(used);
   if (used > limit) {

@@ -1,9 +1,17 @@
 #include "address_store.h"
 #include "fake_seams.h"
+#include "device_auth.h"
+#include "kv_runtime.h"
+#include "proto_wire.h"
+#include "sync_route.h"
 #include "sync_scope.h"
 #include "unit_test_support.h"
 
+#include <ctime>
 #include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <vector>
 #include <new>
 #include <utility>
@@ -186,6 +194,136 @@ void account_scratch_exhaustion() {
               !strcmp(output.id, fixture.first.id), "subsequent lookup retains acknowledged account");
 }
 
+std::string sync_response(fortis::http::HttpRouter& router, const char* token, const std::string& cursor,
+                          bool protobuf) {
+  const std::string body = "{\"cursor\":\"" + cursor + "\",\"models\":[\"transfer\"],\"limit\":1}";
+  const std::string request = std::string("POST /v1/sync HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ") +
+      token + "\r\nContent-Type: application/json\r\nAccept: " +
+      (protobuf ? "application/protobuf" : "application/json") +
+      "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+  int pair[2];
+  Require(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "open HTTP socketpair");
+  const auto sent = send(pair[1], request.data(), request.size(), 0);
+  shutdown(pair[1], SHUT_WR);
+  router.Dispatch(pair[0], "127.0.0.1");
+  close(pair[0]);
+  std::string response;
+  char buffer[2048];
+  ssize_t count;
+  while ((count = recv(pair[1], buffer, sizeof(buffer), 0)) > 0)
+    response.append(buffer, static_cast<size_t>(count));
+  close(pair[1]);
+  Require(sent == static_cast<ssize_t>(request.size()) && count == 0, "complete HTTP exchange");
+  return response;
+}
+
+std::string expect_sync_page(const std::string& response, bool protobuf, std::string_view event) {
+  Require(response.starts_with("HTTP/1.1 200 ") && response.contains("private, no-store"), "private sync success");
+  const auto separator = response.find("\r\n\r\n");
+  Require(separator != std::string::npos, "separate sync headers and body");
+  const auto payload = std::string_view(response).substr(separator + 4);
+  const auto* bytes = reinterpret_cast<const uint8_t*>(payload.data());
+  if (!protobuf) {
+    testing::JsonArena arena;
+    const auto* root = tj::Parse(arena.get(), bytes, payload.size());
+    const auto* rows = tj::Get(root, "changes");
+    Require(tj::IsArray(rows) && rows->count == 1, "exactly one JSON change");
+    const auto* id = tj::Get(tj::Get(rows->items[0], "key"), "id");
+    const auto* cursor = tj::Get(root, "cursor");
+    Require(tj::IsString(id) && std::string_view(id->text, id->length) == event, "authorized JSON change");
+    Require(tj::IsString(cursor), "JSON cursor");
+    return {cursor->text, cursor->length};
+  }
+  Require(std::string_view(response).substr(0, separator).contains("application/protobuf"), "protobuf content type");
+  fortis::codec::proto_wire::Reader reader(bytes, payload.size());
+  std::string cursor;
+  size_t changes = 0;
+  while (reader.pos() < payload.size()) {
+    uint32_t field = 0, wire = 0;
+    Require(reader.Tag(&field, &wire), "protobuf tag");
+    if (field == 2 || field == 7) {
+      const uint8_t* data = nullptr;
+      size_t length = 0;
+      Require(wire == 2 && reader.String(&data, &length), "protobuf length-delimited field");
+      const std::string_view text(reinterpret_cast<const char*>(data), length);
+      if (field == 2) cursor = text;
+      else {
+        ++changes;
+        Require(text.contains(event), "authorized protobuf change");
+      }
+    } else {
+      Require(reader.Skip(wire, field), "protobuf envelope field");
+    }
+  }
+  Require(!cursor.empty() && changes == 1, "one protobuf change and cursor");
+  return cursor;
+}
+
+void sync_route_rechecks_scope_between_pages() {
+  testing::TemporaryDirectory auth_directory;
+  fortis::storage::RuntimeKvSetDirectory(auth_directory.path());
+  auto* auth_kv = fortis::storage::RuntimeKvStore();
+  Require(auth_kv != nullptr, "open runtime authentication store");
+  fortis::auth::DeviceAuthStore auth(auth_kv);
+  const auto now = static_cast<int64_t>(time(nullptr)) * 1000;
+  fortis::auth::DeviceCredentials device_a{}, device_b{};
+  Require(auth.EnrollDevelopment(fortis::auth::DevicePlatform::Android, "test", 4, now, 600000, &device_a) &&
+              auth.EnrollDevelopment(fortis::auth::DevicePlatform::Ios, "test", 4, now, 600000, &device_b),
+          "enroll two independent devices");
+
+  for (bool protobuf : {false, true}) {
+    testing::TemporaryKv database;
+    testing::ManualClock clock(kNow);
+    address::Store store(&database.kv);
+    sync::Route route;
+    fortis::http::HttpRouter router;
+    Require(route.Start(&database.kv, &store, false, &clock) && route.Register(router), "start real sync route");
+    address::Account first{}, shared{}, other{};
+    Require(store.Touch("eth-mainnet", "first", kNow, &first) &&
+                store.Touch("eth-mainnet", "shared", kNow, &shared) &&
+                store.Touch("eth-mainnet", "other", kNow, &other),
+            "seed accounts");
+    const auto watch = [&](const char* device, const char* topic, const char* account) {
+      testing::JsonArena arena;
+      Require(store.Remember(device, account, "eth-mainnet", topic, nullptr, 0, kNow, arena.get()), "write watch");
+    };
+    watch(device_a.id, "first", first.id);
+    watch(device_a.id, "shared", shared.id);
+    watch(device_b.id, "shared", shared.id);
+    watch(device_b.id, "other", other.id);
+    const auto append = [&](const char* account, const char* id) {
+      testing::JsonArena arena;
+      const std::string json = std::string(R"([{"entityKey":{"id":")") + id +
+          R"("},"operation":"upsert","fields":{},"changedAt":1800000000000}])";
+      const auto* rows = tj::Parse(arena.get(), reinterpret_cast<const uint8_t*>(json.data()), json.size());
+      char head[32];
+      Require(store.AppendSyncEvents(account, rows, kNow, true, arena.get(), head), "append durable sync event");
+    };
+    append(first.id, "first-owned");
+    append(shared.id, "shared-event");
+    append(other.id, "other-owned");
+    append(first.id, "later-owned");
+
+    char start[sync::kCursorTextBytes];
+    sync::FormatCursor("00000000000000000000", kNow, start);
+    const auto a_cursor = expect_sync_page(sync_response(router, device_a.token, start, protobuf), protobuf, "first-owned");
+    const auto b_cursor = expect_sync_page(sync_response(router, device_b.token, start, protobuf), protobuf, "shared-event");
+    // Replacing this portfolio watch withdraws access to its previous account
+    // and invalidates the warm scope while device B retains its own watch.
+    watch(device_a.id, "shared", first.id);
+    expect_sync_page(sync_response(router, device_a.token, a_cursor, protobuf), protobuf, "later-owned");
+    expect_sync_page(sync_response(router, device_b.token, b_cursor, protobuf), protobuf, "other-owned");
+
+    const fortis::storage::KvMutation invalid{"sync2/meta/head", "invalid", 7, 0, false};
+    Require(database.kv.Write(&invalid, 1), "inject a journal read failure");
+    const auto failure = sync_response(router, device_a.token, a_cursor, protobuf);
+    Require(failure.starts_with("HTTP/1.1 500 ") && failure.ends_with(R"({"error":"INTERNAL"})") &&
+                failure.contains("Content-Type: application/json") && failure.contains("x-rate-limit-cost: 1"),
+            "journal read failure returns the same charged JSON error for both representations");
+  }
+  auth_kv->Close();
+}
+
 }  // namespace
 
 int main() {
@@ -195,5 +333,6 @@ int main() {
   suite.Run("watch renewal boundary", renewal_boundary_and_expired_watches);
   suite.Run("arena ownership/failure/lifecycle", ownership_failure_and_lifecycle);
   suite.Run("account scratch exhaustion", account_scratch_exhaustion);
+  suite.Run("sync HTTP scope changes and journal failure", sync_route_rechecks_scope_between_pages);
   return suite.Finish("sync_scope_unit_test");
 }

@@ -13,8 +13,45 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import unit_coverage
 import verify
 import verify_ci
+
+
+class CoverageTests(unittest.TestCase):
+    def test_instrumented_replays_must_produce_profiles(self):
+        commands = [['python3', 'generator.py'], ['python3', 'replay.py', 'build/server']]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(RuntimeError, 'missing coverage profiles.*replay.py'):
+                unit_coverage.collect_profiles(commands, root, kind='integration')
+            profile = root / '2-module_0-42.profraw'
+            profile.touch()
+            self.assertEqual(unit_coverage.collect_profiles(commands, root, kind='integration'), [profile])
+
+    def test_integration_merge_keeps_main_from_production_only(self):
+        directory = Path('/profiles')
+        actual = directory / '1-production_0-1.profraw'
+        fixture = directory / '2-fixture_0-2.profraw'
+        with patch.object(unit_coverage, 'merge_profiles') as merge:
+            out = unit_coverage.merge_integration('llvm-profdata', [actual, fixture], directory, 'production_0')
+            filtered = directory / 'fixtures.profdata'
+            self.assertEqual(out, directory / 'integration.profdata')
+            self.assertEqual(merge.call_count, 2)
+            self.assertEqual(merge.call_args_list[0].args, ('llvm-profdata', [fixture], filtered))
+            self.assertEqual(merge.call_args_list[0].kwargs, {'remove_main': True})
+            self.assertEqual(merge.call_args_list[1].args, ('llvm-profdata', [actual, filtered], out))
+            self.assertEqual(merge.call_args_list[1].kwargs, {})
+        with self.assertRaisesRegex(RuntimeError, 'no integration profiles from the production'):
+            unit_coverage.merge_integration('llvm-profdata', [fixture], directory, 'production_0')
+
+    def test_integration_selection_preserves_commands_and_target(self):
+        recipe = 'touch build/server\npython3 replay.py "a b.json"\n'
+        with patch.object(verify, 'run', return_value=recipe) as run:
+            self.assertEqual(verify.integration_commands(Path('/tree'), ['make', 'CC=clang'], 'coverage-target'),
+                             [['python3', 'replay.py', 'a b.json']])
+            run.assert_called_once_with(['make', 'CC=clang', '-n', '-o', 'test-prereqs', 'coverage-target'],
+                                        cwd=Path('/tree'))
 
 
 class VerifyTests(unittest.TestCase):
