@@ -89,12 +89,14 @@ def check_public_pages(port, pages):
     assert json.loads(catalog)["status"] == "possible"
     status, _, services = request(port, "/node-services.json")
     assert status == 200
-    assert len(json.loads(services)["services"]) == 9
-    assert all(entry["enabled"] for entry in json.loads(services)["services"])
+    entries = json.loads(services)["services"]
+    assert len(entries) == 9
+    assert all(entry["enabled"] and entry["description"] for entry in entries)
+    client_services = [{key: value for key, value in entry.items() if key != "description"} for entry in entries]
     status, _, versions = request(port, "/api")
     assert status == 200 and json.loads(versions)["versions"] == [{"version": "v1", "path": "/api/v1"}]
     status, _, directory = request(port, "/api/v1")
-    assert status == 200 and json.loads(directory) == {"version": "v1", **json.loads(services)}
+    assert status == 200 and json.loads(directory) == {"version": "v1", "services": client_services}
     assert request(port, "/api/v1/unknown")[0] == 404
     status, docs_headers, docs = request(port, "/docs")
     assert status == 200 and docs_headers["content-type"] == "text/html"
@@ -124,7 +126,7 @@ def check_public_pages(port, pages):
         "dash-payments": b"look up a Dash payment name",
         "sandbox": b"rents a sandbox, uploads a program",
     }
-    for service in json.loads(services)["services"]:
+    for service in client_services:
         status, _, detail = request(port, service["api"])
         assert status == 200 and all(json.loads(detail)[key] == value for key, value in service.items())
         operations = json.loads(detail)["operations"]
@@ -520,13 +522,17 @@ def main(binary):
             check_service_traffic(port)
         finally:
             stop(process)
-        process, port = start(normal, root / "normal", arguments=("--disable-service", "networks",
-                                                                   "--disable-service", "prices",
-                                                                   "--disable-service", "ai"))
+        process, port = start(normal, root / "normal", {
+            "FORTIS_NATIVE_PRICE_ROUTE_CANARY": "1",
+            "FORTIS_NATIVE_NETWORK_CATALOG": "1",
+            "FORTIS_NODE_SERVICE_OVERRIDES": "prices=0,networks=0,ai=1,future-service=0",
+        }, arguments=("--disable-service", "ai"))
         try:
             status, _, services = request(port, "/node-services.json")
             assert status == 200
-            assert {entry["name"] for entry in json.loads(services)["services"] if not entry["enabled"]} == {
+            entries = json.loads(services)["services"]
+            assert all(entry["description"] for entry in entries)
+            assert {entry["name"] for entry in entries if not entry["enabled"]} == {
                 "Network catalog", "Price discovery", "AI models"}
             for path in ("/v1/networks", "/api/v1/networks/catalog", "/tokens",
                          "/v1/prices?ids=bitcoin", "/api/v1/prices/spot?ids=bitcoin"):

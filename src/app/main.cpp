@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <cerrno>
@@ -33,6 +34,33 @@ constexpr Service services[] = {
     {"dash-payments", "FORTIS_NATIVE_DASHPAY_CANARY"},
     {"sandbox", "FORTIS_NATIVE_SANDBOX_CANARY"},
 };
+
+const char* service_setting(std::string_view id) {
+  for (const auto& service : services)
+    if (id == service.id) return service.setting;
+  return nullptr;
+}
+
+// Managed preferences are keyed by stable service ID. A release can omit a
+// service that was offered by a newer release and still start on rollback.
+bool configure_managed_services() {
+  const char* value = std::getenv("FORTIS_NODE_SERVICE_OVERRIDES");
+  if (!value) return true;
+  std::string_view remaining(value);
+  while (!remaining.empty()) {
+    const auto comma = remaining.find(',');
+    const auto item = remaining.substr(0, comma);
+    const auto equals = item.find('=');
+    if (equals == std::string_view::npos || equals == 0 ||
+        (item.substr(equals + 1) != "0" && item.substr(equals + 1) != "1")) return false;
+    if (const char* setting = service_setting(item.substr(0, equals));
+        setting && setenv(setting, item.back() == '1' ? "1" : "0", 1) != 0) return false;
+    if (comma == std::string_view::npos) return true;
+    remaining.remove_prefix(comma + 1);
+    if (remaining.empty()) return false;
+  }
+  return true;
+}
 
 void print_usage() {
   std::puts("Usage: fortis-node [--disable-service ID | --enable-service ID]... [PORT]");
@@ -108,7 +136,7 @@ int main(int argc, char** argv) {
       fortis::app::print_usage();
       return 0;
     }
-    if (!fortis::app::configure_defaults()) {
+    if (!fortis::app::configure_defaults() || !fortis::app::configure_managed_services()) {
       std::fputs("Could not initialize node service settings\n", stderr);
       return 2;
     }
@@ -116,10 +144,7 @@ int main(int argc, char** argv) {
     while (arg < argc && (std::strcmp(argv[arg], "--disable-service") == 0 ||
                           std::strcmp(argv[arg], "--enable-service") == 0)) {
       const bool enable = std::strcmp(argv[arg], "--enable-service") == 0;
-      const char* setting = nullptr;
-      if (++arg < argc)
-        for (const auto& service : fortis::app::services)
-          if (std::strcmp(argv[arg], service.id) == 0) setting = service.setting;
+      const char* setting = ++arg < argc ? fortis::app::service_setting(argv[arg]) : nullptr;
       if (!setting || setenv(setting, enable ? "1" : "0", 1) != 0) {
         fortis::app::print_usage();
         return 2;

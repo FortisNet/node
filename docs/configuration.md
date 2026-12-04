@@ -42,6 +42,11 @@ starts the node with AI off. On Node OS, run `fortis service off ai` or
 if needed, and publishes the node's report in `/node.json`. Disabled routes
 return 404. [Service IDs, settings, and routes](node-home.md#service-list)
 
+Node OS passes its saved preferences as service IDs when it starts the
+node. Node owns the service names, available routes, and defaults. Managed
+preferences override legacy service environment values. Explicit
+`--enable-service` and `--disable-service` arguments take precedence.
+
 ## Check a running node
 
 Use `/healthz` for process health, `/statusz` for a summary and `/errors`
