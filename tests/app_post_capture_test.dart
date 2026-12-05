@@ -56,9 +56,6 @@ void main() {
     await send(() => api.tokenMarkets(['bitcoin']));
     await send(() => api.tokenComparison([(network: 'eth-mainnet', tokenId: 'native')]));
     await send(() => api.bittensorAnalytics('/api/extrinsic/v1', {'limit': 20, 'network': 'finney', 'page': 1}));
-    await send(() => api.submitCrashReport({'platform': 'ios', 'appVersion': '1.0', 'buildMode': 'release',
-      'source': 'flutter', 'fatal': false, 'errorType': 'StateError', 'message': 'fixture failure',
-      'stack': 'fixture stack', 'occurredAt': '2026-01-01T00:00:00Z'}));
     await send(() => api.diagnoseRobinhoodTransaction(from: address, calls: calls, sponsored: true));
     await send(() => api.prepareRobinhoodSponsoredTrade(from: address, calls: calls));
     await send(() => api.submitRobinhoodSponsoredTrade(ticket: 'fixture-ticket', signatures: ['0x1234']));

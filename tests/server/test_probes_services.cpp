@@ -31,7 +31,6 @@
 #endif
 #ifdef FORTIS_OPERATIONS_TEST_ONLY
 #include "api_telemetry.h"
-#include "crash_report_route.h"
 #include "operations_routes.h"
 #include "price_series_store.h"
 #endif
@@ -619,12 +618,12 @@ bool RegisterDashPayTestRoutes(http::HttpRouter& router, Planes& planes) {
 }  // namespace fortis::app
 #endif
 
-// ---- operations (/statusz, crash reports, KV sweeps and compaction) ---------
+// ---- operations (/statusz, KV sweeps and compaction) ---------
 #ifdef FORTIS_OPERATIONS_TEST_ONLY
 namespace fortis::app {
 namespace {
 
-// Test-only operations seams. The crash report and expiry sweeper clock reads
+// Test-only operations seams. The telemetry and expiry sweeper clock reads
 // FORTIS_TEST_OPERATIONS_NOW_FILE when present (so one process can move it),
 // otherwise the wall clock.
 int64_t operations_test_now_ms() {
@@ -713,21 +712,6 @@ void handle_operations_test_reserve(int client, const http::HttpRequest& request
     respond(client, 503, "Service Unavailable", "{\"error\":\"OVERLOADED\"}", head);
 }
 
-// GET /probe/test-crash-report/:id: the facet's internal find().
-void handle_operations_test_crash(int client, const http::HttpRequest& request, bool head, void*) {
-  fortis::storage::KvStore* kv = fortis::storage::RuntimeKvStore();
-  static char record[1024 * 1024];
-  size_t length = 0;
-  if (!kv || !operations::FindCrashReport(*kv, HttpPathParamValue(request, "id"),
-                              operations_test_now_ms(), record, sizeof(record) - 1,
-                              &length)) {
-    respond(client, 404, "Not Found", "{\"error\":\"NOT_FOUND\"}", head);
-    return;
-  }
-  respond_bytes(client, 200, "OK", "application/json", reinterpret_cast<uint8_t*>(record),
-                length, head);
-}
-
 void handle_operations_test_sweeps(int client, const http::HttpRequest&, bool head, void* opaque) {
   const auto* sweeper = static_cast<const storage::KvExpirySweeper*>(opaque);
   char body[64];
@@ -808,8 +792,7 @@ bool operations_test = false;
 
 }  // namespace
 
-bool ConfigureOperationsTestPlane(operations::CrashReportRouteContext& crash_reports,
-                                  operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry) {
+bool ConfigureOperationsTestPlane(operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry) {
   const char* operations_flag = TestHookEnv("FORTIS_ENABLE_TEST_OPERATIONS");
   operations_test = operations_flag && strcmp(operations_flag, "1") == 0;
   if (operations_test) {
@@ -818,7 +801,6 @@ bool ConfigureOperationsTestPlane(operations::CrashReportRouteContext& crash_rep
       fprintf(stderr, "Failed to seed test operations devices\n");
       return false;
     }
-    crash_reports.clock = &operations_test_clock;
     // One movable clock for the telemetry samples and the pages that read
     // them, so tests can cross window and memo boundaries deterministically.
     operations.clock = &operations_test_clock;
@@ -836,7 +818,6 @@ bool RegisterOperationsTestPlaneRoutes(http::HttpRouter& router, Planes& planes)
   if (operations_test &&
       (!router.Add("GET", "/v1/test-operations/status/:status", handle_operations_test_status) ||
        !router.Add("GET", "/v1/test-operations/reserve", handle_operations_test_reserve) ||
-       !router.Add("GET", "/probe/test-crash-report/:id", handle_operations_test_crash) ||
        !router.Add("GET", "/probe/test-kv-sweeps", handle_operations_test_sweeps,
                    &planes.kv_sweeper) ||
        !router.Add("GET", "/probe/test-kv-churn", handle_operations_test_churn) ||

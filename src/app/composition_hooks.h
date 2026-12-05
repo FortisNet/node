@@ -22,7 +22,7 @@
 #include <stdint.h>
 
 namespace fortis::config { struct NativeConfig; }
-namespace fortis::operations { struct CrashReportRouteContext; struct OperationsRouteContext; class ApiTelemetry; }
+namespace fortis::operations { struct OperationsRouteContext; class ApiTelemetry; }
 
 namespace fortis::base { class Clock; }
 namespace fortis::storage { class KvStore; }
@@ -65,9 +65,8 @@ class CompositionHooks {
   virtual bool Start(http::HttpResponseHandoff& handoff) { (void)handoff; return true; }
   virtual void Stop() {}
   // The operator surface's contexts, before its routes register.
-  virtual bool ConfigureOperations(operations::CrashReportRouteContext& crash_reports,
-                                   operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry) {
-    (void)crash_reports; (void)operations; (void)telemetry; return true;
+  virtual bool ConfigureOperations(operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry) {
+    (void)operations; (void)telemetry; return true;
   }
   // Route registration, in table order: after the operations routes, inside
   // the probe routes (after the diagnostic probes, before POST

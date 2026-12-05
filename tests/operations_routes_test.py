@@ -77,7 +77,17 @@ def outline(value):
     return {bool: "boolean", int: "number", float: "number", str: "string"}[type(value)]
 
 
+def check_removed_crash_routes(port):
+    body = json.dumps({"platform": "ios", "buildMode": "release", "source": "flutter",
+                       "fatal": False, "errorType": "StateError", "message": "test crash",
+                       "stack": "test stack", "occurredAt": "2026-01-01T00:00:00Z"}).encode()
+    headers = {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"}
+    for path in ("/v1/crash-reports", "/api/v1/operations/crash-reports"):
+        assert request(port, path, method="POST", headers=headers, body=body)[0] == 404, path
+
+
 def check_public_pages(port, pages):
+    check_removed_crash_routes(port)
     status, home_headers, home = request(port, "/")
     assert status == 200 and b"One node." in home and b"What this node provides" in home
     assert b'href="/dashboard"' in home and b'property="og:image"' in home
@@ -572,6 +582,7 @@ def main(binary):
                 "samplerWakeLag"))
             check_telemetry(port)
             check_flood(port)
+            check_removed_crash_routes(port)
         finally:
             stop(process)
         # With the split price store (production), the token pages read the

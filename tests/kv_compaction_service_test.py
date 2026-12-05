@@ -2,12 +2,11 @@
 """Automatic KV compaction inside the running service: the expiry sweeper's
 maintenance thread compacts on its own (small test policy) across repeated
 seven-day retention cycles on the operations clock, /metrics exposes the
-counters, crash reports survive compaction byte for byte, and SIGTERM,
+counters, retained records survive compaction byte for byte, and SIGTERM,
 SIGKILL during a run, and the production binary all reopen the same volume."""
 import json, os, re, signal, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
-FIXTURES = Path(__file__).resolve().parents[1] / "tests/corpus"
 T0 = 1767323045000
 DAY = 24 * 60 * 60 * 1000
 METRICS_TOKEN = "kv-compaction-metrics-token"
@@ -101,20 +100,6 @@ def check(port, **query):
     return json.loads(body)
 
 
-def crash_report(port, device):
-    cases = json.loads((FIXTURES / "crash_reports_route.json").read_text())["cases"]
-    valid = next(case for case in cases if case["name"] == "json valid")
-    headers = dict(valid["headers"])
-    headers["Authorization"] = f"Bearer fintel_dev_{device:02d}" + "K" * 41
-    status, body = request(port, "/v1/crash-reports", method="POST", headers=headers,
-                           body=valid["body"]["value"].encode())
-    assert status == 202, (status, body)
-    report_id = json.loads(body)["id"]
-    status, stored = request(port, f"/probe/test-crash-report/{report_id}")
-    assert status == 200
-    return report_id, stored
-
-
 def settle(port, minimum_runs, timeout=60):
     """Waits for at least `minimum_runs` completed runs and an idle,
     not-due store (file below twice the live bytes, or below the floor)."""
@@ -139,7 +124,7 @@ def main():
         now = T0
         clock.write_text(str(now))
         process, port = start(binary, kv, clock)
-        reports = {}
+        retained = []
         try:
             churn(port, **PERMANENT)
             before = metrics(port)
@@ -148,8 +133,9 @@ def main():
             for cycle in range(3):
                 start_bytes = metrics(port)["fortis_kv_file_bytes"]
                 peak = start_bytes
-                report_id, stored = crash_report(port, cycle)
-                reports[report_id] = (stored, now + 7 * DAY)
+                record = dict(set=4 + cycle, count=1, size=512, version=cycle)
+                churn(port, **record, ttl_ms=8 * DAY)
+                retained.append((record, now + 8 * DAY))
                 for day in range(7):
                     version = cycle * 7 + day + 1
                     # Short-lived domains: rewritten daily with seven-day
@@ -167,12 +153,9 @@ def main():
                              version=cycle * 7 + 7) == {"present": 300, "valid": 300}
                 assert check(port, set=3, count=150, size=512,
                              version=cycle * 7 + 7)["present"] == 0  # Expired a day ago.
-                for report_id, (stored, expires) in reports.items():
-                    status, body = request(port, f"/probe/test-crash-report/{report_id}")
-                    if now < expires:
-                        assert status == 200 and body == stored, report_id
-                    else:
-                        assert status == 404, report_id
+                for record, expires in retained:
+                    expected = int(now < expires)
+                    assert check(port, **record) == {"present": expected, "valid": expected}
                 print(f"cycle {cycle + 1}: file {start_bytes} -> peak {peak} -> {values['fortis_kv_file_bytes']} "
                       f"bytes (live {values['fortis_kv_live_bytes']}), runs {completed}, "
                       f"copied {values['fortis_kv_compaction_bytes_copied_total']}, "

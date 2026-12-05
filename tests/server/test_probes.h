@@ -12,7 +12,7 @@
 
 #include <stdint.h>
 
-namespace fortis::operations { struct CrashReportRouteContext; struct OperationsRouteContext; class ApiTelemetry; }
+namespace fortis::operations { struct OperationsRouteContext; class ApiTelemetry; }
 namespace fortis::http { class HttpRouter; }
 namespace fortis::storage { class KvStore; }
 
@@ -125,8 +125,8 @@ bool SeedDashPayTest();
 bool RegisterDashPayTestRoutes(fortis::http::HttpRouter& router, Planes& planes);
 #endif
 #ifdef FORTIS_OPERATIONS_TEST_ONLY
-bool ConfigureOperationsTestPlane(fortis::operations::CrashReportRouteContext& crash_reports,
-                                  fortis::operations::OperationsRouteContext& operations, fortis::operations::ApiTelemetry& telemetry);
+bool ConfigureOperationsTestPlane(fortis::operations::OperationsRouteContext& operations,
+                                  fortis::operations::ApiTelemetry& telemetry);
 bool RegisterOperationsTestPlaneRoutes(fortis::http::HttpRouter& router, Planes& planes);
 void OperationsTestSweep(Planes& planes, uint32_t* interval_ms, fortis::base::Clock** clock);
 #endif

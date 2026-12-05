@@ -18,7 +18,7 @@ int main() try {
   auto* document = tj::Parse(arena, bytes.data(), bytes.size());
   auto* rows = tj::Get(document, "requests");
   int failures = 0, diagnosed = 0, prepared = 0;
-  if (!tj::IsArray(rows) || rows->count != 18) return 2;
+  if (!tj::IsArray(rows) || rows->count != 17) return 2;
   for (uint32_t i = 0; i < rows->count; ++i) {
     auto* row = rows->items[i];
     auto* hex = tj::Get(row, "hex");
@@ -51,6 +51,6 @@ int main() try {
   if (diagnosed != 1 || prepared != 1) ++failures;
   tj::FreeArena(arena);
   if (failures) return 1;
-  puts("app_post_decode_test: 18 actual app wire captures; diagnose/prepare pass production schemas");
+  puts("app_post_decode_test: 17 actual app wire captures; diagnose/prepare pass production schemas");
   return 0;
 } catch (...) { fputs("app capture decoder test exception\n", stderr); return 2; }

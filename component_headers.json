@@ -87,7 +87,7 @@
     "codec": {
       "public": [
         "codec/bounded_json.h",
-        "codec/crash_report_codec.h",
+        "codec/ulid.h",
         "codec/json_lex.h",
         "codec/price_history_batch_codec.h",
         "codec/proto_wire.h",
@@ -200,7 +200,6 @@
         "operations/resource_snapshot.h",
         "operations/cache_explorer_page.h",
         "operations/cache_explorer_route.h",
-        "operations/crash_report_route.h",
         "operations/error_board.h",
         "operations/guest_allocator_metrics.h",
         "operations/guest_allocator_stats.h",

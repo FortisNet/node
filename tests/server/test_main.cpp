@@ -69,8 +69,7 @@ class TestHooks final : public CompositionHooks {
     return true;
   }
   void Stop() override { provider_bridge_.Stop(); }
-  bool ConfigureOperations(operations::CrashReportRouteContext& crash_reports,
-                           operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry) override;
+  bool ConfigureOperations(operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry) override;
   bool RegisterOperationsRoutes(http::HttpRouter& router, Planes& planes) override;
   // The async probes, then /probe/provider-test (which only enqueues to its
   // bridge, so it runs without the route state lock).
@@ -210,14 +209,12 @@ bool TestHooks::DashPayStarted() {
   return true;
 }
 
-bool TestHooks::ConfigureOperations(operations::CrashReportRouteContext& crash_reports,
-                                    operations::OperationsRouteContext& operations,
+bool TestHooks::ConfigureOperations(operations::OperationsRouteContext& operations,
                                     operations::ApiTelemetry& telemetry) {
-  (void)crash_reports;
   (void)operations;
   (void)telemetry;
 #ifdef FORTIS_OPERATIONS_TEST_ONLY
-  if (!ConfigureOperationsTestPlane(crash_reports, operations, telemetry)) return false;
+  if (!ConfigureOperationsTestPlane(operations, telemetry)) return false;
 #endif
   return true;
 }

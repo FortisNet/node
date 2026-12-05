@@ -5,7 +5,7 @@
 #include "ai_service.h"
 #include "ai_reply.h"
 #include "ai_snapshot.h"
-#include "crash_report_codec.h"
+#include "ulid.h"
 #include "device_auth.h"
 #include "diagnostic_redaction.h"
 #include "date_parse.h"
@@ -214,7 +214,7 @@ bool NewMonotonicUlid(int64_t now_ms, int64_t* last_ms, uint8_t last_random[10],
     while (i >= 0 && ++last_random[i] == 0) --i;
     if (i < 0) return false;
   }
-  return fortis::codec::crash_report::NewUlid(*last_ms, last_random, output);
+  return fortis::codec::ulid::NewUlid(*last_ms, last_random, output);
 }
 
 Store::~Store() { Stop(); }
