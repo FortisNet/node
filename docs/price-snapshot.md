@@ -8,6 +8,23 @@ This document describes `GET /v1/prices/snapshot`, a small, shared, cached list 
 
 The six core coins are `bitcoin`, `ethereum`, `binancecoin`, `ripple`, `solana` and `algorand` ([src/prices/price_core_ids.h](../src/prices/price_core_ids.h)).
 
+## Scheduled warm list
+
+On Node OS, use `fortis prices list`, `fortis prices add COIN-ID`, and
+`fortis prices remove COIN-ID`. Changes are applied at node startup, so the
+host restarts a running node when membership changes. A standalone node
+reads the same setting from `FORTIS_PRICE_WARM_COINS`. It accepts up to
+100 unique, comma-separated lowercase CoinGecko IDs, with a total limit of
+4,096 bytes. An empty value turns off scheduled coin warming. With the
+setting unset, the snapshot flag enables the built-in warm list.
+
+An explicit list enables scheduled spot warming when the price service
+runs, even if the snapshot route is off. When the snapshot is enabled, its
+Kraken sampler follows the list for coins with a Kraken mapping. The
+snapshot response still covers the six wallet coins. Removing one from the
+warm list can cause its snapshot quote to become stale or missing. Regular
+price requests can still fetch and refresh removed coins.
+
 ## API
 
 ```
@@ -56,7 +73,7 @@ flowchart LR
   V -->|"copy"| R["Route handler"]
 ```
 
-- **Warm thread.** Every five seconds it asks the shared spot owner to refresh the six core coins when they are within 20 seconds of expiry. It uses the same provider lanes, fallbacks and deadlines as foreground spot requests.
+- **Warm thread.** Every five seconds it asks the shared spot owner to refresh selected core coins and custom IDs when they are within 20 seconds of expiry. Other built-in coins are scheduled about once a minute. It uses the same provider lanes, fallbacks and deadlines as foreground spot requests.
 - **Publisher.** Every second, and at each quote's expiry time, it reads the six cache entries and builds a complete, immutable generation of at most 8 KiB.
 - **View.** It accepts a generation only if it is newer than the current one, not dated in the future and not expired. At each quote's freshness deadline the view sets that quote's `stale` flag and changes the `ETag` itself, without waiting for the publisher. The last accepted generation stays available until its hard expiry.
 - **Route handler.** It authorizes the device and copies the bytes of the current generation. It never reads the price store and holds no provider credentials. It cannot start a refresh.

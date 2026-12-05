@@ -21,6 +21,28 @@ bool copy_value(char* target, size_t capacity, const char* source) {
   return true;
 }
 
+bool load_price_warm_coins(const char* value, PriceWarmCoins& coins) {
+  const size_t length = strnlen(value, PriceWarmCoins::kMaxListBytes + 1);
+  if (length > PriceWarmCoins::kMaxListBytes) return false;
+  coins.configured = true;
+  if (length == 0) return true;
+  std::string_view remaining(value, length);
+  for (;;) {
+    const size_t comma = remaining.find(',');
+    const auto id = remaining.substr(0, comma);
+    if (coins.count == PriceWarmCoins::kMaxCount || id.empty() ||
+        id.size() > PriceWarmCoins::kMaxIdBytes || id.starts_with('-') ||
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string_view::npos ||
+        coins.Contains(id))
+      return false;
+    const size_t offset = length - remaining.size();
+    coins.offsets[coins.count++] = static_cast<uint16_t>(offset);
+    memcpy(coins.storage + offset, id.data(), id.size());
+    if (comma == std::string_view::npos) return true;
+    remaining.remove_prefix(comma + 1);
+  }
+}
+
 bool integral_number(const char* value, double* output) {
   if (!value || !output) return false;
   while (*value == ' ' || *value == '\t' || *value == '\r' || *value == '\n') ++value;
@@ -555,6 +577,11 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
       return false;
     }
     config->price_snapshot_enabled = !prices_disabled;
+  }
+  if (const char* warm_coins = lookup(context, "FORTIS_PRICE_WARM_COINS");
+      warm_coins && !load_price_warm_coins(warm_coins, config->price_warm_coins)) {
+    set_error(error, error_capacity, "Invalid environment: FORTIS_PRICE_WARM_COINS must contain unique coin IDs");
+    return false;
   }
   const char* split_prices = lookup(context, "FORTIS_SPLIT_PRICE_STORE");
   if (split_prices && strcmp(split_prices, "0") != 0) {

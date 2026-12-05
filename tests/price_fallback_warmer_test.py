@@ -75,6 +75,15 @@ with tempfile.TemporaryDirectory(prefix='fortis-fallback-warmer-') as temporary:
         assert all(any(f'pair={pair}&' in path for path in paths)
                    for pair in ('XBTUSD', 'ETHUSD', 'BNBUSD', 'XRPUSD', 'SOLUSD', 'ALGOUSD', 'DOGEUSD')), paths
         assert sum('ethereum:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48' in path for path in fallback) >= 2, paths
-        print('Quota-independent proactive refresh passed.')
+        paths.clear()
+        completed = subprocess.run([*binary, 'selected'], timeout=25)
+        assert completed.returncode == 0, paths
+        coins = {coin for path in paths if path.startswith('/api/v3/simple/price?')
+                 for coin in parse_qs(urlsplit(path).query)['ids'][0].split(',')}
+        assert coins == {'ethereum', 'usd-coin'}, paths
+        pairs = {parse_qs(urlsplit(path).query)['pair'][0]
+                 for path in paths if path.startswith('/0/public/Trades?')}
+        assert pairs == {'ETHUSD'}, paths
+        print('Quota-independent and operator-selected proactive refresh passed.')
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)

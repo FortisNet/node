@@ -124,6 +124,20 @@ int main() try {
   const Entry snapshot[] = {{"FORTIS_PRICE_SNAPSHOT_ENABLED", "1"},
       {"FORTIS_NATIVE_PRICE_ROUTE_CANARY", "1"}, {"FORTIS_CA_BUNDLE_PATH", "/data/ca-bundle.pem"}};
   assert(load(snapshot, 3, &config, error) && config.price_snapshot_enabled);
+  assert(!config.price_warm_coins.configured);
+  const Entry warm[] = {{"FORTIS_PRICE_WARM_COINS", "bitcoin,usd-coin"}};
+  assert(load(warm, 1, &config, error));
+  assert(config.price_warm_coins.configured && config.price_warm_coins.count == 2);
+  assert(config.price_warm_coins.Contains("bitcoin") && config.price_warm_coins.Contains("usd-coin"));
+  const Entry warm_empty[] = {{"FORTIS_PRICE_WARM_COINS", ""}};
+  assert(load(warm_empty, 1, &config, error));
+  assert(config.price_warm_coins.configured && config.price_warm_coins.count == 0);
+  for (const char* invalid : {"bitcoin,", "bitcoin,,ethereum", ",bitcoin", "Bitcoin", "bitcoin,bitcoin", "a/b", "-bitcoin"}) {
+    const Entry warm_invalid[] = {{"FORTIS_PRICE_WARM_COINS", invalid}};
+    assert(!load(warm_invalid, 1, &config, error));
+    assert(strstr(error, "FORTIS_PRICE_WARM_COINS") != nullptr);
+  }
+
 
 
   char secret_path[] = "/tmp/fortis-support-secret-XXXXXX";

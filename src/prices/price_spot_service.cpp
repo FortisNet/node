@@ -22,7 +22,7 @@ struct PriceSpotService::Impl {
        providers::ProviderExecutionCoordinator& coordinator)
       : series(kv), cache(kv), owner(cache, series, config, &coordinator),
         publisher(cache, snapshot_view), snapshot_route(snapshot_view),
-        snapshot_enabled(config.price_snapshot_enabled) {
+        snapshot_enabled(config.price_snapshot_enabled), warm_coins(config.price_warm_coins) {
     route.owner = &owner;
     route.attestation_required = config.attestation_required;
     route.shared_price_auth = config.split_price_store;
@@ -38,6 +38,7 @@ struct PriceSpotService::Impl {
   PriceSnapshotPublisher publisher;
   PriceSnapshotRoute snapshot_route;
   bool snapshot_enabled;
+  const config::PriceWarmCoins warm_coins;
   std::unique_ptr<fortis::discovery::CoinPopularity, fortis::discovery::CoinPopularityDeleter> contracts;
   fortis::base::Thread warm_thread;
   fortis::base::Mutex warm_mutex;
@@ -56,26 +57,39 @@ struct PriceSpotService::Impl {
   // A 30 s spot entry must leave room for a scheduler tick and for
   // multiple network batches to pass through the shared provider lane.
   static constexpr uint32_t kWarmTickMs = 5000;
-  static constexpr int64_t kContractRefreshLeadMs = 20000;
+  static constexpr int64_t kRefreshLeadMs = 20000;
 
-  void WarmCore() {
-    std::string_view ids[kPriceCoreCount];
-    for (size_t i = 0; i < kPriceCoreCount; ++i) ids[i] = kPriceCoreIds[i];
-    // The shared owner retains the original bounded lane, fallback, deadline
-    // and shutdown rules. Refresh before expiry without extending old quotes.
-    (void)owner.Submit(ids, kPriceCoreCount, "usd", SpotProviderOwnerFormat::kJson,
+  void SubmitWarmCoins(const std::string_view* ids, size_t count, int64_t lead_ms) {
+    // Keep the shared owner's provider budgets, fallbacks and deadlines.
+    if (count) (void)owner.Submit(ids, count, "usd", SpotProviderOwnerFormat::kJson,
         base::SystemClock().MonotonicMs() + 15000, [](void*, const SpotProviderOwnerResult&) {},
-        nullptr, SpotSubmitMode::kBackground, nullptr, kContractRefreshLeadMs);
+        nullptr, SpotSubmitMode::kBackground, nullptr, lead_ms);
+  }
+
+  void WarmFastCoins() {
+    std::string_view ids[config::PriceWarmCoins::kMaxCount];
+    size_t count = 0;
+    if (warm_coins.configured) {
+      for (size_t i = 0; i < warm_coins.count; ++i) {
+        const auto* coin = providers::FindCoinIdentity(warm_coins.Id(i));
+        if (!coin || coin->core) ids[count++] = warm_coins.Id(i);
+      }
+    } else {
+      for (const char* id : kPriceCoreIds) ids[count++] = id;
+    }
+    SubmitWarmCoins(ids, count, kRefreshLeadMs);
   }
 
   void WarmPopular() {
     std::string_view ids[std::size(providers::kCoinIdRegistry)];
     size_t count = 0;
     for (const auto& coin : providers::kCoinIdRegistry)
-      if (!coin.core) ids[count++] = coin.id;
-    (void)owner.Submit(ids, count, "usd", SpotProviderOwnerFormat::kJson,
-        base::SystemClock().MonotonicMs() + 15000, [](void*, const SpotProviderOwnerResult&) {},
-        nullptr, SpotSubmitMode::kBackground);
+      if (!coin.core && (!warm_coins.configured || warm_coins.Contains(coin.id))) ids[count++] = coin.id;
+    SubmitWarmCoins(ids, count, 0);
+  }
+
+  bool WarmsCoins() const {
+    return warm_coins.configured ? warm_coins.count != 0 : snapshot_enabled;
   }
 
   void WarmContracts() {
@@ -93,13 +107,13 @@ struct PriceSpotService::Impl {
     if (count) (void)owner.Submit(ids, count, {"usd", 3},
           SpotProviderOwnerFormat::kJson, base::SystemClock().MonotonicMs() + 15000,
           [](void*, const SpotProviderOwnerResult&) {}, nullptr, SpotSubmitMode::kBackground,
-          nullptr, kContractRefreshLeadMs);
+          nullptr, kRefreshLeadMs);
     ranked.Release();
   }
 
   static void WarmLoop(Impl* impl) {
     auto& self = *impl;
-    if (self.snapshot_enabled) self.WarmCore();
+    if (self.WarmsCoins()) self.WarmFastCoins();
     uint64_t next_popular = base::SystemClock().MonotonicMs() + 15000;
     fortis::base::UniqueLock warm_lock(self.warm_mutex);
     self.warm_attempted = true;
@@ -118,8 +132,8 @@ struct PriceSpotService::Impl {
       if (self.warm_stopping) break;
       warm_lock.Unlock();
       (void)self.cache.SweepMemory();
-      if (self.snapshot_enabled) {
-        self.WarmCore();
+      if (self.WarmsCoins()) {
+        self.WarmFastCoins();
         const uint64_t now = base::SystemClock().MonotonicMs();
         if (now >= next_popular) {
           self.WarmPopular();
@@ -202,7 +216,7 @@ base::Result<PriceSpotService> PriceSpotService::Create(
     // A failed Start has already released any coordinator lease it took.
     return base::Status(base::StatusCode::kUnavailable, "price initialization");
   }
-  if (((impl->snapshot_enabled || impl->contracts) && !impl->StartWarm()) ||
+  if (((impl->WarmsCoins() || impl->contracts) && !impl->StartWarm()) ||
       (impl->snapshot_enabled && !impl->publisher.Start())) {
     impl->StopWarm(); impl->owner.Stop(); return base::Status(base::StatusCode::kUnavailable, "price initialization");
   }
