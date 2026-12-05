@@ -35,8 +35,6 @@ tags:
     description: Device attestation, enrollment and bearer-token rotation.
   - name: WireGuard
     description: Optional Node OS peer enrollment for private access to this node's HTTPS service.
-  - name: Diagnostics
-    description: Privacy-minimized, write-only client crash reports.
   - name: Capabilities
     description: Runtime network and provider capability discovery.
   - name: Prices
@@ -1393,39 +1391,6 @@ paths:
             application/protobuf:
               schema: { type: string, format: binary, description: 'fortisnet.intelligence.v1.RotateDeviceTokenResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-  /v1/crash-reports:
-    post:
-      tags: [Diagnostics]
-      operationId: submitCrashReport
-      summary: Submit a redacted client crash report
-      description: |
-        Accepts a bounded Flutter or root-isolate error report for the authenticated
-        installation. The client excludes wallet state and request data; both client
-        and server redact bearer tokens, long address-like values and user-directory
-        names. Reports expire after 30 days. There is intentionally no client read API.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/CrashReportRequest' }
-          application/protobuf:
-            schema: { type: string, format: binary, description: 'fortisnet.intelligence.v1.CrashReportRequest' }
-      responses:
-        '202':
-          description: Report accepted for operational diagnosis.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [accepted, id]
-                properties:
-                  accepted: { type: boolean, example: true }
-                  id: { type: string }
-            application/protobuf:
-              schema: { type: string, format: binary, description: 'fortisnet.intelligence.v1.CrashReportResponse' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '429': { $ref: '#/components/responses/RateLimited' }
   /v1/ai/conversations:
     post:
       tags: [AI]
@@ -3828,20 +3793,6 @@ components:
           description: >-
             True when redaction fired on something the user just sent. The app
             owns and renders the corresponding warning text.
-    CrashReportRequest:
-      type: object
-      additionalProperties: false
-      required: [platform, buildMode, source, fatal, errorType, message, stack, occurredAt]
-      properties:
-        platform: { type: string, minLength: 1, maxLength: 32, example: ios }
-        appVersion: { type: string, maxLength: 64, example: 1.0.0 }
-        buildMode: { type: string, enum: [debug, profile, release] }
-        source: { type: string, enum: [flutter, platform] }
-        fatal: { type: boolean }
-        errorType: { type: string, minLength: 1, maxLength: 160 }
-        message: { type: string, maxLength: 4000 }
-        stack: { type: string, maxLength: 24000 }
-        occurredAt: { type: string, format: date-time }
     NetworkOverview:
       type: object
       additionalProperties: false

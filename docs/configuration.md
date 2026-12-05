@@ -21,6 +21,7 @@ Configure and test the Ethereum balance pilot with the
 | `FORTIS_ANDROID_ATTESTATION_REQUIRED`, `FORTIS_APPLE_ATTESTATION_REQUIRED`, `FORTIS_DESKTOP_ATTESTATION_REQUIRED` | Set verification requirements per platform. Review these alongside `NODE_ENV` and `ATTESTATION_MODE` |
 | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | Set `0` to disable price discovery |
 | `FORTIS_PRICE_SNAPSHOT_ENABLED=1` | Enable the shared price snapshot for default wallets |
+| `FORTIS_PRICE_WARM_COINS` | Select the scheduled USD warm list. Use comma-separated CoinGecko IDs or an empty value to turn off scheduled coin warming. |
 | `FORTIS_SPLIT_PRICE_STORE=1` | Keep prices in a store of their own |
 | `FORTIS_CA_BUNDLE_PATH` | Trusted certificate authorities for upstream calls |
 | `FORTIS_COINGECKO_API_KEY_FILE`, `COINGECKO_TIER` | Price provider credential file and tier |
@@ -37,6 +38,11 @@ starts the node with AI off. On Node OS, run `fortis service off ai` or
 `fortis service on ai`. Node OS saves the setting, restarts a running node
 if needed, and publishes the node's report in `/node.json`. Disabled routes
 return 404. [Service IDs, settings, and routes](node-home.md#service-list)
+
+Node OS passes its saved preferences as service IDs when it starts the
+node. Node owns the service names, available routes, and defaults. Managed
+preferences override legacy service environment values. Explicit
+`--enable-service` and `--disable-service` arguments take precedence.
 
 ## Check a running node
 

@@ -779,6 +779,7 @@ const char* ServiceForRoute(const char* route) {
   if (starts_with(route, "/v1/devices")) return "Devices";
   if (starts_with(route, "/v1/exchange")) return "Exchange";
   if (starts_with(route, "/v1/bittensor")) return "Bittensor";
+  // Keep the label for historical telemetry from the retired endpoint.
   if (starts_with(route, "/v1/crash-reports")) return "Crash Reports";
   if (starts_with(route, "/v1/sync")) return "Sync";
   if (starts_with(route, "/v1/networks")) return "Networks";

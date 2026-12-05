@@ -19,11 +19,9 @@ bool AppendKvCompactionMetrics(const fortis::storage::KvCompactionStats& stats, 
                                size_t capacity, size_t* length);
 
 // The TypeScript maintenance sweep (a startup timer: every 10 s,
-// `embedded.sweep(Date.now(), 256)`), which also performs the daily
-// crash-report retention task (CrashReportsFacet.pruneExpired is the same
-// bounded sweep). Expired records are already invisible to reads; this
-// physically removes at most `limit` of them per tick so they cannot
-// accumulate, without an unbounded sweep on a request path.
+// `embedded.sweep(Date.now(), 256)`). Expired records are already invisible
+// to reads. Each tick physically removes at most `limit` records, keeping
+// the sweep bounded and off the request path.
 class KvExpirySweeper {
  public:
   // Runs on the sweeper thread right after each tick's sweep, with the store

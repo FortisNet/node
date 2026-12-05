@@ -1,4 +1,5 @@
 #include "../src/storage/kv_store.h"
+#include "test_support.h"
 
 #include <assert.h>
 #include <fcntl.h>
@@ -8,6 +9,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <filesystem>
 
 struct Seen { size_t count; char last[64]; };
 static bool visit(const char* key, const void*, size_t, Seen* seen) {
@@ -23,7 +25,46 @@ static bool visit_reverse(const char* key, const void*, size_t, Seen* seen) {
   return true;
 }
 
-int main() {
+int main() try {
+  for (auto mode : {fortis::storage::KvDurability::RollbackMarker, fortis::storage::KvDurability::CommitSlots}) {
+    char root[] = "/tmp/fortis-kv-checkpoint-XXXXXX";
+    assert(mkdtemp(root));
+    const std::filesystem::path primary = std::filesystem::path(root) / "primary";
+    const std::filesystem::path prices = std::filesystem::path(root) / "prices";
+    const std::filesystem::path restore = std::filesystem::path(root) / "restore";
+    assert(std::filesystem::create_directory(primary));
+    assert(std::filesystem::create_directory(prices));
+    assert(std::filesystem::create_directory(restore));
+    fortis::storage::KvStore live(false, false, mode), market, restored(false, false, mode);
+    assert(live.Open(primary.c_str()) && market.Open(prices.c_str()));
+    const fortis::storage::KvMutation before{"token", "before", 6, 0, false};
+    const fortis::storage::KvMutation after{"token", "after", 5, 0, false};
+    assert(live.Write(&before, 1) && market.Write(&before, 1));
+    fortis::storage::KvCheckpoint snapshot, secondary;
+    assert(live.CaptureCheckpoint(&market, snapshot, secondary));
+    assert(secondary.Size() > 0);
+    // Updating a commit slot and replacing the active inode both happen
+    // after the checkpoint. Neither may change the backup.
+    assert(live.Write(&after, 1) && live.Compact());
+    std::string payload(snapshot.Size(), '\0');
+    assert(snapshot.Read(0, payload.data(), payload.size()));
+    assert(!snapshot.Read(snapshot.Size(), payload.data(), 1));
+    const auto file = restore / "fortis.kv";
+    FILE* output = fopen(file.c_str(), "wb");
+    assert(output && fwrite(payload.data(), 1, payload.size(), output) == payload.size());
+    assert(fclose(output) == 0);
+    assert(restored.Open(restore.c_str()));
+    char value[16]{};
+    size_t length = 0;
+    assert(restored.Get("token", 0, value, sizeof(value), &length));
+    assert(length == 6 && memcmp(value, "before", 6) == 0);
+    assert(live.Get("token", 0, value, sizeof(value), &length));
+    assert(length == 5 && memcmp(value, "after", 5) == 0);
+    restored.Close();
+    market.Close();
+    live.Close();
+    assert(std::filesystem::remove_all(root) > 0);
+  }
   // The native key bound is unchanged: 1024 was already the
   // durable limit. Reject an oversized batch atomically, keep the boundary
   // record byte-for-byte, and prove it survives compaction and reopening.
@@ -277,4 +318,6 @@ int main() {
   assert(unlink(path) == 0);
   assert(rmdir(directory) == 0);
   puts("native KV transaction/recovery test passed");
+} catch (...) {
+  return fortis::test::ReportException();
 }

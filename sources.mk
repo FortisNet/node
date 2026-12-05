@@ -26,6 +26,8 @@ FORTIS_SOURCES :=
 # and hooks (tests/server) belong to the host replay binaries only.
 FORTIS_SOURCES += src/app/main.cpp
 FORTIS_SOURCES += src/app/server.cpp
+FORTIS_SOURCES += src/app/data_backup.cpp
+FORTIS_SOURCES += src/app/peer_catalog.cpp
 FORTIS_SOURCES += src/app/application.cpp
 FORTIS_SOURCES += src/app/http_listener.cpp
 FORTIS_SOURCES += src/app/https_listener.cpp
@@ -139,7 +141,7 @@ FORTIS_SOURCES += src/operations/guest_cpu_stats.c
 # GET /metrics bearer policy, split from main.cpp so its edges are unit-tested.
 FORTIS_SOURCES += src/operations/metrics_auth.cpp
 # Operations: GET /, /assets/background.jpg, /statusz, /errors,
-# /errorsz and POST /v1/crash-reports, the API telemetry ring they read, and
+# /errorsz, the API telemetry ring they read, and
 # the KV expiry sweeper. operations_pages.cpp owns the HTML templates directly;
 # redaction_tables.cpp still follows the migration oracle. The landing
 # background is embedded from assets/background.jpg.
@@ -160,8 +162,7 @@ FORTIS_SOURCES += src/operations/network_preview_route.cpp
 FORTIS_SOURCES += src/operations/cache_explorer_route.cpp
 FORTIS_SOURCES += src/operations/api_docs_generated.cpp
 FORTIS_SOURCES += src/operations/landing_background.cpp
-FORTIS_SOURCES += src/codec/crash_report_codec.cpp
-FORTIS_SOURCES += src/operations/crash_report_route.cpp
+FORTIS_SOURCES += src/codec/ulid.cpp
 FORTIS_SOURCES += src/security/diagnostic_redaction.cpp
 FORTIS_SOURCES += src/security/redaction_tables.cpp
 FORTIS_SOURCES += src/storage/kv_expiry_sweeper.cpp

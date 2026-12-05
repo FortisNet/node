@@ -1,7 +1,7 @@
 #include "exception_boundary.h"
 #include "address_store.h"
 
-#include "crash_report_codec.h"
+#include "ulid.h"
 #include "device_auth.h"
 #include "kv_store.h"
 #include "threading.h"
@@ -314,8 +314,8 @@ bool Store::Touch(const char* network, const char* address, int64_t now_ms, Acco
       account.last_read_at = now_ms;
     } else {
       uint8_t random[10];
-      char id[codec::crash_report::kUlidLength + 1];
-      ok = auth::SecureRandomBytes(random, sizeof(random)) && codec::crash_report::NewUlid(now_ms, random, id) &&
+      char id[codec::ulid::kUlidLength + 1];
+      ok = auth::SecureRandomBytes(random, sizeof(random)) && codec::ulid::NewUlid(now_ms, random, id) &&
            strlen(network) < sizeof(account.network) && strlen(address) < sizeof(account.address);
       if (ok) {
         account = Account{};

@@ -1,6 +1,6 @@
 #include "news_ingest.h"
 
-#include "crash_report_codec.h"
+#include "ulid.h"
 #include "device_auth.h"
 #include "market_view.h"
 #include "media_registry.h"
@@ -144,7 +144,7 @@ void attach_images(const IngestDeps& deps, Cluster* const* clusters, size_t coun
 bool NewNewsId(int64_t now_ms, char output[27]) {
   uint8_t random[10];
   return fortis::auth::SecureRandomBytes(random, sizeof(random)) &&
-         codec::crash_report::NewUlid(now_ms, random, output);
+         codec::ulid::NewUlid(now_ms, random, output);
 }
 
 bool NewsIngestor::Run(uint8_t* run_memory, uint8_t* scratch, uint8_t* body, IngestResult* result) const {

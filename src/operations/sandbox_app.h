@@ -10,6 +10,9 @@ inline constexpr std::string_view kEndpointDirectory = "apps";
 /// The socket a job listens on, inside its directory.
 inline constexpr std::string_view kEndpointSocket = "http.sock";
 
+/// Probe the checked application socket with a connection that sends no data.
+bool AppListening(std::string_view endpoints, std::string_view job, Deadline deadline);
+
 /** Send `request` to a job's application over its Unix socket and return
  * everything it answers until it closes, at most `reply_limit` bytes.
  *

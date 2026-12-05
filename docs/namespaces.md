@@ -20,7 +20,7 @@ Run it with `make check-layers`; `make test` runs it too.
   | base      | `clock_detail`, `log_internal`, `stdlib_check_detail` |
   | storage   | `kv_internal`, `kv_checksum_detail` |
   | http      | `query_string` |
-  | codec     | `tj` (token JSON DOM), `history_batch` (writers), `proto_wire`, `json_lex`, `utf8`, `crash_report`, `sandbox` (wire format), `json_document_writer`, `provider_text`, `url`, `bounded_regex` |
+  | codec     | `tj` (token JSON DOM), `history_batch` (writers), `proto_wire`, `json_lex`, `utf8`, `ulid`, `sandbox` (wire format), `json_document_writer`, `provider_text`, `url`, `bounded_regex` |
   | security  | `redaction` |
   | chains    | `asset_index`, `tron_token`, `utxo_detail` |
   | discovery | `market_view`, `coin_popularity`, `coin_popularity_store` |

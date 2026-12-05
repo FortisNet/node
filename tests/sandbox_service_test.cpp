@@ -9,11 +9,15 @@
 
 #include <atomic>
 #include <cassert>
-#include <mutex>
+#include <chrono>
 #include <cstdio>
+#include <future>
+#include <mutex>
+#include <set>
 #include <string>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -63,11 +67,14 @@ class FakeBroker final : public fortis::operations::sandbox::JobBroker {
       case wire::Operation::Start:
         return {start_code_, R"({"state":"starting"})"};
       case wire::Operation::Stop:
+        stopped_.emplace(payload);
         return {wire::ReplyCode::Ok, R"({"state":"running"})"};
       case wire::Operation::Status:
-        return {wire::ReplyCode::Ok, R"({"state":"stopped"})"};
+        return {wire::ReplyCode::Ok, stopped_.contains(std::string(payload)) ? R"({"state":"stopped"})"
+                                                                          : R"({"state":"running"})"};
       case wire::Operation::Remove:
-        return {wire::ReplyCode::Ok, {}};
+        if (remove_code_ == wire::ReplyCode::Ok) stopped_.erase(std::string(payload));
+        return {remove_code_, {}};
       default:
         assert(false && "unexpected broker operation");
         return {};
@@ -79,6 +86,11 @@ class FakeBroker final : public fortis::operations::sandbox::JobBroker {
     start_code_ = wire::ReplyCode::Accepted;
   }
 
+  void AllowRemoval(bool enabled) {
+    std::lock_guard lock(mutex_);
+    remove_code_ = enabled ? wire::ReplyCode::Ok : wire::ReplyCode::Unavailable;
+  }
+
   std::vector<Call> Calls() {
     std::lock_guard lock(mutex_);
     return calls_;
@@ -87,8 +99,20 @@ class FakeBroker final : public fortis::operations::sandbox::JobBroker {
  private:
   std::mutex mutex_;
   wire::ReplyCode start_code_ = wire::ReplyCode::Busy;
+  wire::ReplyCode remove_code_ = wire::ReplyCode::Ok;
+  std::set<std::string> stopped_;
   std::vector<Call> calls_;
 };
+
+std::string StartJobId(const FakeBroker::Call& call) {
+  namespace tj = fortis::codec::tj;
+  assert(call.operation == wire::Operation::Start);
+  fortis::testing::JsonArena memory;
+  const auto* root = tj::Parse(memory.get(), reinterpret_cast<const uint8_t*>(call.payload.data()), call.payload.size());
+  const auto* id = tj::Get(root, "id");
+  assert(tj::IsString(id));
+  return std::string(id->text, id->length);
+}
 
 class FakeClock final : public fortis::base::Clock {
  public:
@@ -101,6 +125,12 @@ class FakeClock final : public fortis::base::Clock {
   std::atomic<int64_t> now{1'700'000'000'000LL};
   std::atomic<uint32_t> slept{0};
 };
+
+std::atomic<bool> application_listening{false};
+
+bool Listening(std::string_view, std::string_view, fortis::operations::sandbox::Deadline) {
+  return application_listening.load();
+}
 
 void CheckSandboxRoutes() {
   using fortis::operations::SandboxService;
@@ -120,7 +150,7 @@ void CheckSandboxRoutes() {
   router.SetResponseHandoff(&handoff);
   FakeBroker broker;
   FakeClock clock;
-  auto opened = SandboxService::Create(config, {storage.kv, &broker, clock});
+  auto opened = SandboxService::Create(config, {storage.kv, &broker, clock, Listening});
   assert(opened);
   auto service = opened.TakeValue();
   assert(service.Register(router, handoff));
@@ -164,9 +194,10 @@ void CheckSandboxRoutes() {
   assert(empty_upload.starts_with("HTTP/1.1 400 ") && empty_upload.find("INVALID_PROGRAM") != std::string::npos);
   const std::string app_path = "/api/v1/sandbox/sandboxes/" + id + "/applications/calc";
   const std::string page_request = "GET /api/v1/sandbox/sandboxes/" + id + " HTTP/1.1\r\nHost: local\r\n\r\n";
-  auto upload = [&] {
-    return Exchange(router, "PUT " + app_path + " HTTP/1.1\r\nHost: local\r\n" +
-                    owner_authorization + "Content-Length: 8\r\n\r\nprint(1)");
+  auto upload = [&](std::string_view name = "calc", std::string_view program = "print(1)") {
+    return Exchange(router, "PUT /api/v1/sandbox/sandboxes/" + id + "/applications/" + std::string(name) +
+                    " HTTP/1.1\r\nHost: local\r\n" + owner_authorization + "Content-Length: " +
+                    std::to_string(program.size()) + "\r\n\r\n" + std::string(program));
   };
   const auto busy = upload();
   assert(busy.starts_with("HTTP/1.1 503 ") && busy.find("SANDBOX_BUSY") != std::string::npos);
@@ -174,23 +205,105 @@ void CheckSandboxRoutes() {
   broker.AcceptStarts();
   assert(upload().starts_with("HTTP/1.1 201 "));
   auto calls = broker.Calls();
-  const auto job = JobId(id, "calc", 1);
-  assert(calls.size() == 2 && calls[0].operation == wire::Operation::Start &&
-         calls[1].operation == wire::Operation::Start && calls[0].payload == calls[1].payload);
-  assert(calls[1].payload.find(job) != std::string::npos &&
+  assert(calls.size() == 2);
+  const auto job = StartJobId(calls[1]);
+  assert(Name(job, wire::kIdLimit) && StartJobId(calls[0]) != job &&
          calls[1].payload.find("\"timeoutSeconds\":120") != std::string::npos);
 
-  clock.now += 120'000;
-  assert(upload().starts_with("HTTP/1.1 410 "));
-  assert(broker.Calls().size() == 2 && clock.slept == 0);
-  assert(Exchange(router, "DELETE " + app_path + " HTTP/1.1\r\nHost: local\r\n" +
-                  owner_authorization + "\r\n").starts_with("HTTP/1.1 200 "));
+  // The broker calls the candidate running before the application listens.
+  // That must leave the old job selected and retire only the candidate.
+  auto listing = [&] {
+    const auto response = Exchange(router, page_request);
+    assert(response.starts_with("HTTP/1.1 200 "));
+    return response.substr(response.find("\r\n\r\n") + 4);
+  };
+  const auto old_listing = listing();
+  const size_t before_failed_swap = broker.Calls().size();
+  const auto failed = upload("calc", "print(2)");
+  assert(failed.starts_with("HTTP/1.1 503 ") && failed.find("APPLICATION_NOT_STARTED") != std::string::npos);
   calls = broker.Calls();
-  assert(calls.size() == 5 && calls[2].operation == wire::Operation::Stop &&
-         calls[3].operation == wire::Operation::Status && calls[4].operation == wire::Operation::Remove);
-  assert(calls[2].payload == job && calls[3].payload == job && calls[4].payload == job && clock.slept == 100);
-  assert(Exchange(router, page_request).find("\"applications\":[]") != std::string::npos);
-  const auto missing = Exchange(router, "GET /sandbox/absent HTTP/1.1\r\nHost: local\r\n\r\n");
+  const auto rejected_job = StartJobId(calls[before_failed_swap]);
+  assert(rejected_job != job);
+  for (size_t i = before_failed_swap + 1; i < calls.size(); ++i) assert(calls[i].payload == rejected_job);
+  assert(calls.back().operation == wire::Operation::Remove);
+  assert(listing() == old_listing);
+
+  // A ready candidate is published before old-job retirement. A failed
+  // removal leaves a journal entry, with the new generation still active.
+  application_listening = true;
+  broker.AllowRemoval(false);
+  const size_t before_swap = broker.Calls().size();
+  assert(upload("calc", "print(2)").starts_with("HTTP/1.1 201 "));
+  calls = broker.Calls();
+  assert(calls.size() == before_swap + 5);
+  const auto replacement = StartJobId(calls[before_swap]);
+  assert(replacement != rejected_job && replacement != job);
+  assert(calls[before_swap + 1].operation == wire::Operation::Status && calls[before_swap + 1].payload == replacement);
+  assert(calls[before_swap + 2].operation == wire::Operation::Stop && calls[before_swap + 2].payload == job);
+  assert(calls.back().operation == wire::Operation::Remove && calls.back().payload == job);
+  const auto new_listing = listing();
+  assert(new_listing != old_listing);
+
+  // Three committed apps and three simultaneous uploads for one slot.
+  assert(upload("one").starts_with("HTTP/1.1 201 "));
+  assert(upload("two").starts_with("HTTP/1.1 201 "));
+  const size_t before_burst = broker.Calls().size();
+  std::promise<void> go;
+  const auto ready = go.get_future().share();
+  auto race = [&](const char* name) {
+    return std::async(std::launch::async, [&, name] {
+      ready.wait();
+      return upload(name);
+    });
+  };
+  auto first = race("race-a");
+  auto second = race("race-b");
+  auto third = race("race-c");
+  go.set_value();
+  unsigned admitted = 0;
+  for (auto* reply : {&first, &second, &third}) {
+    const auto response = reply->get();
+    if (response.starts_with("HTTP/1.1 201 ")) {
+      ++admitted;
+    } else {
+      assert(response.starts_with("HTTP/1.1 409 ") && response.find("TOO_MANY_APPLICATIONS") != std::string::npos);
+    }
+  }
+  assert(admitted == 1 && broker.Calls().size() == before_burst + 1);
+
+  // Restart without a retry from the client. Recover only the superseded job.
+  const std::string journal = "sandbox/retire/v1/" + id + "/calc";
+  const std::string app_key = "sandbox/app/v1/" + id + "/calc";
+  char value[4096];
+  size_t size = 0;
+  assert(storage.kv.Get(journal.c_str(), clock.NowMs(), value, sizeof(value), &size));
+  assert(std::string_view(value, size) == job);
+  service.Stop();
+  broker.AllowRemoval(true);
+  auto restarted = SandboxService::Create(config, {storage.kv, &broker, clock, Listening});
+  assert(restarted);
+  auto recovered = restarted.TakeValue();
+  for (unsigned attempt = 0; attempt < 200 &&
+       storage.kv.Get(journal.c_str(), clock.NowMs(), value, sizeof(value), &size); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  assert(!storage.kv.Get(journal.c_str(), clock.NowMs(), value, sizeof(value), &size));
+  assert(storage.kv.Get(app_key.c_str(), clock.NowMs(), value, sizeof(value), &size));
+  assert(std::string_view(value, size).starts_with("job=" + replacement + "\n"));
+  calls = broker.Calls();
+  assert(calls.back().operation == wire::Operation::Remove && calls.back().payload == job);
+
+  fortis::http::HttpRouter restarted_router;
+  restarted_router.SetResponseHandoff(&handoff);
+  assert(recovered.Register(restarted_router, handoff));
+  clock.now += 120'000;
+  assert(Exchange(restarted_router, "PUT " + app_path + " HTTP/1.1\r\nHost: local\r\n" +
+                  owner_authorization + "Content-Length: 8\r\n\r\nprint(1)").starts_with("HTTP/1.1 410 "));
+  assert(Exchange(restarted_router, "DELETE " + app_path + " HTTP/1.1\r\nHost: local\r\n" +
+                  owner_authorization + "\r\n").starts_with("HTTP/1.1 200 "));
+  assert(!storage.kv.Get(app_key.c_str(), clock.NowMs(), value, sizeof(value), &size));
+  assert(broker.Calls().back().payload == replacement);
+  const auto missing = Exchange(restarted_router, "GET /sandbox/absent HTTP/1.1\r\nHost: local\r\n\r\n");
   assert(missing.starts_with("HTTP/1.1 404 ") && missing.find("NO_SUCH_SANDBOX") != std::string::npos);
 }
 }  // namespace

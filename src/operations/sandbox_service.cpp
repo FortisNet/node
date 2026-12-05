@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <functional>
 #include <optional>
+#include <time.h>
 #include <unistd.h>
 #include <vector>
 
@@ -63,8 +65,8 @@ bool Name(std::string_view value, size_t limit) {
                      [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
 }
 
-std::string JobId(std::string_view sandbox, std::string_view app, uint64_t generation) {
-  const auto text = std::string(sandbox) + '/' + std::string(app) + '/' + std::to_string(generation);
+std::string JobId(std::string_view sandbox, std::string_view app, uint64_t attempt_id) {
+  const auto text = std::string(sandbox) + '/' + std::string(app) + '/' + std::to_string(attempt_id);
   std::array<unsigned char, 32> hash{};
   (void)mbedtls_sha256(reinterpret_cast<const unsigned char*>(text.data()), text.size(), hash.data(), 0);
   // A letter first, as a job ID must begin; then 160 bits of the hash.
@@ -137,6 +139,8 @@ constexpr size_t kWorkers = 4;
 constexpr size_t kJobs = 8;
 constexpr uint32_t kHandoffTimeoutMs = 30000;
 constexpr size_t kMaxApplications = 4;
+constexpr size_t kMutationLocks = 32;
+constexpr char kRetirementPrefix[] = "sandbox/retire/v1/";
 constexpr size_t kProgramBytes = 512 * 1024;
 constexpr size_t kAnswerBytes = 512 * 1024 + 16 * 1024;
 constexpr int kCallSeconds = 10;
@@ -303,15 +307,20 @@ struct SandboxService::Impl {
 
   Impl(const SandboxServiceConfig& settings, SandboxServiceDeps deps)
       : config(settings), unix_broker(config.socket), broker(deps.broker ? *deps.broker : unix_broker),
-        clock(deps.clock), kv(&deps.kv) {}
+        clock(deps.clock), kv(&deps.kv),
+        app_listening(deps.app_listening ? deps.app_listening : sandbox::AppListening) {}
 
   SandboxServiceConfig config;
   UnixJobBroker unix_broker;
   sandbox::JobBroker& broker;
   base::Clock& clock;
   storage::KvStore* kv;
+  decltype(SandboxServiceDeps::app_listening) app_listening;
   http::HttpResponseHandoff* handoff = nullptr;
   base::Mutex mutex;
+  // A sandbox's app limit and its broker/KV transitions share one lock.
+  // A bounded striped table avoids allocating locks for client-supplied IDs.
+  base::Mutex mutation_locks[kMutationLocks];
   base::ConditionVariable changed;
   base::Thread workers[kWorkers];
   size_t started_workers = 0;
@@ -324,11 +333,20 @@ struct SandboxService::Impl {
 
   static std::string BoxKey(std::string_view sandbox) { return "sandbox/box/v1/" + std::string(sandbox); }
   static std::string AppPrefix(std::string_view sandbox) { return "sandbox/app/v1/" + std::string(sandbox) + '/'; }
+  static std::string RetirementKey(std::string_view sandbox, std::string_view app) {
+    return kRetirementPrefix + std::string(sandbox) + '/' + std::string(app);
+  }
+  base::Mutex& MutationLock(std::string_view sandbox) {
+    return mutation_locks[std::hash<std::string_view>{}(sandbox) % kMutationLocks];
+  }
 
-  std::optional<std::string> Load(const std::string& key) const {
+  std::optional<std::string> Load(const std::string& key, bool* readable = nullptr) const {
     std::string value(2048, '\0');
     size_t size = 0;
-    if (!kv->Get(key.c_str(), clock.NowMs(), value.data(), value.size(), &size) || size > value.size()) return std::nullopt;
+    const auto status = kv->GetStatus(key.c_str(), clock.NowMs(), value.data(), value.size(), &size);
+    const bool found = status == storage::KvReadStatus::Found && size <= value.size();
+    if (readable) *readable = found || status == storage::KvReadStatus::Missing;
+    if (!found) return std::nullopt;
     value.resize(size);
     return value;
   }
@@ -341,17 +359,17 @@ struct SandboxService::Impl {
     return kv->Write(&mutation, 1);
   }
   /// The applications of a sandbox: (ID, record).
-  std::vector<std::pair<std::string, std::string>> Applications(std::string_view sandbox) const {
+  std::optional<std::vector<std::pair<std::string, std::string>>> Applications(std::string_view sandbox) const {
     std::vector<std::pair<std::string, std::string>> found;
     found.reserve(kMaxApplications);
     const auto prefix = AppPrefix(sandbox);
-    (void)kv->Scan(prefix.c_str(), nullptr, kMaxApplications + 1, clock.NowMs(),
+    if (!kv->Scan(prefix.c_str(), nullptr, kMaxApplications + 1, clock.NowMs(),
                    [&](const char* key, const void* value, size_t size) {
                      if (found.size() <= kMaxApplications)
                        found.emplace_back(std::string(key).substr(prefix.size()),
                                           std::string(static_cast<const char*>(value), size));
                      return true;
-                   });
+                   })) return std::nullopt;
     return found;
   }
 
@@ -367,18 +385,72 @@ struct SandboxService::Impl {
     }
   }
   /// Stop a job, wait a moment for it to end, and delete its record on the host.
-  void Retire(const std::string& job) const {
+  bool Retire(const std::string& job) const {
     auto reply = Broker(wire::Operation::Stop, job);
     for (unsigned attempt = 0;
          reply && reply->code == wire::ReplyCode::Ok && Running(State(reply->payload)) && attempt < 40; ++attempt) {
       clock.SleepMs(100);
       reply = Broker(wire::Operation::Status, job);
     }
-    (void)Broker(wire::Operation::Remove, job);
+    if (!reply) return false;
+    if (reply->code == wire::ReplyCode::NotFound) return true;
+    if (reply->code != wire::ReplyCode::Ok || Running(State(reply->payload))) return false;
+    reply = Broker(wire::Operation::Remove, job);
+    return reply && (reply->code == wire::ReplyCode::Ok || reply->code == wire::ReplyCode::NotFound);
+  }
+  std::string SpoolPath(const std::string& job) const { return std::string(config.spool) + '/' + job; }
+
+  bool ClearRetirement(const std::string& key, const std::string& job) const {
+    if (unlink(SpoolPath(job).c_str()) != 0 && errno != ENOENT) return false;
+    return Erase(key);
+  }
+
+  // The journal always names a job that must not be serving. Before a swap
+  // it names the candidate, and the atomic swap replaces it with the old job.
+  // A read error leaves the intent intact, including after ambiguous commits.
+  bool FinishRetirement(const std::string& key, const std::string& app_key) const {
+    bool readable = false;
+    const auto pending = Load(key, &readable);
+    if (!pending) return readable;
+    const auto active = Load(app_key, &readable);
+    if (!readable || !Name(*pending, wire::kIdLimit) || (active && Field(*active, "job") == *pending))
+      return false;
+    return Retire(*pending) && ClearRetirement(key, *pending);
+  }
+
+  bool CommitApplication(const std::string& app_key, const std::string& record,
+                         const std::string& retire_key, const std::string& retire_job) const {
+    const storage::KvMutation mutations[] = {
+        {app_key.c_str(), record.empty() ? nullptr : record.data(), static_cast<uint32_t>(record.size()), 0, record.empty()},
+        {retire_key.c_str(), retire_job.empty() ? nullptr : retire_job.data(), static_cast<uint32_t>(retire_job.size()), 0,
+         retire_job.empty()},
+    };
+    return kv->Write(mutations, 2);
+  }
+
+  std::string AppEndpoints() const {
+    const auto slash = std::string_view(config.socket).rfind('/');
+    return std::string(config.socket, slash) + '/' + std::string(sandbox::kEndpointDirectory);
+  }
+
+  bool WaitForReplacement(const std::string& job, std::string& state) const {
+    const auto endpoints = AppEndpoints();
+    const uint64_t started_at = clock.MonotonicMs();
+    for (unsigned attempt = 0; attempt < 40 && Running(state) && clock.MonotonicMs() - started_at < 4000;
+         ++attempt) {
+      if (state == "running" &&
+          app_listening(endpoints, job, std::chrono::steady_clock::now() + std::chrono::milliseconds(100)))
+        return true;
+      clock.SleepMs(100);
+      const auto status = Broker(wire::Operation::Status, job);
+      if (!status || status->code != wire::ReplyCode::Ok) return false;
+      state = State(status->payload);
+    }
+    return false;
   }
   /// Leave a program in the spool for the broker, named after its job.
   bool Spool(const std::string& job, std::string_view program) const {
-    const auto path = std::string(config.spool) + '/' + job;
+    const auto path = SpoolPath(job);
     (void)unlink(path.c_str());
     const base::FileDescriptor file(open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
     if (file.get() < 0) return false;
@@ -435,8 +507,10 @@ struct SandboxService::Impl {
   Answer Page(const Job& job) const {
     const auto box = Box(job, nullptr);
     if (!box) return Refusal(404, "NO_SUCH_SANDBOX");
+    const auto apps = Applications(job.sandbox);
+    if (!apps) return Refusal(503, "SANDBOX_UNAVAILABLE");
     std::string list;
-    for (const auto& [id, record] : Applications(job.sandbox)) {
+    for (const auto& [id, record] : *apps) {
       const auto status = Broker(wire::Operation::Status, Field(record, "job"));
       if (!list.empty()) list += ',';
       list += "{\"id\":" + Quoted(id) + ",\"state\":" +
@@ -455,11 +529,13 @@ struct SandboxService::Impl {
             false};
   }
 
-  Answer Put(const Job& job) const {
+  Answer Put(const Job& job) {
     bool owner = false;
     const auto box = Box(job, &owner);
     if (!box) return Refusal(404, "NO_SUCH_SANDBOX");
     if (!owner) return Refusal(401, "SANDBOX_OWNER_REQUIRED");
+    base::LockGuard mutation(MutationLock(job.sandbox));
+    if (!mutation.locked()) return Refusal(503, "SANDBOX_UNAVAILABLE");
     const int64_t left = (static_cast<int64_t>(Number(Field(*box, "paidUntil"))) - clock.NowMs()) / 1000;
     if (left < 1) return Refusal(410, "SANDBOX_EXPIRED");
     if (job.body.empty() || job.body.size() > kProgramBytes) return Refusal(400, "INVALID_PROGRAM");
@@ -471,14 +547,31 @@ struct SandboxService::Impl {
       return Refusal(400, "INVALID_APPLICATION_SETTINGS");
     const auto title = Plain(QueryValue(job.target.c_str(), "title", 120), 120);
     const auto key = AppPrefix(job.sandbox) + job.app;
-    const auto existing = Load(key);
-    if (!existing && Applications(job.sandbox).size() >= kMaxApplications) return Refusal(409, "TOO_MANY_APPLICATIONS");
-    // A new program replaces the old one: its job ends, and the new job has a name of its own.
-    if (existing) Retire(Field(*existing, "job"));
+    const auto retire_key = RetirementKey(job.sandbox, job.app);
+    if (!FinishRetirement(retire_key, key)) return Refusal(503, "SANDBOX_UNAVAILABLE");
+    bool readable = false;
+    const auto existing = Load(key, &readable);
+    if (!readable) return Refusal(503, "SANDBOX_UNAVAILABLE");
+    if (!existing) {
+      const auto apps = Applications(job.sandbox);
+      if (!apps) return Refusal(503, "SANDBOX_UNAVAILABLE");
+      if (apps->size() >= kMaxApplications) return Refusal(409, "TOO_MANY_APPLICATIONS");
+    }
+    const std::string previous = existing ? Field(*existing, "job") : std::string{};
+    if (existing && !Name(previous, wire::kIdLimit)) return Refusal(503, "SANDBOX_UNAVAILABLE");
     const uint64_t generation = existing ? Number(Field(*existing, "generation")) + 1 : 1;
-    const auto name = sandbox::JobId(job.sandbox, job.app, generation);
+    // A new host ID for each attempt avoids reusing runtime state left by a
+    // failed candidate, even when the broker has removed its durable record.
+    uint64_t attempt_id = 0;
+    if (!auth::SecureRandomBytes(reinterpret_cast<uint8_t*>(&attempt_id), sizeof(attempt_id)))
+      return Refusal(503, "SANDBOX_UNAVAILABLE");
+    const auto name = sandbox::JobId(job.sandbox, job.app, attempt_id);
     const auto hash = Sha256Hex(job.body);
-    if (!Spool(name, job.body)) return Refusal(503, "SANDBOX_UNAVAILABLE");
+    if (name == previous || !Save(retire_key, name)) return Refusal(503, "SANDBOX_UNAVAILABLE");
+    if (!Spool(name, job.body)) {
+      (void)ClearRetirement(retire_key, name);
+      return Refusal(503, "SANDBOX_UNAVAILABLE");
+    }
     // The smallest tier. The job's time limit is what is left of the sandbox's paid time.
     // The limit on processes counts gVisor's own threads too: 32 is too few for it to start.
     const bool python = image.starts_with("python");
@@ -490,34 +583,58 @@ struct SandboxService::Impl {
                       ",\"bundleMiB\":1,\"outputMode\":\"rolling\",\"outputRateBytesPerSecond\":65536,"
                       "\"httpEndpoint\":true}";
     const auto started = Broker(wire::Operation::Start, spec);
-    if (!started) return Refusal(503, "SANDBOX_UNAVAILABLE");
-    if (started->code == wire::ReplyCode::Busy) return Refusal(503, "SANDBOX_BUSY");
-    if (started->code != wire::ReplyCode::Ok && started->code != wire::ReplyCode::Accepted)
-      return Refusal(started->code == wire::ReplyCode::BadRequest ? 400 : 503, "APPLICATION_NOT_STARTED");
-    if (!Save(key, "job=" + name + "\nsha256=" + hash + "\nimage=" + image + "\naccess=" + access + "\ntitle=" + title +
-                       "\ngeneration=" + std::to_string(generation) + "\n")) {
-      Retire(name);
+    if (!started) {
+      (void)FinishRetirement(retire_key, key);
       return Refusal(503, "SANDBOX_UNAVAILABLE");
     }
+    if (started->code == wire::ReplyCode::Busy || started->code == wire::ReplyCode::BadRequest) {
+      (void)ClearRetirement(retire_key, name);
+      if (started->code == wire::ReplyCode::Busy) return Refusal(503, "SANDBOX_BUSY");
+      return Refusal(400, "APPLICATION_NOT_STARTED");
+    }
+    if (started->code != wire::ReplyCode::Ok && started->code != wire::ReplyCode::Accepted) {
+      (void)FinishRetirement(retire_key, key);
+      return Refusal(503, "APPLICATION_NOT_STARTED");
+    }
+    std::string state = State(started->payload);
+    if (existing && !WaitForReplacement(name, state)) {
+      (void)FinishRetirement(retire_key, key);
+      return Refusal(503, "APPLICATION_NOT_STARTED");
+    }
+    const auto record = "job=" + name + "\nsha256=" + hash + "\nimage=" + image + "\naccess=" + access +
+                        "\ntitle=" + title + "\ngeneration=" + std::to_string(generation) + "\n";
+    if (!CommitApplication(key, record, retire_key, previous)) {
+      (void)FinishRetirement(retire_key, key);
+      return Refusal(503, "SANDBOX_UNAVAILABLE");
+    }
+    if (existing) (void)FinishRetirement(retire_key, key);
     return {201,
             kJson,
             "{\"application\":" + Quoted(job.app) + ",\"sha256\":" + Quoted(hash) + ",\"access\":" + Quoted(access) +
-                ",\"state\":" + Quoted(State(started->payload)) +
+                ",\"state\":" + Quoted(state) +
                 ",\"url\":" + Quoted("/sandbox/" + job.sandbox + '/' + job.app + '/') + "}",
             {},
             false};
   }
 
-  Answer Delete(const Job& job) const {
+  Answer Delete(const Job& job) {
     bool owner = false;
     const auto box = Box(job, &owner);
     if (!box) return Refusal(404, "NO_SUCH_SANDBOX");
     if (!owner) return Refusal(401, "SANDBOX_OWNER_REQUIRED");
+    base::LockGuard mutation(MutationLock(job.sandbox));
+    if (!mutation.locked()) return Refusal(503, "SANDBOX_UNAVAILABLE");
     const auto key = AppPrefix(job.sandbox) + job.app;
-    const auto record = Load(key);
+    const auto retire_key = RetirementKey(job.sandbox, job.app);
+    if (!FinishRetirement(retire_key, key)) return Refusal(503, "SANDBOX_UNAVAILABLE");
+    bool readable = false;
+    const auto record = Load(key, &readable);
+    if (!readable) return Refusal(503, "SANDBOX_UNAVAILABLE");
     if (!record) return Refusal(404, "NO_SUCH_APPLICATION");
-    Retire(Field(*record, "job"));
-    if (!Erase(key)) return Refusal(503, "SANDBOX_UNAVAILABLE");
+    const auto previous = Field(*record, "job");
+    if (!Name(previous, wire::kIdLimit) || !CommitApplication(key, {}, retire_key, previous))
+      return Refusal(503, "SANDBOX_UNAVAILABLE");
+    (void)FinishRetirement(retire_key, key);
     return {200, kJson, "{\"removed\":true}", {}, false};
   }
 
@@ -548,9 +665,7 @@ struct SandboxService::Impl {
     request += "\r\n" + job.body;
     std::string raw;
     try {
-      const auto slash = std::string_view(config.socket).rfind('/');
-      raw = sandbox::AppExchange(std::string(config.socket, slash) + '/' + std::string(sandbox::kEndpointDirectory),
-                                 Field(*record, "job"), request, kAnswerBytes,
+      raw = sandbox::AppExchange(AppEndpoints(), Field(*record, "job"), request, kAnswerBytes,
                                  std::chrono::steady_clock::now() + std::chrono::seconds(kCallSeconds));
     } catch (const std::exception&) { return Refusal(502, "APPLICATION_UNAVAILABLE"); }
     sandbox::AppAnswer parsed;
@@ -592,12 +707,61 @@ struct SandboxService::Impl {
 
   // ---- the queue -------------------------------------------------------------------
 
-  static void WorkerMain(Impl* self) { self->WorkerLoop(); }
-  void WorkerLoop() {
+  // Retry interrupted cleanup on one existing worker. Take a small page at
+  // a time and release the KV scan lock before making broker calls.
+  void ReconcileRetirements(std::string& cursor) {
+    constexpr size_t page_size = 8;
+    std::vector<std::string> keys;
+    keys.reserve(page_size);
+    if (!kv->Scan(kRetirementPrefix, cursor.empty() ? nullptr : cursor.c_str(), page_size, clock.NowMs(),
+                  [&](const char* key, const void*, size_t) { keys.emplace_back(key); return true; })) return;
+    cursor = keys.size() == page_size ? keys.back() : std::string{};
+    for (const auto& key : keys) {
+      {
+        base::LockGuard lock(mutex);
+        if (stopping) return;
+      }
+      const std::string_view suffix = std::string_view(key).substr(sizeof(kRetirementPrefix) - 1);
+      const size_t slash = suffix.find('/');
+      if (slash == std::string_view::npos) continue;
+      const auto sandbox = suffix.substr(0, slash), app = suffix.substr(slash + 1);
+      if (!Name(sandbox, 24) || !Name(app, 24)) continue;
+      base::UniqueLock lock(MutationLock(sandbox), base::kTryToLock);
+      if (lock.locked()) (void)FinishRetirement(key, AppPrefix(sandbox) + std::string(app));
+    }
+  }
+
+  static void WorkerMain(Impl* self) { self->WorkerLoop(false); }
+  static void ReconcileWorkerMain(Impl* self) { self->WorkerLoop(true); }
+  void WorkerLoop(bool reconcile) {
+    constexpr uint64_t kReconcileIntervalMs = 30'000;
+    uint64_t reconcile_at = 0;
+    std::string retire_cursor;
     for (;;) {
+      if (reconcile && clock.MonotonicMs() >= reconcile_at) {
+        try {
+          ReconcileRetirements(retire_cursor);
+        } catch (const std::exception&) {
+          base::LogWarn("sandbox", "sandbox: retirement reconciliation failed");
+        }
+        reconcile_at = clock.MonotonicMs() + kReconcileIntervalMs;
+      }
       base::UniqueLock lock(mutex);
-      while (!queue_count && !stopping) changed.WaitLocked(mutex);
-      if (!queue_count && stopping) return;
+      while (!queue_count && !stopping) {
+        if (!reconcile) {
+          changed.WaitLocked(mutex);
+        } else {
+          timespec wake{};
+          clock_gettime(CLOCK_REALTIME, &wake);
+          ++wake.tv_sec;
+          changed.WaitUntilLocked(mutex, wake);
+          break;
+        }
+      }
+      if (!queue_count) {
+        if (stopping) return;
+        continue;
+      }
       Job* job = queue[queue_head];
       queue_head = (queue_head + 1) % kJobs;
       --queue_count;
@@ -680,7 +844,7 @@ base::Result<SandboxService> SandboxService::Create(const SandboxServiceConfig& 
   if (socket.size() < 2 || socket.front() != '/' || socket.rfind('/') == 0 || spool.size() < 2 || spool.front() != '/')
     return base::Status(base::StatusCode::kUnavailable, "sandbox paths");
   for (size_t i = 0; i < kWorkers; ++i) {
-    if (!impl->workers[i].Start(Impl::WorkerMain, impl, 512 * 1024))
+    if (!impl->workers[i].Start(i == 0 ? Impl::ReconcileWorkerMain : Impl::WorkerMain, impl, 512 * 1024))
       return base::Status(base::StatusCode::kUnavailable, "sandbox initialization");
     ++impl->started_workers;
   }

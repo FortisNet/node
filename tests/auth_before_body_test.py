@@ -20,7 +20,7 @@ import tls_ca
 POSTS = [
     '/v1/devices/rotate', '/v1/devices/revoke',
     '/v1/sync', '/v1/prices/history', '/v1/prices/markets',
-    '/v1/bittensor/analytics', '/v1/tokens/compare', '/v1/crash-reports',
+    '/v1/bittensor/analytics', '/v1/tokens/compare',
     '/v1/exchange/cross-chain/quotes', '/v1/exchange/cross-chain/status',
     '/v1/networks/robinhood/transactions/diagnose',
     '/v1/networks/robinhood/sponsored-trades/prepare',

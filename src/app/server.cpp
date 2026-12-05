@@ -13,7 +13,7 @@
 #include "application.h"
 #include "cache_explorer_route.h"
 #include "composition_hooks.h"
-#include "crash_report_route.h"
+#include "data_backup.h"
 #include "device_enrollment.h"
 #include "device_auth.h"
 #include "http_listener.h"
@@ -200,10 +200,9 @@ bool load_startup_config(config::NativeConfig& config) {
 }
 
 // The operator surface: the root pages, /statusz and its sampler inputs,
-// the price snapshot and memory-hit gauges, and the crash report route.
-void wire_operations(operations::OperationsRouteContext& operations, operations::CrashReportRouteContext& crash_reports,
-                     operations::ApiTelemetry& telemetry, app::Planes& planes, const config::NativeConfig& config,
-                     uint64_t process_started_ms) {
+// the price snapshot and memory-hit gauges.
+void wire_operations(operations::OperationsRouteContext& operations, operations::ApiTelemetry& telemetry,
+                     app::Planes& planes, const config::NativeConfig& config, uint64_t process_started_ms) {
   operations.telemetry = &telemetry;
   operations.ai_config = &g_module_configs.ai;
   operations.services = {planes.price.has_value(), planes.news.has_value(),
@@ -241,7 +240,6 @@ void wire_operations(operations::OperationsRouteContext& operations, operations:
     if (owners.token) owners.token->SweepExpiredCaches();
   };
   operations.started_monotonic_ms = process_started_ms;
-  crash_reports.attestation_required = config.attestation_required;
 }
 
 }  // namespace
@@ -385,10 +383,9 @@ int Application::Run(int argc, char** argv) {
   operations::OperationsRouteContext operations_context{};
   operations_context.errors = errors.get();
   operations_context.error_reports_attestation_required = config.attestation_required;
-  operations::CrashReportRouteContext crash_report_context{};
-  wire_operations(operations_context, crash_report_context, api_telemetry, planes, config,
+  wire_operations(operations_context, api_telemetry, planes, config,
                   process_started_ms);
-  if (!hooks.ConfigureOperations(crash_report_context, operations_context, api_telemetry))
+  if (!hooks.ConfigureOperations(operations_context, api_telemetry))
     return fail(nullptr);
   network_route_context.planes.address = planes.address.has_value();
   network_route_context.planes.token = planes.token.has_value();
@@ -404,8 +401,7 @@ int Application::Run(int argc, char** argv) {
       network_registry, landing_capabilities, landing_networks);
   if (!RegisterOperationsRoutes(router, &operations_context) ||
       !operations::RegisterReleaseRoutes(router, config.release_status_dir) ||
-      (operations_context.services.prices && !operations::RegisterTokenPricesRoutes(router, planes.price_kv)) ||
-      !RegisterCrashReportRoute(router, &crash_report_context))
+      (operations_context.services.prices && !operations::RegisterTokenPricesRoutes(router, planes.price_kv)))
     return fail("Failed to register the operations routes");
   if (!hooks.RegisterOperationsRoutes(router, planes)) return fail(nullptr);
   // The catalog states what this process serves: every owner below either
@@ -477,6 +473,10 @@ int Application::Run(int argc, char** argv) {
     return 2;
   }
   bool accept_failed = false;
+  DataBackupServer data_backup;
+  if (!data_backup.Start(config::ProcessEnvironment(nullptr, "FORTIS_DATA_BACKUP_FD"),
+                         storage::RuntimeKvStoreIfOpen(), planes.price_kv))
+    base::LogWarn("storage", "Online database backup listener is unavailable");
   if (HttpsListener::Enabled()) {
     https = std::make_unique<HttpsListener>();
     app::HttpsLimits limits;
@@ -484,6 +484,7 @@ int Application::Run(int argc, char** argv) {
     limits.max_connections_per_address = config.https_max_connections_per_address;
     if (!https->Start(server, worker_pool, health.router, limits)) {
       fortis::base::LogError("https", "Native HTTPS configuration refused");
+      data_backup.Stop();
       shutdown.Complete();
       return 2;
     }
@@ -492,6 +493,7 @@ int Application::Run(int argc, char** argv) {
     accept_failed = !app::RunAcceptLoop(server, &worker_pool, &api_telemetry, gate, response_handoff);
   }
 
+  data_backup.Stop();
   shutdown.Complete();
   return accept_failed ? 1 : 0;
 }

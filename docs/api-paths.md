@@ -75,11 +75,10 @@ HTTP methods, parameters and response formats are in the OpenAPI reference.
 | Sandboxes | `sandbox` | `/api/v1/sandbox` | `/sandbox` | `/docs#service-sandbox` | `/sandboxes`, `/sandboxes/{sandbox}`, `/sandboxes/{sandbox}/applications/{app}`. A sandbox's page and its applications are at `/sandbox/{sandbox}` and below, outside the API prefix ([sandbox-control.md](sandbox-control.md#the-sandbox-service)) |
 
 The core device routes are `POST /api/v1/devices` and the `/challenge`,
-`/rotate` and `/revoke` operations. Crash reports and missing-price identifier
-reports use `POST /api/v1/operations/crash-reports` and
+`/rotate` and `/revoke` operations. Missing-price identifier reports use
 `POST /api/v1/operations/missing-price-identifiers`. These routes are outside
 the nine service switches. Health and metrics retain `/healthz` and
-`/metrics`.
+`/metrics`. The former crash-report POST routes return HTTP 404.
 
 On a configured Linux Node OS host, `POST /api/v1/wireguard/peers` lets
 an authorized device claim a lease for its public key. The node applies

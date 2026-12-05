@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <string_view>
 namespace fortis::config {
 enum class CoinGeckoTier : uint8_t { kDemo, kPro };
 struct EthereumRpcProvider {
@@ -19,6 +20,26 @@ struct EthereumCheckpoint {
 
 inline constexpr size_t kMaxEthereumProviders = 3;
 
+// An unset policy uses the built-in schedule. An explicitly empty policy
+// disables scheduled coin warming while leaving demand-based refresh available.
+struct PriceWarmCoins {
+  static constexpr size_t kMaxCount = 100;
+  static constexpr size_t kMaxIdBytes = 100;
+  static constexpr size_t kMaxListBytes = 4096;
+  bool configured = false;
+  size_t count = 0;
+  uint16_t offsets[kMaxCount]{};
+  char storage[kMaxListBytes + 1]{};
+
+  const char* Id(size_t index) const { return storage + offsets[index]; }
+
+  bool Contains(std::string_view id) const {
+    for (size_t i = 0; i < count; ++i)
+      if (id == Id(i)) return true;
+    return false;
+  }
+};
+
 // Value-owned provider/module configuration. No process ports, data directory,
 // AI credentials, metrics bearer or exchange-only keys cross this boundary.
 // NativeConfig extends this data record; the implicit base reference is a view
@@ -32,6 +53,7 @@ struct ProviderRuntimeConfig {
   bool ca_bundle_configured = false;
   char ca_bundle_path[1024]{};
   bool price_snapshot_enabled = false;
+  PriceWarmCoins price_warm_coins{};
   bool split_price_store = false;
   uint32_t price_memory_cache_max_age_seconds = 60;
   CoinGeckoTier coingecko_tier = CoinGeckoTier::kDemo;

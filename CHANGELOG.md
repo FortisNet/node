@@ -79,6 +79,10 @@ literals, and no protobuf field changed.
 
 ### Removed
 
+- The node no longer accepts client crash reports. Both former POST paths,
+  `/api/v1/operations/crash-reports` and `/v1/crash-reports`, return HTTP 404.
+  Previously stored reports expire on their existing schedule.
+
 - `src/compat/`: the emulations of the V8 date parser, of Unicode case
   mapping and of IDNA, with their generated tables and the vendored Ada IDNA
   source. The URL parser and the bounded pattern matcher moved to

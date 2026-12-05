@@ -348,6 +348,7 @@ void SpotRuntime::OwnerLoop() {
         for (size_t i = 0; i < std::size(providers::kCoinIdRegistry); ++i) {
           if (now < next_source_sample[i]) continue;
           const auto& coin = providers::kCoinIdRegistry[i];
+          if (config.price_warm_coins.configured && !config.price_warm_coins.Contains(coin.id)) continue;
           const size_t flight = flight_table.FindOrCreateFlight("usd", coin.id,
               providers::PriceIdKind::kCoinGecko, true, true);
           if (flight < kMaxSharedFlights) {

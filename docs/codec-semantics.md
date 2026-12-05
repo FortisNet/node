@@ -86,7 +86,7 @@ What they have in common, the lexical rules, lives once in `json_lex.h`.
 
 | Codec | Behaviour | JS parity only | Callers (modules) |
 |---|---|---|---|
-| Bounded tokenizer | 256 KiB / 8,192 tokens / depth 16 bounds; document refused past them | no (native resource bound; stricter than `JSON.parse`) | auth (Play Integrity), codec (crash report), discovery, news (media), operations (crash report route), prices, providers, tokens (comparison route), wallet (sync request) |
+| Bounded tokenizer | 256 KiB / 8,192 tokens / depth 16 bounds; document refused past them | no (native resource bound; stricter than `JSON.parse`) | auth (Play Integrity), discovery, news (media), prices, providers, tokens (comparison route), wallet (sync request) |
 | Bounded tokenizer | Number literal must be < 64 bytes and finite | no (native bound; `JSON.parse` accepts both) | same |
 | Bounded tokenizer | Strict raw UTF-8; lone-surrogate escapes become U+FFFD | no (one Unicode scalar representation) | same |
 | Bounded tokenizer | `FindObjectValue` returns the last duplicate | yes (`JSON.parse` last-wins) | same |
@@ -164,7 +164,7 @@ GroveDB's Merk proof encoding, not protobuf, and stays with the proof code.
 | `proto_wire::ReadTag` | Reject field 0, invalid wire types, tags wider than 32 bits | no | same |
 | `proto_wire::SkipField` | Skip valid unknown wire fields, including packed length-delimited fields; groups must match and have bounded depth | no | same |
 | `proto_wire::Reader` | Known field wire types must match. `Frame` bounds nested messages. Strings are strict UTF-8 and preserve BOM content | no | discovery, cross-chain, Robinhood, comparison |
-| history batch, crash reports, sync and AI decoders | Shared bounded primitives plus explicit known-field wire checks; last singular value wins | no | codec, wallet, AI |
+| history batch, sync and AI decoders | Shared bounded primitives plus explicit known-field wire checks; last singular value wins | no | codec, wallet, AI |
 | `DiscoveryProtoReader` and comparison `ProtoReader` | Aliases of the shared `Reader` | no | discovery, exchange, comparison |
 | Bittensor Struct map entries | Valid unknown entry fields are skipped; missing key/value and repeated values retain protobuf merge semantics | no | discovery |
 | `pb_varint` etc. in `exchange/dashpay_proof.cpp` | Plain protobuf reader for Tenderdash / Platform responses | no | exchange |

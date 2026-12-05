@@ -63,6 +63,14 @@ int main(int argc, char** argv) try {
   config.ca_bundle_configured = true;
   snprintf(config.ca_bundle_path, sizeof(config.ca_bundle_path), "%s", argv[2]);
   config.price_snapshot_enabled = true;
+  const bool selected = strcmp(argv[3], "selected") == 0;
+  if (selected) {
+    auto& warm = config.price_warm_coins;
+    warm.configured = true;
+    warm.count = 2;
+    warm.offsets[1] = sizeof("ethereum");
+    memcpy(warm.storage, "ethereum\0usd-coin", sizeof("ethereum\0usd-coin"));
+  }
   config.split_price_store = true;
   fortis::providers::ProviderExecutionCoordinator coordinator(false);
   assert(coordinator.Start());
@@ -77,6 +85,16 @@ int main(int argc, char** argv) try {
   auto* cache = service.cache();
   fortis::http::HttpRouter router;
   assert(fortis::operations::RegisterTokenPricesRoutes(router, &fixture.kv));
+  if (selected) {
+    until([&] {
+      const auto spot = cache->Lookup("usd", "usd-coin", now_ms());
+      return spot.state == PriceSpotLookupState::kFresh && spot.value.price == 3.25 &&
+             cache->LookupSource("ethereum", "kraken", now_ms()).value.price == 3.5;
+    });
+    service.Stop();
+    assert(coordinator.in_flight_count() == 0 && coordinator.Stop());
+    return 0;
+  }
   if (strcmp(argv[3], "popular") == 0) {
     // The scheduler samples a popular coin from both providers without
     // a client asking for its spot quote.

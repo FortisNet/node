@@ -43,12 +43,6 @@
       "body_sha256": "9f3ba31a989f33c73e12c485ad35385b4521bf2abde256632ff5e68c519b7fa1"
     },
     {
-      "path": "/v1/crash-reports",
-      "status": 202,
-      "error": null,
-      "body_sha256": "9cb12f57b92996de3c44489847eea83af32bf049b629c95474dc7e1895adf7bc"
-    },
-    {
       "path": "/v1/networks/robinhood/transactions/diagnose",
       "status": 503,
       "error": "TRANSACTION_DIAGNOSTICS_UNAVAILABLE",

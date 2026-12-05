@@ -593,7 +593,7 @@ void append_service(OutBuffer& out, const Service& service) {
 
 void handle_node_services(int client, const http::HttpRequest& request, bool head, void* opaque) {
   const auto* context = static_cast<const OperationsRouteContext*>(opaque);
-  uint8_t bytes[2048];
+  uint8_t bytes[4096];
   OutBuffer out{bytes, sizeof(bytes)};
   const bool versioned = strcmp(request.path, kApiV1) == 0;
   out.Text(versioned ? "{\"version\":\"v1\",\"services\":[" : "{\"services\":[");
@@ -602,6 +602,10 @@ void handle_node_services(int client, const http::HttpRequest& request, bool hea
     if (comma) out.Byte(',');
     comma = true;
     append_service(out, service);
+    if (!versioned) {
+      out.Text(",\"description\":");
+      fortis::codec::history_batch::AppendJsonString(out, service.description, strlen(service.description));
+    }
     out.Byte('}');
   }
   out.Text("]}");
