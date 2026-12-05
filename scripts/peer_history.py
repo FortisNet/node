@@ -220,8 +220,7 @@ def main():
         action.add_argument("--key", type=Path, required=True)
         action.add_argument("--input", type=Path, required=True)
         action.add_argument("--output", type=Path, required=True)
-        action.add_argument("--months", type=int, choices=MONTHS,
-                            default=os.environ.get("FORTIS_PEER_HISTORY_MONTHS", "6"))
+        action.add_argument("--months", type=int, choices=MONTHS, default=6)
     args = parser.parse_args()
     try:
         if args.command == "check-budget":

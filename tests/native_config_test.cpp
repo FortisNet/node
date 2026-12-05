@@ -37,16 +37,6 @@ int main() try {
   char error[256]{};
   assert(load(nullptr, 0, &config, error));
   assert(config.port == kDefaultPort);
-  assert(config.peer_history_months == 6);
-  for (const unsigned months : {3u, 6u, 12u, 24u}) {
-    const auto value = std::to_string(months);
-    const Entry window[] = {{"FORTIS_PEER_HISTORY_MONTHS", value.c_str()}};
-    assert(load(window, 1, &config, error) && config.peer_history_months == months);
-  }
-  for (const char* invalid : {"0", "5", "18", "25", "6 months"}) {
-    const Entry window[] = {{"FORTIS_PEER_HISTORY_MONTHS", invalid}};
-    assert(!load(window, 1, &config, error) && strstr(error, "must be 3, 6, 12 or 24"));
-  }
   // Connection ceilings: unset keeps what every host had. The worker maximum
   // follows the machine: four per processor, from 8 to 32.
   const uint32_t automatic = AutoHttpMaxWorkers(sysconf(_SC_NPROCESSORS_ONLN));

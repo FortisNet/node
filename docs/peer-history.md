@@ -53,8 +53,9 @@ the received file as `--input`, and a new directory as `--output`.
 
 ## History window and transfer budget
 
-`FORTIS_PEER_HISTORY_MONTHS` or `--months` selects 3, 6, 12, or 24 calendar
-months. The default is six. The window filters event and market records.
+`publish` and `receive` accept `--months` with 3, 6, 12, or 24 calendar months.
+Both default to six. The receiver's window must match the publisher's window.
+The window filters event and market records.
 The catalog is a snapshot of available metadata with original observation times.
 
 Each encrypted bundle must be smaller than 1,000,000,000 bytes. Use

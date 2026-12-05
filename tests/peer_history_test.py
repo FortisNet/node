@@ -38,7 +38,7 @@ class PeerHistoryTest(unittest.TestCase):
 
     def call(self, action, owner, peer, source, output):
         return subprocess.run([sys.executable, str(ROOT / "scripts/peer_history.py"), action,
-                               "--dataset", "token-catalog", "--months", "6", "--peer", peer,
+                               "--dataset", "token-catalog", "--peer", peer,
                                "--policy", str(self.root / f"{owner}.json"),
                                "--key", str(self.root / f"{owner}.key"),
                                "--input", str(self.root / source), "--output", str(self.root / output)],
@@ -49,6 +49,7 @@ class PeerHistoryTest(unittest.TestCase):
         self.assertEqual(published.returncode, 0, published.stderr)
         received = self.call("receive", "two", "one", "sealed", "verified")
         self.assertEqual(received.returncode, 0, received.stderr)
+        self.assertEqual(json.loads((self.root / "verified/manifest.json").read_text())["months"], 6)
         with gzip.open(self.root / "verified/records.jsonl.gz", "rt") as file:
             self.assertEqual(json.loads(file.read()), self.row)
         self.policy("two", "one", "other")

@@ -1,9 +1,5 @@
 # Configure FortisNet Node
 
-`FORTIS_PEER_HISTORY_MONTHS` accepts `3`, `6`, `12`, or `24` calendar months
-and defaults to `6`. The manual peer tools use the same setting. It controls
-the exchange window without pruning existing records. [Peer history bundles](peer-history.md)
-
 The node reads its environment at startup and keeps the configuration in
 memory for the life of the process. On Node OS, `fortis env set` and
 `fortis env unset` restart a running node when an override changes.

@@ -106,8 +106,6 @@ struct NativeConfig : ProviderRuntimeConfig {
   // migrated log then refuses the default mode. Unset, blank or
   // rollback-marker keeps the default protocol (docs/kv-capacity.md).
   bool kv_commit_slots = false;
-  // Desired peer history window for future bootstrap, in calendar months.
-  unsigned peer_history_months = 6;
   // FORTIS_NATIVE_NEWS_CANARY=1 registers the native GET /v1/news,
   // /v1/news/{id}, /v1/news/{id}/reactions and /v1/media/{key} routes and
   // starts the news ingest and media prune jobs (which contact the six
