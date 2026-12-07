@@ -263,6 +263,22 @@ paths:
                     type: array
                     items: { type: string }
                   expiresAtMs: { type: integer, format: int64 }
+                  exitProfile:
+                    type: object
+                    description: Present when the host has an IPv4 exit ready for this lease. Use these routes and DNS for an internet tunnel.
+                    additionalProperties: false
+                    required: [allowedIps, dns]
+                    properties:
+                      allowedIps:
+                        type: array
+                        minItems: 1
+                        maxItems: 1
+                        items: { type: string, enum: ['0.0.0.0/0'] }
+                      dns:
+                        type: array
+                        minItems: 1
+                        maxItems: 2
+                        items: { type: string, format: ipv4 }
         '400': { description: Invalid enrollment body or public key. }
         '401': { description: A valid device bearer token is required. }
         '403': { description: The device or key has no active operator approval, or browser origin is forbidden. }

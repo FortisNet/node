@@ -9,6 +9,9 @@ built from.
 
 ### Added
 
+- WireGuard enrollment can return a ready IPv4 exit profile with a default
+  route and DNS servers alongside the private HTTPS route.
+
 - Direct HTTPS can serve a second configured IPv4 address when the IP
   certificate covers both addresses. The configured DNS hostname can
   continue to use its own certificate.
