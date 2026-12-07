@@ -149,7 +149,8 @@ void handle_wireguard_peer(const http::HttpRequest& request, http::HttpReply& re
       !codec::tj::IsString(key) || key->length != 44 ||
       key->text[43] != '=' || std::string_view(key->text, 43).find_first_not_of(alphabet) != std::string_view::npos)
     return respond(400, "Bad Request", R"({"error":"INVALID_PUBLIC_KEY"})");
-  char buffer[512]{};
+  // The lease may include the exit profile as well as the longest valid endpoint.
+  char buffer[768]{};
   const bool renewing = renew && renew->type == codec::tj::Type::kTrue;
   const auto answer = request_wireguard(renewing ? "renew" : "enroll", policy.device.id, std::string_view(key->text, key->length),
                                         buffer, sizeof(buffer));
