@@ -4,7 +4,7 @@
 Run by `make check-production-binary` (part of `make test`):
 
   python3 scripts/check_production_binary.py build/fortis_node \\
-      build/fortis_node_probe_test
+      build/fortis_node_probe_test [OPENSSL_ARCHIVE ...]
 
 The production binary must contain no test probe route, no test hook and no
 test-only name. The replay binaries get all of that by linking the units
@@ -18,7 +18,8 @@ back. Four checks:
      (identifiers are split at `_`, `::` and camelCase boundaries, so
      `attestation` and `latest` do not match), unless ALLOWED_SYMBOLS names
      it with the reason it is production code. Mbed TLS and blst symbols are
-     third-party and are not checked.
+     third-party and are not checked. OpenSSL definitions are read from the
+     pinned libraries named on the command line.
   3. Source list. sources.mk compiles nothing from tests/ and passes no
      FORTIS_*TEST* define, and it names exactly the .c/.cpp files under src/
      (src/ holds production code only).
@@ -36,6 +37,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 
 # (pattern, what it is). Matched against the raw bytes of the binary.
 FORBIDDEN_BYTES = [
@@ -69,18 +71,18 @@ FLAGGED_WORDS = {"test", "tests", "testing", "fixture", "fixtures", "mock", "fak
 WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 
 
-def symbols(binary):
+def symbols(binary, *, defined_only=False):
     result = subprocess.run(["nm", "-C", binary], capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(f"check_production_binary: nm failed on {binary}: {result.stderr.strip()}")
-    names = set()
+    names = Counter()
     for line in result.stdout.splitlines():
         parts = line.split(None, 2)
         # "<address> <type> <name>" or "<type> <name>" for undefined symbols.
         if len(parts) == 3:
-            names.add(parts[2])
-        elif len(parts) == 2 and len(parts[0]) == 1:
-            names.add(parts[1])
+            names[parts[2]] += 1
+        elif not defined_only and len(parts) == 2 and len(parts[0]) == 1:
+            names[parts[1]] += 1
     return names
 
 
@@ -105,15 +107,18 @@ def symbol_hits(names):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
-    production, control = sys.argv[1], sys.argv[2]
+    production, control, *archives = sys.argv[1:]
+    openssl_symbols = Counter()
+    for archive in archives:
+        openssl_symbols.update(symbols(archive, defined_only=True))
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     errors = []
 
     # The positive control must trip both binary checks.
     control_bytes = byte_hits(open(control, "rb").read())
-    control_symbols = symbol_hits(symbols(control))
+    control_symbols = symbol_hits(symbols(control) - openssl_symbols)
     control_whats = {what for what, _ in control_bytes}
     for pattern, what in FORBIDDEN_BYTES[1:4]:
         if what not in control_whats:
@@ -133,7 +138,7 @@ def main():
         sys.exit(f"check_production_binary: no ServerMain symbol in {production}; it must not be "
                  "stripped before this check")
     used = set()
-    for name in symbol_hits(names):
+    for name in symbol_hits(names - openssl_symbols):
         allowed = [pattern for pattern in ALLOWED_SYMBOLS if re.search(pattern, name)]
         if allowed:
             used.update(allowed)

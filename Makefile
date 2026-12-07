@@ -94,10 +94,41 @@ MBEDTLS_CFLAGS = -O2 $(FORTIS_DEPENDENCY_CFLAGS) -DMBEDTLS_THREADING_C -DMBEDTLS
 	-I../../../$(dir $(MBEDTLS_USER_CONFIG)) -DMBEDTLS_USER_CONFIG_FILE=\\\"$(notdir $(MBEDTLS_USER_CONFIG))\\\"
 MBEDTLS_LIBS = $(addprefix $(MBEDTLS_LIB)/,libmbedtls.a libmbedx509.a libmbedcrypto.a)
 MBEDTLS_STAMP := $(MBEDTLS_LIB)/.fortis-built-$(firstword $(shell printf '%s' '$(NATIVE_BUILD_PLATFORM) $(CC) $(MBEDTLS_CFLAGS)' | cksum))
+OPENSSL_VERSION := 3.5.10
+OPENSSL_ARCHIVE := .deps/openssl-$(OPENSSL_VERSION).tar.gz
+OPENSSL_SOURCE := .deps/openssl-$(OPENSSL_VERSION)
+OPENSSL_BUILD := $(OPENSSL_SOURCE)-build
+OPENSSL_LIBS := $(addprefix $(OPENSSL_BUILD)/,libssl.a libcrypto.a)
+INBOUND_TLS_LIBS = $(MBEDTLS_LIBS) $(OPENSSL_LIBS)
+OPENSSL_CFLAGS = -O2 $(FORTIS_DEPENDENCY_CFLAGS)
+OPENSSL_STAMP := $(OPENSSL_BUILD)/.built-$(firstword $(shell printf '%s' '$(NATIVE_BUILD_PLATFORM) $(CC) $(FORTIS_DEPENDENCY_CFLAGS)' | cksum))
+CPPFLAGS += -I$(OPENSSL_BUILD)/include -I$(OPENSSL_SOURCE)/include
 # Order-only prerequisites of every compile: the Mbed TLS headers must be
 # unpacked first. Their content is tracked through the .d files like any
 # other header (the user config included).
 COMPILE_ORDER = $(MBEDTLS_LIB)/Makefile
+
+$(OPENSSL_ARCHIVE):
+	sh scripts/fetch-openssl.sh
+
+$(OPENSSL_STAMP): $(OPENSSL_ARCHIVE) scripts/fetch-openssl.sh
+	sh scripts/fetch-openssl.sh
+	rm -rf $(OPENSSL_SOURCE) $(OPENSSL_BUILD)
+	tar -xzf $(OPENSSL_ARCHIVE) -C .deps
+	mkdir -p $(OPENSSL_BUILD)
+	cd $(OPENSSL_BUILD) && CC="$(CC)" CFLAGS="$(OPENSSL_CFLAGS)" perl ../openssl-$(OPENSSL_VERSION)/Configure no-shared no-module no-dso no-tests no-apps no-docs
+	$(MAKE) -C $(OPENSSL_BUILD) CFLAGS="$(OPENSSL_CFLAGS)" build_libs
+	touch $@
+
+$(OPENSSL_LIBS): $(OPENSSL_STAMP)
+build/https_listener.o: $(OPENSSL_STAMP)
+
+.PHONY: prepare-inbound-tls
+prepare-inbound-tls: $(OPENSSL_STAMP)
+
+.PHONY: print-openssl-stamp
+print-openssl-stamp:
+	@echo '$(OPENSSL_STAMP)'
 
 # The composition root (src/app). server.cpp (ServerMain) and the shared app
 # units compile once; main.cpp is the production entry point, which passes
@@ -226,8 +257,8 @@ check-layers:
 	python3 scripts/check_layers.py
 	python3 scripts/check_component_boundaries.py --self-test
 
-build/fortis_node: $(COMPONENT_LIBRARIES) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(COMPONENT_LINK_INPUTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node: $(COMPONENT_LIBRARIES) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(COMPONENT_LINK_INPUTS) $(INBOUND_TLS_LIBS) -o $@
 
 # The production composition plus the test entry point with no plane flag:
 # only the flag-independent probes (/probe/async, /probe/async-timeout and
@@ -237,13 +268,13 @@ build/test_main_probe_test.o: tests/server/test_main.cpp $(FLAGS_STAMP) | $(COMP
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Itests/server -Isrc $(CXXFLAGS) -c $< -o $@
 TEST_PROBE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS),$(OBJECTS)) build/test_main_probe_test.o $(APP_TEST_SHARED_OBJECTS)
-build/fortis_node_probe_test: $(TEST_PROBE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_PROBE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_probe_test: $(TEST_PROBE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_PROBE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 # Fails when a test probe route, test hook or test-only name is linked into
 # the production binary (the list is in the script).
 check-production-binary: build/fortis_node build/fortis_node_probe_test
-	python3 scripts/check_production_binary.py build/fortis_node build/fortis_node_probe_test
+	python3 scripts/check_production_binary.py build/fortis_node build/fortis_node_probe_test $(OPENSSL_LIBS)
 
 $(MBEDTLS_LIB)/Makefile:
 	./scripts/fetch-mbedtls.sh
@@ -303,11 +334,11 @@ build/api_telemetry_test: tests/api_telemetry_test.cpp build/api_telemetry.o bui
 build/ulid_test: tests/ulid_test.cpp build/ulid.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ -o $@
 OPERATIONS_PAGES_TEST_OBJECTS = $(filter-out build/main.o,$(OBJECTS))
-build/price_fallback_warmer_test: tests/price_fallback_warmer_fixture.cpp $(OPERATIONS_PAGES_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
+build/price_fallback_warmer_test: tests/price_fallback_warmer_fixture.cpp $(OPERATIONS_PAGES_TEST_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(LINK_INPUTS) -pthread -o $@
 
-build/operations_pages_test: tests/operations_pages_test.cpp $(OPERATIONS_PAGES_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -pthread -o $@
+build/operations_pages_test: tests/operations_pages_test.cpp $(OPERATIONS_PAGES_TEST_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(LINK_INPUTS) -pthread -o $@
 $(call app_variant_objects,operations_test): build/%_operations_test.o: tests/server/%.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Itests/server -Isrc $(CXXFLAGS) -DFORTIS_OPERATIONS_TEST_ONLY -c $< -o $@
@@ -315,8 +346,8 @@ build/device_auth_operations_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) | $
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_OPERATIONS_TEST_ONLY -c $< -o $@
 TEST_OPERATIONS_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,operations_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_operations_test.o
-build/fortis_node_operations_test: $(TEST_OPERATIONS_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_OPERATIONS_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_operations_test: $(TEST_OPERATIONS_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_OPERATIONS_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 # ── Discovery ──
 
@@ -330,20 +361,20 @@ build/device_auth_ai_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) | $(C
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_AI_ROUTE_TEST_ONLY -c $< -o $@
 TEST_AI_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,ai_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_ai_route_test.o
-build/fortis_node_ai_route_test: $(TEST_AI_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_AI_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/ai_store_test: tests/ai_store_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_store_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/ai_messages_test: tests/ai_messages_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_messages_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_ai_route_test: $(TEST_AI_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_AI_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
+build/ai_store_test: tests/ai_store_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_store_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/ai_messages_test: tests/ai_messages_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_messages_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # R38: Store::Open over the fault-injecting KV build (FORTIS_KV_TEST_FAIL).
-build/ai_post_message_test: tests/ai_post_message_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_post_message_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/ai_post_message_test: tests/ai_post_message_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_post_message_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
-build/ai_open_test: tests/ai_open_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_open_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/ai_conversation_test: tests/ai_conversation_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_conversation_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/ai_open_test: tests/ai_open_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_open_test.cpp $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
+build/ai_conversation_test: tests/ai_conversation_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/ai_conversation_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # The cross-chain route test binary: the normal objects plus the test main
 # (test clock, the four premium fixture devices, a loopback upstream for
 # every provider host through the redirected transport).
@@ -354,8 +385,8 @@ build/device_auth_cross_chain_route_test.o: src/auth/device_auth.cpp $(FLAGS_STA
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_CROSS_CHAIN_ROUTE_TEST_ONLY -c $< -o $@
 TEST_CROSS_CHAIN_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,cross_chain_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_cross_chain_route_test.o
-build/fortis_node_cross_chain_route_test: $(TEST_CROSS_CHAIN_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_CROSS_CHAIN_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_cross_chain_route_test: $(TEST_CROSS_CHAIN_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_CROSS_CHAIN_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 # The Robinhood route test binary: the normal objects plus the test main
 # (test clock, deterministic tickets, the eight premium fixture devices, a
 # loopback upstream for every provider host through the redirected transport).
@@ -366,8 +397,8 @@ build/device_auth_robinhood_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_ROBINHOOD_ROUTE_TEST_ONLY -c $< -o $@
 TEST_ROBINHOOD_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,robinhood_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_robinhood_route_test.o
-build/fortis_node_robinhood_route_test: $(TEST_ROBINHOOD_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_ROBINHOOD_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_robinhood_route_test: $(TEST_ROBINHOOD_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_ROBINHOOD_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 build/dashpay_proof.o build/dashpay_client.o build/dashpay_service.o: build/%.o: %.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc -I$(BLST_DIR)/bindings -I$(BLAKE3_DIR) $(CXXFLAGS) -c $< -o $@
@@ -403,23 +434,23 @@ build/device_auth_dashpay_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) 
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_DASHPAY_ROUTE_TEST_ONLY -c $< -o $@
 TEST_DASHPAY_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,dashpay_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_dashpay_route_test.o
-build/fortis_node_dashpay_route_test: $(TEST_DASHPAY_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_DASHPAY_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/cross_chain_providers_test: tests/cross_chain_providers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/cross_chain_providers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_dashpay_route_test: $(TEST_DASHPAY_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_DASHPAY_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
+build/cross_chain_providers_test: tests/cross_chain_providers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/cross_chain_providers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/cross_chain_post_test: tests/cross_chain_post_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/cross_chain_post_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/network_route_unit_test: tests/network_route_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/network_route_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/cross_chain_post_test: tests/cross_chain_post_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/cross_chain_post_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/network_route_unit_test: tests/network_route_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/network_route_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # GET|HEAD /v1/networks without the route lock: the real network handler and
 # router with the development fixture devices and the rotation snapshot seam.
 build/device_auth_network_concurrency_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_NETWORK_ROUTE_TEST_ONLY -DFORTIS_DEVICE_ROTATION_TEST_ONLY -c $< -o $@
 NETWORK_CONCURRENCY_TEST_OBJECTS = $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_network_concurrency_test.o
-build/network_catalog_concurrency_test: tests/network_catalog_concurrency_test.cpp $(NETWORK_CONCURRENCY_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_NETWORK_ROUTE_TEST_ONLY -DFORTIS_DEVICE_ROTATION_TEST_ONLY tests/network_catalog_concurrency_test.cpp $(NETWORK_CONCURRENCY_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/network_catalog_concurrency_test: tests/network_catalog_concurrency_test.cpp $(NETWORK_CONCURRENCY_TEST_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_NETWORK_ROUTE_TEST_ONLY -DFORTIS_DEVICE_ROTATION_TEST_ONLY tests/network_catalog_concurrency_test.cpp $(NETWORK_CONCURRENCY_TEST_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 # GET|HEAD /v1/prices without the route lock: the real spot handler, router,
 # handoff and owner (StartRedirected against a loopback black hole), the price
 # fixture devices, the rotation snapshot seam and the route's test seams.
@@ -430,29 +461,29 @@ build/price_spot_route_concurrency_test.o: src/prices/price_spot_route.cpp $(FLA
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_SPOT_ROUTE_CONCURRENCY_TEST_ONLY -c $< -o $@
 SPOT_READ_CONCURRENCY_TEST_OBJECTS = $(filter-out build/main.o build/device_auth.o build/price_spot_route.o,$(OBJECTS)) build/device_auth_spot_concurrency_test.o build/price_spot_route_concurrency_test.o
-build/spot_read_concurrency_test: tests/spot_read_concurrency_test.cpp $(SPOT_READ_CONCURRENCY_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_PRICE_ROUTE_TEST_ONLY -DFORTIS_DEVICE_ROTATION_TEST_ONLY -DFORTIS_SPOT_ROUTE_CONCURRENCY_TEST_ONLY tests/spot_read_concurrency_test.cpp $(SPOT_READ_CONCURRENCY_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/media_get_test: tests/media_get_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/media_get_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/dashpay_resolve_test: tests/dashpay_resolve_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/dashpay_resolve_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/dashpay_proof_test: tests/dashpay_proof_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/dashpay_proof_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/spot_read_concurrency_test: tests/spot_read_concurrency_test.cpp $(SPOT_READ_CONCURRENCY_TEST_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_PRICE_ROUTE_TEST_ONLY -DFORTIS_DEVICE_ROTATION_TEST_ONLY -DFORTIS_SPOT_ROUTE_CONCURRENCY_TEST_ONLY tests/spot_read_concurrency_test.cpp $(SPOT_READ_CONCURRENCY_TEST_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
+build/media_get_test: tests/media_get_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/media_get_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/dashpay_resolve_test: tests/dashpay_resolve_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/dashpay_resolve_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/dashpay_proof_test: tests/dashpay_proof_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/dashpay_proof_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # R10: the sponsored-trade capability documents and their configuration gate.
-build/robinhood_capabilities_test: tests/robinhood_capabilities_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_capabilities_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/robinhood_stock_catalog_test: tests/robinhood_stock_catalog_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_stock_catalog_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/robinhood_capabilities_test: tests/robinhood_capabilities_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_capabilities_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/robinhood_stock_catalog_test: tests/robinhood_stock_catalog_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_stock_catalog_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/robinhood_instrument_test: tests/robinhood_instrument_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_instrument_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/robinhood_instrument_test: tests/robinhood_instrument_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_instrument_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # R43–R45: the Robinhood transaction POST routes below the HTTP layer.
-build/robinhood_writes_test: tests/robinhood_writes_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_writes_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/robinhood_corpus_test: tests/robinhood_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/cross_chain_corpus_test: tests/cross_chain_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/cross_chain_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/robinhood_writes_test: tests/robinhood_writes_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_writes_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/robinhood_corpus_test: tests/robinhood_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/robinhood_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/cross_chain_corpus_test: tests/cross_chain_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/cross_chain_corpus_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # The token route test binary: the normal objects plus the test main
 # (loopback token upstream, test clock, manual jobs, the price test route for
 # the spot quote, the price history owners for the page series on the same
@@ -463,8 +494,8 @@ $(call app_variant_objects,token_route_test): build/%_token_route_test.o: tests/
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Itests/server -Isrc $(CXXFLAGS) -DFORTIS_TOKEN_ROUTE_TEST_ONLY -DFORTIS_PRICE_ROUTE_TEST_ONLY -DFORTIS_HISTORY_ROUTE_TEST_ONLY -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -c $< -o $@
 TEST_TOKEN_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o build/price_history_backfill_owner.o build/ohlc_provider_owner.o,$(OBJECTS)) $(call app_variant_objects,token_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_price_route_test.o build/price_history_backfill_owner_route_test.o build/ohlc_provider_owner_route_test.o
-build/fortis_node_token_route_test: $(TEST_TOKEN_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_TOKEN_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_token_route_test: $(TEST_TOKEN_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_TOKEN_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 # The address route test binary: the normal objects plus the test main
 # (address + price test routes) and a premium fixture device. The chain
 # transport and spot owner are the normal objects, redirected at run time.
@@ -475,8 +506,8 @@ build/device_auth_address_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) 
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_ADDRESS_ROUTE_TEST_ONLY -DFORTIS_PRICE_ROUTE_TEST_ONLY -DFORTIS_HISTORY_ROUTE_TEST_ONLY -c $< -o $@
 TEST_ADDRESS_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o build/price_history_backfill_owner.o build/ohlc_provider_owner.o,$(OBJECTS)) $(call app_variant_objects,address_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_address_route_test.o build/price_history_backfill_owner_route_test.o build/ohlc_provider_owner_route_test.o build/prices.pb.o
-build/fortis_node_address_route_test: $(TEST_ADDRESS_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_ADDRESS_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_address_route_test: $(TEST_ADDRESS_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_ADDRESS_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 build/token_comparison_seed.o: tests/token_comparison_seed.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -c $< -o $@
@@ -487,8 +518,8 @@ build/device_auth_discovery_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_DISCOVERY_ROUTE_TEST_ONLY -c $< -o $@
 TEST_DISCOVERY_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,discovery_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_discovery_route_test.o build/token_comparison_seed.o
-build/fortis_node_discovery_route_test: $(TEST_DISCOVERY_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_DISCOVERY_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_discovery_route_test: $(TEST_DISCOVERY_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_DISCOVERY_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 # The shared concurrency primitives are header-only: no object to link.
 build/file_descriptor_test: tests/file_descriptor_test.cpp src/base/file_descriptor.h
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $< -o $@
@@ -505,8 +536,8 @@ build/wireguard_gate_test: tests/wireguard_gate_test.cpp src/operations/wireguar
 build/http_worker_scaling_test: tests/http_worker_scaling_test.cpp src/app/http_worker_scaling.h $(FLAGS_STAMP)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc/app $(CXXFLAGS) tests/http_worker_scaling_test.cpp -o $@
-build/http_worker_pool_test: tests/http_worker_pool_test.cpp tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/http_worker_pool_test: tests/http_worker_pool_test.cpp tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # The ownership helpers are header-only too.
 build/base_ownership_test: tests/base_ownership_test.cpp $(FLAGS_STAMP)
 	@mkdir -p build
@@ -545,83 +576,83 @@ build/device_auth_news_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) | $
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_NEWS_ROUTE_TEST_ONLY -c $< -o $@
 TEST_NEWS_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,news_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_news_route_test.o
-build/fortis_node_news_route_test: $(TEST_NEWS_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_NEWS_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_news_route_test: $(TEST_NEWS_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_NEWS_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 build/url_test: tests/url_test.cpp build/url.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 build/token_ref_test: tests/token_ref_test.cpp build/token_ref.o build/text_sanitize.o build/price_history_batch_codec.o build/proto_wire.o build/bounded_json.o build/network_registry.o build/price_id_parser.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # The chain helper corpus links every object but main (the chain catalog
 # resolves the family tables).
-build/chain_evm_test: tests/chain_evm_test.cpp tests/scripted_chain_transport.h tests/fake_seams.h tests/test_support.h tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/chain_evm_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/chain_evm_test: tests/chain_evm_test.cpp tests/scripted_chain_transport.h tests/fake_seams.h tests/test_support.h tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/chain_evm_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/chain_core_test: tests/chain_core_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/chain_core_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/sync_request_test: tests/sync_request_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/sync_request_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/chain_core_test: tests/chain_core_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/chain_core_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/sync_request_test: tests/sync_request_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/sync_request_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # R52: the sync route oracle in process. device_auth is the address test
 # build's (premium fixture devices, as the socket replay seeds them).
-build/sync_edges_test: tests/sync_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_address_route_test.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_ADDRESS_ROUTE_TEST_ONLY tests/sync_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_address_route_test.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/address_balances_test: tests/address_balances_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_balances_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/sync_edges_test: tests/sync_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_address_route_test.o $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_ADDRESS_ROUTE_TEST_ONLY tests/sync_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_address_route_test.o $(INBOUND_TLS_LIBS) -o $@
+build/address_balances_test: tests/address_balances_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_balances_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/address_insight_test: tests/address_insight_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_insight_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/address_insight_test: tests/address_insight_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_insight_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/address_nfts_test: tests/address_nfts_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_nfts_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/address_nfts_test: tests/address_nfts_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_nfts_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/tron_token_holdings_test: tests/tron_token_holdings_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/tron_token_holdings_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/tron_token_holdings_test: tests/tron_token_holdings_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/tron_token_holdings_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/address_transfers_test: tests/address_transfers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_transfers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/address_transfers_test: tests/address_transfers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/address_transfers_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/transaction_test: tests/transaction_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/transaction_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/transaction_test: tests/transaction_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/transaction_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/transaction_view_test: tests/transaction_view_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/transaction_view_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/transaction_view_test: tests/transaction_view_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/transaction_view_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/news_reads_test: tests/news_reads_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/news_reads_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/news_reads_test: tests/news_reads_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/news_reads_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/network_overview_test: tests/network_overview_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/network_overview_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/token360_test: tests/token360_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token360_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/network_overview_test: tests/network_overview_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/network_overview_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/token360_test: tests/token360_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token360_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_history_test: tests/token_history_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_history_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_history_test: tests/token_history_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_history_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_page_test: tests/token_page_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_page_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_page_test: tests/token_page_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_page_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_search_test: tests/token_search_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_search_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_search_test: tests/token_search_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_search_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # R40/R47 discovery POST units (PlanBittensorAnalytics, PriceMarketsIds/Render).
-build/bittensor_analytics_test: tests/bittensor_analytics_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/bittensor_analytics_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
-build/price_markets_test: tests/price_markets_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_markets_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/bittensor_analytics_test: tests/bittensor_analytics_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/bittensor_analytics_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
+build/price_markets_test: tests/price_markets_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_markets_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # R53: the TypeScript edges oracle through the real route in process
 # (socketpair dispatch, KV image restarts), plus concurrency and durability.
-build/token_comparison_edges_test: tests/token_comparison_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_discovery_route_test.o build/token_comparison_seed.o $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc -Itests $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_DISCOVERY_ROUTE_TEST_ONLY tests/token_comparison_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_discovery_route_test.o build/token_comparison_seed.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_comparison_edges_test: tests/token_comparison_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_discovery_route_test.o build/token_comparison_seed.o $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc -Itests $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_DISCOVERY_ROUTE_TEST_ONLY tests/token_comparison_edges_test.cpp $(filter-out build/main.o build/device_auth.o,$(OBJECTS)) build/device_auth_discovery_route_test.o build/token_comparison_seed.o $(INBOUND_TLS_LIBS) -o $@
 build/token_comparison_test: tests/token_comparison_test.cpp build/token_comparison.o build/token_comparison_store.o $(KV_STORE_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 # Atomic token writes (token_writes.h) against the KV with its test-only
 # failure and kill points; `--measure` prints frame and latency figures.
 # The Bittensor working set and formatter (token_bittensor.h); the
 # projections reach chain_core, so it links every object but main.
-build/token_bittensor_unit_test: tests/token_bittensor_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_bittensor_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_bittensor_unit_test: tests/token_bittensor_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_bittensor_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 # The Robinhood stock-token seams (token_robinhood.h, StockClient's FetchFn
 # and the catalog it shares with the spot owner).
-build/token_robinhood_unit_test: tests/token_robinhood_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_robinhood_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_robinhood_unit_test: tests/token_robinhood_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/token_robinhood_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 build/token_atomicity_test: tests/token_atomicity_test.cpp build/token_writes.o build/token_data.o build/token_json.o build/token_comparison.o build/token_comparison_store.o $(KV_STORE_FAILURE_OBJECTS) build/price_history_batch_codec.o build/proto_wire.o build/ascii_case.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -pthread -o $@
@@ -643,21 +674,21 @@ build/device_auth_price_route_test.o: src/auth/device_auth.cpp $(FLAGS_STAMP) | 
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -DFORTIS_PRICE_ROUTE_TEST_ONLY -c $< -o $@
 
 # R33: the GET /v1/prices/ohlc query contract against the frozen TypeScript fixture.
-build/price_ohlc_query_test: tests/price_ohlc_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_ohlc_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/price_ohlc_query_test: tests/price_ohlc_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_ohlc_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 # R32: the GET /v1/prices/history query contract against the frozen TypeScript fixture.
-build/price_history_query_test: tests/price_history_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_history_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/price_history_query_test: tests/price_history_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_history_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 # R31: the GET /v1/prices query contract against the frozen TypeScript fixture.
-build/price_spot_query_test: tests/price_spot_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_spot_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/price_spot_query_test: tests/price_spot_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/price_spot_query_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 TEST_PRICE_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,price_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_price_route_test.o
 
-build/fortis_node_price_route_test: $(TEST_PRICE_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_PRICE_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_price_route_test: $(TEST_PRICE_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_PRICE_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 $(call app_variant_objects,network_route_test): build/%_network_route_test.o: tests/server/%.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
@@ -673,8 +704,8 @@ build/network_registry_test.o: | check-network-catalog
 build/network_registry_catalog_test: tests/network_registry_test.cpp build/network_registry_test.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 TEST_NETWORK_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o,$(OBJECTS)) $(call app_variant_objects,network_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_network_route_test.o
-build/fortis_node_network_route_test: $(TEST_NETWORK_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_NETWORK_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_network_route_test: $(TEST_NETWORK_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_NETWORK_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 $(call app_variant_objects,history_route_test): build/%_history_route_test.o: tests/server/%.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
@@ -686,8 +717,8 @@ build/ohlc_provider_owner_route_test.o: src/prices/ohlc_provider_owner.cpp $(FLA
 build/ohlc_cache_policy_test: tests/ohlc_cache_policy_test.cpp build/ohlc_cache_policy.o
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(LINK_INPUTS) -o $@
 OHLC_OWNER_TEST_OBJECTS = $(filter-out build/main.o build/ohlc_provider_owner.o,$(OBJECTS))
-build/ohlc_provider_owner_test: tests/ohlc_provider_owner_test.cpp build/ohlc_provider_owner_route_test.o $(OHLC_OWNER_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS $< build/ohlc_provider_owner_route_test.o $(OHLC_OWNER_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/ohlc_provider_owner_test: tests/ohlc_provider_owner_test.cpp build/ohlc_provider_owner_route_test.o $(OHLC_OWNER_TEST_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS $< build/ohlc_provider_owner_route_test.o $(OHLC_OWNER_TEST_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 $(call app_variant_objects,combined_price_routes_test): build/%_combined_price_routes_test.o: tests/server/%.cpp $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) -Itests/server -Isrc $(CXXFLAGS) -DFORTIS_PRICE_ROUTE_TEST_ONLY -DFORTIS_HISTORY_ROUTE_TEST_ONLY -DFORTIS_HISTORY_BACKFILL_TEST_HOOKS -c $< -o $@
@@ -708,12 +739,12 @@ build/price_history_batch_codec_test: tests/price_history_batch_codec_test.cpp b
 # the same objects the normal image links. Only main, device auth (fixture
 # seeding) and the two owners (instrumentation hooks) are test builds.
 TEST_HISTORY_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o build/price_history_backfill_owner.o build/ohlc_provider_owner.o,$(OBJECTS)) $(call app_variant_objects,history_route_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_history_route_test.o build/price_history_backfill_owner_route_test.o build/ohlc_provider_owner_route_test.o build/prices.pb.o
-build/fortis_node_history_route_test: $(TEST_HISTORY_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_HISTORY_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_history_route_test: $(TEST_HISTORY_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_HISTORY_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 TEST_COMBINED_PRICE_ROUTE_OBJECTS = $(filter-out $(APP_TEST_OBJECTS) build/device_auth.o build/price_history_backfill_owner.o build/ohlc_provider_owner.o,$(OBJECTS)) $(call app_variant_objects,combined_price_routes_test) $(APP_TEST_SHARED_OBJECTS) build/device_auth_combined_price_routes_test.o build/price_history_backfill_owner_route_test.o build/ohlc_provider_owner_route_test.o build/prices.pb.o
-build/fortis_node_combined_price_routes_test: $(TEST_COMBINED_PRICE_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_COMBINED_PRICE_ROUTE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_combined_price_routes_test: $(TEST_COMBINED_PRICE_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_COMBINED_PRICE_ROUTE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 build/guest_cpu_stats.o: src/operations/guest_cpu_stats.c $(FLAGS_STAMP) | $(COMPILE_ORDER)
 	@mkdir -p build
@@ -812,8 +843,8 @@ build/play_integrity_enrollment_test: tests/play_integrity_enrollment_test.cpp $
 # The server whose Google client talks to a loopback TLS stub, for
 # tests/play_integrity_enrollment_socket_test.py. Never a release artifact.
 TEST_PLAY_INTEGRITY_OBJECTS = $(filter-out build/play_integrity_google.o build/play_integrity_enrollment.o,$(OBJECTS)) build/play_integrity_google_test_seam.o build/play_integrity_enrollment_test_seam.o
-build/fortis_node_play_integrity_test: $(TEST_PLAY_INTEGRITY_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_PLAY_INTEGRITY_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_play_integrity_test: $(TEST_PLAY_INTEGRITY_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_PLAY_INTEGRITY_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 # Focused Play Integrity suites: validator; client with generated keys,
 # CA and a local TLS stub; enrollment units and the real-socket route over
@@ -826,8 +857,8 @@ test-play-integrity: build/play_integrity_test build/play_integrity_google_test 
 
 # The server with the test-root verifier, for tests/apple_attest_socket_test.py.
 TEST_APPLE_ATTEST_OBJECTS = $(filter-out build/apple_app_attest.o,$(OBJECTS)) build/apple_app_attest_test_root.o
-build/fortis_node_apple_attest_test: $(TEST_APPLE_ATTEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_APPLE_ATTEST_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_apple_attest_test: $(TEST_APPLE_ATTEST_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_APPLE_ATTEST_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 build/outbound_https_test: tests/outbound_https_fixture.cpp build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/outbound_https_fixture.cpp build/outbound_https.o $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
@@ -885,8 +916,8 @@ build/device_transaction_contract_test: tests/device_transaction_contract_test.c
 
 # The server with the rotation seam, for tests/device_rotation_race_test.py.
 TEST_ROTATION_OBJECTS = $(filter-out build/device_auth.o,$(OBJECTS)) build/device_auth_rotation_test.o
-build/fortis_node_rotation_test: $(TEST_ROTATION_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_ROTATION_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/fortis_node_rotation_test: $(TEST_ROTATION_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(TEST_ROTATION_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 build/evm_proof_test: tests/evm_proof_test.cpp build/evm_proof.o $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/evm_proof_test.cpp build/evm_proof.o $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
@@ -969,8 +1000,8 @@ build/price_jobs_fixture: tests/price_jobs_fixture.cpp $(PRICE_JOBS_FIXTURE_OBJE
 # it and serves CoinGecko /coins/markets). Every object but main, with the
 # loopback-target token provider owner.
 COIN_POPULARITY_FIXTURE_OBJECTS = $(filter-out build/main.o $(KV_STORE_OBJECTS),$(OBJECTS)) $(KV_STORE_FAILURE_OBJECTS)
-build/coin_popularity_fixture: tests/coin_popularity_fixture.cpp $(COIN_POPULARITY_FIXTURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/coin_popularity_fixture.cpp $(COIN_POPULARITY_FIXTURE_OBJECTS) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/coin_popularity_fixture: tests/coin_popularity_fixture.cpp $(COIN_POPULARITY_FIXTURE_OBJECTS) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/coin_popularity_fixture.cpp $(COIN_POPULARITY_FIXTURE_OBJECTS) $(INBOUND_TLS_LIBS) -o $@
 
 # Keep queued saturation cases alive long enough to observe coordinator Busy
 # retries; request rate, burst, concurrency, and breaker settings stay default.
@@ -986,17 +1017,17 @@ HTTP_SERVER_TEST_OBJECTS = build/http_server.o build/http_request.o build/kv_pro
 build/http_boundary_fuzz_test: tests/http_boundary_fuzz_test.cpp build/http_request.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $< build/http_request.o -o $@
 
-build/ingress_raii_failure_test: tests/ingress_raii_failure_test.cpp tests/https_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/ingress_raii_failure_test: tests/ingress_raii_failure_test.cpp tests/https_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/https_tls_unit_test: tests/https_tls_unit_test.cpp tests/https_test_support.h tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/https_tls_unit_test: tests/https_tls_unit_test.cpp tests/https_test_support.h tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/https_listener_unit_test: tests/https_listener_unit_test.cpp tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/https_listener_unit_test: tests/https_listener_unit_test.cpp tests/unit_test_support.h $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
-build/incoming_https_fixture: tests/incoming_https_fixture.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/incoming_https_fixture: tests/incoming_https_fixture.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -o $@
 
 build/http_resource_test: tests/http_resource_test.cpp build/http_request.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $< build/http_request.o -o $@
@@ -1005,86 +1036,86 @@ build/http_server_test: tests/http_server_test.cpp $(HTTP_SERVER_TEST_OBJECTS) $
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/http_server_test.cpp $(HTTP_SERVER_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
 CACHE_CONTRACT_OBJECTS = build/discovery_cache.o build/token_swr.o build/ohlc_cache_policy.o build/device_auth.o $(KV_STORE_OBJECTS) build/token_json.o build/price_history_batch_codec.o build/proto_wire.o
-build/sync_scope_unit_test: tests/sync_scope_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/sync_scope_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/sync_scope_unit_test: tests/sync_scope_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/sync_scope_unit_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 build/fixed_string_test: tests/fixed_string_test.cpp src/base/fixed_string.h $(FLAGS_STAMP) | build
 	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $< -o $@
 
-build/repair_candidates_test: tests/repair_candidates_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/repair_candidates_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/repair_candidates_test: tests/repair_candidates_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/repair_candidates_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/chain_id_set_test: tests/chain_id_set_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/chain_id_set_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/chain_id_set_test: tests/chain_id_set_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/chain_id_set_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/price_factory_test: tests/price_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/price_factory_test: tests/price_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/history_factory_test: tests/history_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/history_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/history_factory_test: tests/history_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/history_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/discovery_factory_test: tests/discovery_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/discovery_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/discovery_factory_test: tests/discovery_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/discovery_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/news_factory_test: tests/news_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/news_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/news_factory_test: tests/news_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/news_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_factory_test: tests/token_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_factory_test: tests/token_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/address_factory_test: tests/address_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/address_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/address_factory_test: tests/address_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/address_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/ai_factory_test: tests/ai_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/ai_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/ai_factory_test: tests/ai_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/ai_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/cross_chain_factory_test: tests/cross_chain_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/cross_chain_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/cross_chain_factory_test: tests/cross_chain_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/cross_chain_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/robinhood_factory_test: tests/robinhood_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/robinhood_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/robinhood_factory_test: tests/robinhood_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/robinhood_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/dashpay_factory_test: tests/dashpay_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/dashpay_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/dashpay_factory_test: tests/dashpay_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/dashpay_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/adapter_factory_test: tests/adapter_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/adapter_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/adapter_factory_test: tests/adapter_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/adapter_factory_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/factory_contract_test: tests/factory_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/factory_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/factory_contract_test: tests/factory_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/factory_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/history_ownership_test: tests/history_ownership_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/history_ownership_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/history_ownership_test: tests/history_ownership_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/history_ownership_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/infrastructure_components_test: tests/infrastructure_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/infrastructure_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/infrastructure_components_test: tests/infrastructure_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/infrastructure_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/content_components_test: tests/content_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/content_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/content_components_test: tests/content_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/content_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/price_exchange_components_test: tests/price_exchange_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_exchange_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/price_exchange_components_test: tests/price_exchange_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/price_exchange_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/chain_wallet_components_test: tests/chain_wallet_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/chain_wallet_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/chain_wallet_components_test: tests/chain_wallet_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/chain_wallet_components_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_group1_test: tests/token_group1_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_group1_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_group1_test: tests/token_group1_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_group1_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_identity_resolver_test: tests/token_identity_resolver_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_identity_resolver_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_identity_resolver_test: tests/token_identity_resolver_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_identity_resolver_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/token_facet_planner_test: tests/token_facet_planner_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_facet_planner_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/token_facet_planner_test: tests/token_facet_planner_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/token_facet_planner_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/boundary_value_test: tests/boundary_value_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/boundary_value_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/boundary_value_test: tests/boundary_value_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/boundary_value_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/callable_binding_test: tests/callable_binding_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/callable_binding_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/callable_binding_test: tests/callable_binding_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/callable_binding_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/exception_boundary_test: tests/exception_boundary_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/exception_boundary_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/exception_boundary_test: tests/exception_boundary_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/exception_boundary_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 build/http_transport_unit_test: tests/http_transport_unit_test.cpp tests/unit_test_support.h $(HTTP_SERVER_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $< $(HTTP_SERVER_TEST_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
@@ -1095,11 +1126,11 @@ build/http_reply_unit_test: tests/http_reply_unit_test.cpp $(HTTP_SERVER_TEST_OB
 build/cache_contract_test: tests/cache_contract_test.cpp $(CACHE_CONTRACT_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/cache_contract_test.cpp $(CACHE_CONTRACT_OBJECTS) $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
 
-build/unicode_contract_test: tests/unicode_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/unicode_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/unicode_contract_test: tests/unicode_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/unicode_contract_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
-build/app_post_decode_test: tests/app_post_decode_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/app_post_decode_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/app_post_decode_test: tests/app_post_decode_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/app_post_decode_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 build/proto_request_reader_test: tests/proto_request_reader_test.cpp build/proto_wire.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/proto_request_reader_test.cpp build/proto_wire.o -o $@
@@ -1530,8 +1561,8 @@ print-mbedtls-stamp:
 	@echo '$(MBEDTLS_STAMP)'
 
 # Snapshot shares the existing cache/auth/handoff; no provider in its read path.
-build/price_snapshot_test: tests/price_snapshot_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $< $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/price_snapshot_test: tests/price_snapshot_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $< $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 
 # -MP only adds phony targets for headers, so a stale .d still names the old
 # main source after a file moves between src/ directories. Treat such a
@@ -1552,8 +1583,8 @@ build/sandbox_ipc_test: tests/sandbox_ipc_test.cpp build/sandbox_socket.o build/
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LINK_INPUTS) -pthread -o $@
 test-prereqs: build/sandbox_ipc_test
 # What the sandbox service lets an application answer, and how it names jobs.
-build/sandbox_service_test: tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(MBEDTLS_LIB)/libmbedtls.a $(MBEDTLS_LIB)/libmbedx509.a $(MBEDTLS_LIB)/libmbedcrypto.a -o $@
+build/sandbox_service_test: tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS)
+	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) tests/sandbox_service_test.cpp $(filter-out build/main.o,$(OBJECTS)) $(INBOUND_TLS_LIBS) -o $@
 test-prereqs: build/sandbox_service_test
 
 .PHONY: native-release

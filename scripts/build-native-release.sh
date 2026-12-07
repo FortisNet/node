@@ -21,6 +21,7 @@ case "$version" in ''|*[!a-zA-Z0-9._-]*|.|..) echo 'Invalid release version' >&2
 [ "${#version}" -le 64 ] || exit 2
 cd "$project"
 python3 scripts/native_release.py --check-inputs
+sh scripts/fetch-openssl.sh
 image=fortis-node-native-build:local-$architecture
 docker build --platform "$platform" -f Dockerfile.native-build -t "$image" .
 # An isolated volume avoids mixing musl/LTO objects with normal native/guest builds.
@@ -40,6 +41,7 @@ docker run --rm --platform "$platform" -v "$volume:/work" \
     apk info -v | grep -q "^musl-1.2.6-"
     cp -a /input/src /input/third_party /input/proto /input/contracts /input/assets /input/scripts /input/tests /input/sources.mk /input/Makefile /work/
     mkdir -p .deps
+    cp /input/.deps/openssl-3.5.10.tar.gz .deps/
     if [ -f /input/.deps/mbedtls-3.6.7.tar.bz2 ]; then cp /input/.deps/mbedtls-3.6.7.tar.bz2 .deps/; fi
     hardening_c=$(make -s -f scripts/native_hardening.mk c)
     hardening_cxx=$(make -s -f scripts/native_hardening.mk cxx)
@@ -66,6 +68,7 @@ docker run --rm --platform "$platform" -v "$volume:/work" \
     cp /input/LICENSE /input/NOTICE /input/THIRD_PARTY_NOTICES.md /output/licenses/
     cp /input/third_party/native-runtime/* /output/licenses/
     cp .deps/mbedtls-3.6.7/LICENSE /output/licenses/mbedtls.LICENSE
+    cp .deps/openssl-3.5.10/LICENSE.txt /output/licenses/openssl.LICENSE
     cp third_party/nanopb/LICENSE.txt /output/licenses/nanopb.LICENSE
     cp third_party/blst/v0.3.17/LICENSE /output/licenses/blst.LICENSE
     cp third_party/blake3/1.8.7/LICENSE* /output/licenses/

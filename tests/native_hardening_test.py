@@ -49,7 +49,8 @@ class HardeningTest(unittest.TestCase):
 
     def test_audited_compile_coverage_and_overrides(self):
         flags = hardening.profile()
-        paths = ['/work/src/app/main.cpp', '/work/.deps/mbedtls-3.6.7/library/ssl.c', '/work/third_party/nanopb/pb.c']
+        paths = ['/work/src/app/main.cpp', '/work/.deps/mbedtls-3.6.7/library/ssl.c', '/work/third_party/nanopb/pb.c',
+                 '/work/.deps/openssl-3.5.10/ssl/ssl_lib.c']
         records = [{'returncode': 0, 'arguments': ['cc', '-Os', '-c', *flags['cxx' if p.endswith('.cpp') else 'c']], 'sources': {p: 'hash'}} for p in paths]
         records += [{'returncode': 0, 'arguments': ['c++', *flags['cxx'], *flags['link'], '-o', 'build/fortis_node'], 'sources': {}}]
         expected = {paths[0]}

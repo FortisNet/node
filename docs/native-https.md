@@ -29,7 +29,7 @@ The constants are in [src/app/https_listener_internal.h](../src/app/https_listen
 
 | Subject | Policy |
 | --- | --- |
-| TLS | Mbed TLS in server mode. TLS 1.2 minimum, TLS 1.3 supported. Forward-secret AEAD cipher suites only. No renegotiation. Session tickets disabled |
+| TLS | OpenSSL in server mode. TLS 1.3 minimum. Prefers `X25519MLKEM768` with classical groups available. Forward-secret AEAD cipher suites only. Session tickets disabled |
 | Certificate selection | SNI equal to the configured domain selects the domain certificate. The address certificate is the default. Any other SNI is refused |
 | ALPN | `http/1.1` only. HTTP/2 is not offered |
 | Address family | IPv4 |
@@ -46,6 +46,26 @@ The constants are in [src/app/https_listener_internal.h](../src/app/https_listen
 | Reactor writes | Health, error and redirect replies written by the reactor never wait for the socket to become writable |
 
 These limits bound resource use. They do not guarantee that a new client can connect while all handshake or connection slots are in use. Connections that are already established and the separate health port keep working in that case.
+
+### TLS version and key exchange
+
+Public HTTPS rejects TLS 1.2 during the handshake. With TLS 1.3, the
+listener prefers `X25519MLKEM768`. If the client advertises that group
+without sending its key share, the listener can request the hybrid share.
+A TLS 1.3 client offering only a supported classical group can still
+connect. The policy applies to the configured hostname and every
+configured IPv4 address covered by its certificate.
+
+The hybrid group protects key agreement. The listener still authenticates
+itself with the configured certificate chain. ML-DSA authentication through
+Merkle Tree Certificates is a future phase. Hybrid-only enforcement also
+depends on verified support from Fortis clients and operational probes,
+including the Node OS readiness client.
+
+On a managed host, the signed Node release supplies the policy for normal
+service. The separate Node OS maintenance listener supplies the policy
+during update and rollback handovers. Qualify both together. See the
+[Node OS HTTPS rollout and verification guide](https://github.com/FortisNet/node-os/blob/main/docs/https-policy.md).
 
 ### Connection and worker ceilings
 
@@ -77,7 +97,7 @@ The limit follows `FORTIS_HTTPS_MAX_CONNECTIONS`: one eighth of the total, never
 | 2,048 | 256 |
 | 4,096 | 256 |
 
-A handshake holds its slot while the node waits for the client's answer, so the limit matters most for clients on a slow path. In a test on a development machine, 1,000 clients connected within one second to a node with a total of 2,048, and each client's messages reached the node 0.2 seconds late. With 32 handshakes at a time, 443 and 472 clients completed in two runs and the others reached the deadline. With 256, all 1,000 completed in every run, the slowest after 1.5 seconds.
+A handshake holds its slot while the node waits for the client's answer, so the limit matters most for clients on a slow path. In a test with the previous Mbed TLS backend, 1,000 clients connected within one second to a node with a total of 2,048, and each client's messages reached the node 0.2 seconds late. With 32 handshakes at a time, 443 and 472 clients completed in two runs and the others reached the deadline. With 256, all 1,000 completed in every run, the slowest after 1.5 seconds.
 
 One thread performs all handshakes, so more slots do not make the node compute faster. The cap of 256 bounds the handshake work between two visits to the established connections. While it works through handshakes, the reactor takes waiting clients from the listener after every 32 handshake steps, so the kernel's queue of connections that are not yet accepted does not fill during that work.
 
@@ -85,20 +105,11 @@ The limits per client address are unchanged: one address still holds at most 224
 
 ### Memory
 
-The memory of the listener is bounded by the connection total. A connection slot that no client uses costs about 170 bytes of tables. The cost of a connection in use:
-
-| State | Heap memory | What it is |
-| --- | --- | --- |
-| Waiting for a handshake slot | about 3.5 KiB | The connection object. No TLS buffers yet |
-| TLS connection, idle between requests | about 47 KiB with TLS 1.2, about 51 KiB with TLS 1.3 | The connection object and the Mbed TLS session. Mbed TLS keeps one input and one output record buffer of 16,765 bytes each for the whole life of a connection; the allocator of the measuring machine rounds each to about 20 KiB |
-| TLS connection with a request | the idle cost plus the request | Usually under 2 KiB. At most 16 KiB of headers and, for at most 32 uploads at a time, a 512 KiB body. A buffer can hold up to twice its content while it grows |
-| Handshake in progress | the idle cost plus a few KiB | At most 32 at a time by default, and at most 256 with a raised total |
-
-These figures are heap bytes in use, measured for 100 server-side connections after a full handshake and one request, with the node's Mbed TLS build (3.6.7, default record size) on a development machine. The resident memory of a running node grew by 58 KiB for each connection when a client held 1,200 TLS 1.3 connections open at once; that figure includes what the allocator needs around the buffers. The kernel's socket buffers come on top and are not part of the node's memory.
-
-For sizing, count 60 KiB of resident memory for each connection in use: about 15 MiB for 256 connections, 60 MiB for 1,024, 120 MiB for 2,048 and 240 MiB for 4,096, before uploads. An idle connection is closed after 15 seconds, so the node holds this memory only for clients that were active in the last 15 seconds.
-
-The record buffers are not reduced for idle connections. Mbed TLS can only shrink them when the client negotiates a smaller record size, which wallet clients and browsers do not, and it cannot release them while a connection stays open. A smaller output record would lower the cost by about a quarter, but it applies to every TLS connection of the process, the outbound provider connections included, and a certificate chain must fit into one record. This was judged unsafe to change without tests against real certificates and clients.
+The connection and handshake limits bound how many sockets and TLS sessions
+can hold memory. Clients waiting for a handshake slot have no TLS session
+yet. Active connections can also hold up to 16 KiB of request headers and,
+within the upload admission limit, a 512 KiB request body. An idle connection
+is closed after 15 seconds. Include kernel socket buffers when sizing a host.
 
 Error bodies and logs contain no credentials and no request payloads. Once a minute the reactor logs totals of accepted and rejected connections, failed handshakes, expired connections and protocol refusals. It records no client addresses.
 
@@ -187,7 +198,12 @@ python3 tests/incoming_https_test.py build/fortis_node --handoff-binary build/in
 ./build/http_boundary_fuzz_test
 ```
 
-[native-https-unit-tests.md](native-https-unit-tests.md) describes what the unit tests cover. `tests/incoming_https_test.py` starts the real program with a generated CA and exercises handshakes, limits, redirects, challenge files and certificate reload over real sockets.
+[native-https-unit-tests.md](native-https-unit-tests.md) describes what the unit tests cover.
+The TLS suite checks hybrid preference when a client sends a classical
+key share first, as well as a hybrid-only offer and classical fallback.
+`tests/incoming_https_test.py` starts the real program with a generated CA.
+It checks the TLS 1.2 protocol alert, verified TLS 1.3, request limits,
+redirects, challenge files, and certificate reload over real sockets.
 
 To run the integration and fuzz tests under AddressSanitizer:
 

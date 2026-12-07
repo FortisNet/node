@@ -87,6 +87,7 @@ def docker_command():
 
 def docker(stage, jobs):
     tag = verification_image()
+    subprocess.run(['sh', 'scripts/fetch-openssl.sh'], cwd=PROJECT, check=True)
     command = docker_command()
     commit, diff = checkout_provenance()
     if commit:
@@ -123,11 +124,12 @@ def prepare_build_tree(tree, signature):
         if not link.exists() and not link.is_symlink():
             link.symlink_to(os.path.relpath(entry, tree))
     (tree / '.deps').mkdir(exist_ok=True)
-    archive = PROJECT / '.deps/mbedtls-3.6.7.tar.bz2'
-    if archive.is_file():
-        target = tree / '.deps' / archive.name
-        if not target.exists():
-            shutil.copyfile(archive, target)
+    for name in ('mbedtls-3.6.7.tar.bz2', 'openssl-3.5.10.tar.gz'):
+        archive = PROJECT / '.deps' / name
+        if archive.is_file():
+            target = tree / '.deps' / archive.name
+            if not target.exists():
+                shutil.copyfile(archive, target)
     return tree
 
 
@@ -156,6 +158,7 @@ def compilation_database(jobs):
     """Reuse per-TU build flags, including test-only switches; fail on gaps."""
     if not (PROJECT / '.deps/mbedtls-3.6.7/include').is_dir():
         subprocess.run(['sh', 'scripts/fetch-mbedtls.sh'], cwd=PROJECT, check=True)
+    run(['make', '-s', f'-j{jobs}', 'CC=clang-18', 'prepare-inbound-tls'])
     try:
         per_source = lint.compile_lines()
     except SystemExit as error:
@@ -182,8 +185,9 @@ def compilation_database(jobs):
     sources = {s for line in manifest.splitlines() for s in line.split(':', 1)[-1].split()}
     guest_only = {'src/operations/guest_allocator_stats.c', 'src/operations/guest_socket_stats.c'}
     stamp = run(['make', '-s', 'print-mbedtls-stamp']).strip()
+    openssl = run(['make', '-s', 'CC=clang-18', 'print-openssl-stamp']).strip()
     dry = run(['make', '-n', '-B', '-o', stamp,
-               '-o', '.deps/mbedtls-3.6.7/library/Makefile', 'CC=clang-18', 'test-prereqs'])
+               '-o', '.deps/mbedtls-3.6.7/library/Makefile', '-o', openssl, 'CC=clang-18', 'test-prereqs'])
     c_flags = {}
     for line in dry.splitlines():
         words = shlex.split(line)

@@ -122,7 +122,7 @@ def prepare_tree(variant: str) -> Path:
     marker = tree / ".platform"
     here = f"{platform.system()}-{platform.machine()}"
     if marker.exists() and marker.read_text() != here:
-        for stale in ("build", ".deps/mbedtls-3.6.7"):
+        for stale in ("build", ".deps/mbedtls-3.6.7", ".deps/openssl-3.5.10-build"):
             shutil.rmtree(tree / stale, ignore_errors=True)
     marker.write_text(here)
     wanted = {entry.name for entry in PROJECT.iterdir()
@@ -135,9 +135,10 @@ def prepare_tree(variant: str) -> Path:
         if not link.is_symlink() and not link.exists():
             link.symlink_to(Path("..") / name)
     (tree / ".deps").mkdir(exist_ok=True)
-    archive = PROJECT / ".deps" / "mbedtls-3.6.7.tar.bz2"
-    if archive.is_file() and not (tree / ".deps" / archive.name).exists():
-        shutil.copyfile(archive, tree / ".deps" / archive.name)
+    for name in ("mbedtls-3.6.7.tar.bz2", "openssl-3.5.10.tar.gz"):
+        archive = PROJECT / ".deps" / name
+        if archive.is_file() and not (tree / ".deps" / name).exists():
+            shutil.copyfile(archive, tree / ".deps" / name)
     (tree / "sanitizer-logs").mkdir(exist_ok=True)
     return tree
 

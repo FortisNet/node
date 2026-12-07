@@ -5,6 +5,7 @@
 #include "file_descriptor.h"
 #include "http_session.h"
 #include "http_transport.h"
+#include "inbound_tls.h"
 #include "log.h"
 #include "shutdown_signal.h"
 
@@ -75,7 +76,7 @@ bool public_path(const char* path);
 
 struct Certificate {
   mbedtls_x509_crt chain{};
-  mbedtls_pk_context key{};
+  crypto::tls::Server server{nullptr, SSL_CTX_free};
   Certificate();
   ~Certificate();
   Certificate(const Certificate&) = delete;
@@ -86,15 +87,13 @@ struct Certificate {
 struct TlsConfiguration {
   Certificate domain;
   Certificate ip;
-  mbedtls_ssl_config config{};
   std::string domain_name;
   std::string ip_name;
   std::string additional_ip;
-  TlsConfiguration();
-  ~TlsConfiguration();
+  TlsConfiguration() = default;
   TlsConfiguration(const TlsConfiguration&) = delete;
   TlsConfiguration& operator=(const TlsConfiguration&) = delete;
-  static int Sni(void* opaque, mbedtls_ssl_context* ssl, const unsigned char* name, size_t length);
+  static int Sni(SSL* ssl, int* alert, void* opaque);
   bool Load(const std::string& directory, const std::string& hostname, const std::string& address,
             const std::string& additional_address = {});
 };
@@ -127,7 +126,7 @@ struct Connection final : http::HttpTransport {
   const int completion_fd;
   std::string peer;
   std::shared_ptr<TlsConfiguration> configuration;
-  mbedtls_ssl_context ssl{};
+  crypto::tls::Session ssl{nullptr, SSL_free};
   std::atomic<Phase> phase{Phase::QueuedHandshake};
   short events = POLLIN;
   uint64_t deadline = now_ms() + kHandshakeMs;

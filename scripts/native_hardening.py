@@ -42,7 +42,7 @@ def macro_value(arguments, name):
 
 
 def validate_commands(records, expected_sources, output="build/fortis_node",
-                      dependency_roots=('/.deps/mbedtls-', '/third_party/')):
+                      dependency_roots=('/.deps/mbedtls-', '/.deps/openssl-', '/third_party/')):
     required = profile()
     covered, assembly = set(), set()
     links = 0

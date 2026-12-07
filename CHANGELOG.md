@@ -54,6 +54,9 @@ built from.
 
 ### Changed
 
+- Inbound HTTPS requires TLS 1.3 and prefers `X25519MLKEM768` with
+  classical key exchange available for TLS 1.3 clients.
+
 The node no longer reproduces any behaviour of the JavaScript server it was
 ported from. Three rules that a client or a provider integration can observe
 are now the node's own, and smaller:

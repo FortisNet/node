@@ -209,13 +209,22 @@ def main():
                 client.sendall(b'GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
                 assert b'200 OK' in client.recv(65536)
             checks.append('IP certificate coverage')
-            for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
-                fixed = ssl.create_default_context(cafile=str(ca))
-                fixed.minimum_version = fixed.maximum_version = version
-                with fixed.wrap_socket(socket.create_connection(('127.0.0.1', port)), server_hostname='localhost') as client:
+            fixed = ssl.create_default_context(cafile=str(ca))
+            fixed.minimum_version = fixed.maximum_version = ssl.TLSVersion.TLSv1_2
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=3) as raw_socket:
+                    with fixed.wrap_socket(raw_socket, server_hostname='localhost'):
+                        raise AssertionError('TLS 1.2 was accepted')
+            except ssl.SSLError as error:
+                assert error.reason == 'TLSV1_ALERT_PROTOCOL_VERSION', error
+            fixed.maximum_version = ssl.TLSVersion.TLSv1_3
+            fixed.minimum_version = ssl.TLSVersion.TLSv1_3
+            with socket.create_connection(('127.0.0.1', port), timeout=3) as raw_socket:
+                with fixed.wrap_socket(raw_socket, server_hostname='localhost') as client:
+                    assert client.version() == 'TLSv1.3'
                     client.sendall(b'GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
                     assert b'200 OK' in client.recv(65536)
-            checks.append('TLS 1.2 and TLS 1.3; RSA domain and ECDSA IP certificates')
+            checks.append('TLS 1.2 rejected; TLS 1.3 with RSA domain and ECDSA IP certificates')
 
             for path in ('/probe', '/probe/representation', '/%70robe', '/probe%2fasync',
                          '//probe', '/./probe', '/x/../probe', '/%2570robe', '/probe%00', '/probe%5casync'):
