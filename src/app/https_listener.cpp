@@ -90,15 +90,17 @@ TlsConfiguration::~TlsConfiguration() { mbedtls_ssl_config_free(&config); }
 int TlsConfiguration::Sni(void* opaque, mbedtls_ssl_context* ssl, const unsigned char* name, size_t length) {
   auto& self = *static_cast<TlsConfiguration*>(opaque);
   Certificate* certificate = nullptr;
-  // No domain is configured on an address-only node: only the address matches.
+  const std::string_view server_name(reinterpret_cast<const char*>(name), length);
   if (!self.domain_name.empty() && length == self.domain_name.size() &&
       strncasecmp(reinterpret_cast<const char*>(name), self.domain_name.c_str(), length) == 0)
     certificate = &self.domain;
-  else if (length == self.ip_name.size() && memcmp(name, self.ip_name.data(), length) == 0) certificate = &self.ip;
+  else if (server_name == self.ip_name || (!self.additional_ip.empty() && server_name == self.additional_ip))
+    certificate = &self.ip;
   return certificate ? mbedtls_ssl_set_hs_own_cert(ssl, &certificate->chain, &certificate->key) : -1;
 }
 
-bool TlsConfiguration::Load(const std::string& directory, const std::string& hostname, const std::string& address) {
+bool TlsConfiguration::Load(const std::string& directory, const std::string& hostname, const std::string& address,
+                            const std::string& additional_address) {
   domain_name = hostname;
   ip_name = address;
   base::FileDescriptor generation_file(open((directory + "/current").c_str(), O_RDONLY | O_DIRECTORY));
@@ -118,6 +120,11 @@ bool TlsConfiguration::Load(const std::string& directory, const std::string& hos
   if (!valid || mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
                                             MBEDTLS_SSL_PRESET_DEFAULT) != 0)
     return false;
+  uint32_t flags = 0;
+  if (!additional_address.empty() &&
+      mbedtls_x509_crt_verify(&ip.chain, &trust, nullptr, additional_address.c_str(), &flags, nullptr, nullptr) == 0 &&
+      flags == 0)
+    additional_ip = additional_address;
   mbedtls_ssl_conf_rng(&config, random_bytes, nullptr);
   mbedtls_ssl_conf_min_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_2);
   // Forward-secret AEAD suites only; retain both RSA and ECDSA certificates.
@@ -366,7 +373,7 @@ bool Ingress::Reload() {
     }
   if (free_slot == generations.size()) return false;
   auto next = std::make_shared<TlsConfiguration>();
-  if (!next->Load(directory, domain, ip)) return false;
+  if (!next->Load(directory, domain, ip, additional_ip)) return false;
   configuration = std::move(next);
   generations[free_slot] = configuration;
   return true;
@@ -408,14 +415,16 @@ void Ingress::Answer(Connection& connection, int status, const char* reason, con
   connection.Finish();
 }
 
-bool Ingress::HostAllowed(const char* host) const {
+bool Ingress::HostAllowed(const char* host, const TlsConfiguration* tls, bool acme) const {
   // DNS authorities are case-insensitive; a port is a nonzero 16-bit number.
   const std::string value(host);
   const size_t colon = value.find(':');
   std::string name = value.substr(0, colon);
   for (char& c : name)
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  if ((domain.empty() || name != domain) && name != ip) return false;
+  const bool additional =
+      !additional_ip.empty() && name == additional_ip && (acme || (tls && tls->additional_ip == additional_ip));
+  if ((domain.empty() || name != domain) && name != ip && !additional) return false;
   if (colon == std::string::npos) return true;
   const std::string port = value.substr(colon + 1);
   if (port.empty() || port.size() > 5) return false;
@@ -433,7 +442,9 @@ bool Ingress::AdmitHead(Connection& connection) {
     Answer(connection, result == http::HttpReadResult::BodyTooLarge ? 413 : 400, "Bad Request");
     return false;
   }
-  if (!HostAllowed(request.host)) {
+  const bool acme = !connection.encrypted && std::string_view(request.path).starts_with("/.well-known/acme-challenge/");
+  const auto* tls = connection.encrypted ? connection.configuration.get() : configuration.get();
+  if (!HostAllowed(request.host, tls, acme)) {
     Answer(connection, 421, "Misdirected Request");
     return false;
   }
@@ -785,9 +796,12 @@ bool HttpsListener::Start(int listener, HttpWorkerPool& pool, http::HttpRouter& 
   impl_->directory = https_detail::environment("FORTIS_HTTPS_CERT_DIR");
   impl_->domain = https_detail::environment("FORTIS_HTTPS_DOMAIN");
   impl_->ip = https_detail::environment("FORTIS_HTTPS_IP");
+  impl_->additional_ip = https_detail::environment("FORTIS_HTTPS_ADDITIONAL_IP");
   in_addr address{};
   if (impl_->directory.empty() || impl_->directory[0] != '/' ||
       (!impl_->domain.empty() && !https_detail::valid_domain(impl_->domain)) ||
+      (!impl_->additional_ip.empty() &&
+       (impl_->additional_ip == impl_->ip || inet_pton(AF_INET, impl_->additional_ip.c_str(), &address) != 1)) ||
       inet_pton(AF_INET, impl_->ip.c_str(), &address) != 1 || !https_detail::nonblocking(listener) ||
       !impl_->Reload() || !impl_->completions.Open())
     return false;

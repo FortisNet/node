@@ -33,8 +33,9 @@ struct Session {
     }
     return false;
   }
-  void Send(const char* path = "/healthz", const char* headers = "") {
-    const std::string request = std::string("GET ") + path + " HTTP/1.1\r\nHost: LOCALHOST\r\n" + headers + "\r\n";
+  void Send(const char* path = "/healthz", const char* headers = "", const char* host = "LOCALHOST") {
+    const std::string request =
+        std::string("GET ") + path + " HTTP/1.1\r\nHost: " + host + "\r\n" + headers + "\r\n";
     const int n = mbedtls_ssl_write(&client.ssl, reinterpret_cast<const unsigned char*>(request.data()), request.size());
     Require(n == static_cast<int>(request.size()), "TLS request written");
   }
@@ -91,6 +92,39 @@ void reload_generation_ownership() {
   Require(!value->Reload() && value->configuration == current, "generation cap refuses reload atomically");
   retained.erase(retained.begin());
   Require(value->Reload() && value->configuration != current, "released old session makes reload possible");
+}
+void additional_ip_certificate() {
+  Certificates certificates;
+  Ingress ingress;
+  ingress.directory = certificates.root.string();
+  ingress.domain = "localhost";
+  ingress.ip = "127.0.0.1";
+  ingress.additional_ip = "127.0.0.2";
+  fortis::http::HttpRouter health;
+  Require(health.Add("GET", "/healthz", healthy), "health route");
+  ingress.health = &health;
+  Require(ingress.Reload(), "primary-only certificate still loads");
+  const auto pending = ingress.configuration;
+  Require(!ingress.HostAllowed("127.0.0.2", pending.get()) &&
+              ingress.HostAllowed("127.0.0.2", pending.get(), true),
+          "uncertified address is admitted for HTTP challenges only");
+  certificates.Write("ip.pem", certificates.ip, false, true, "20200101000000", "20990101000000", false, true);
+  Require(ingress.Reload() && !ingress.HostAllowed("127.0.0.2", pending.get()), "reload preserves prior TLS state");
+  for (const char* name : {"127.0.0.1", "127.0.0.2", "localhost"}) {
+    Session session(ingress.configuration, certificates, name);
+    Require(session.Handshake(ingress), "all three HTTPS endpoints present a trusted certificate");
+    ingress.connections[0] = std::move(session.server);
+    session.Send("/healthz", "", name);
+    ingress.Advance(*ingress.connections[0]);
+    Require(session.Response().starts_with("HTTP/1.1 200 "), "all three HTTPS authorities are admitted");
+    ingress.connections[0].reset();
+  }
+  Session unknown(ingress.configuration, certificates, "127.0.0.1");
+  Require(unknown.Handshake(ingress), "primary IP TLS for unknown Host test");
+  ingress.connections[0] = std::move(unknown.server);
+  unknown.Send("/healthz", "", "127.0.0.3");
+  ingress.Advance(*ingress.connections[0]);
+  Require(unknown.Response().starts_with("HTTP/1.1 421 "), "an unconfigured address stays forbidden");
 }
 void sni_alpn_versions_and_keepalive() {
   Certificates certificates; const auto config = certificates.Load();
@@ -266,6 +300,7 @@ int main() {
   fortis::testing::UnitSuite suite;
   suite.Run("certificate trust/name/key/time/purpose", certificate_validation);
   suite.Run("reload atomicity/generation ownership", reload_generation_ownership);
+  suite.Run("two certified IPs and a DNS hostname", additional_ip_certificate);
   suite.Run("SNI/ALPN/TLS1.2/TLS1.3/100 keep-alive requests", sni_alpn_versions_and_keepalive);
   suite.Run("bounded oldest-first handshake queue", handshake_queue_limits);
   suite.Run("application limits/isolated health", application_admission_and_health);

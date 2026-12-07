@@ -89,12 +89,14 @@ struct TlsConfiguration {
   mbedtls_ssl_config config{};
   std::string domain_name;
   std::string ip_name;
+  std::string additional_ip;
   TlsConfiguration();
   ~TlsConfiguration();
   TlsConfiguration(const TlsConfiguration&) = delete;
   TlsConfiguration& operator=(const TlsConfiguration&) = delete;
   static int Sni(void* opaque, mbedtls_ssl_context* ssl, const unsigned char* name, size_t length);
-  bool Load(const std::string& directory, const std::string& hostname, const std::string& address);
+  bool Load(const std::string& directory, const std::string& hostname, const std::string& address,
+            const std::string& additional_address = {});
 };
 
 // One bounded nonblocking self-pipe per ingress. Read/Drain are reactor-only;
@@ -173,6 +175,7 @@ struct Ingress {
   std::string directory;
   std::string domain;
   std::string ip;
+  std::string additional_ip;
   std::shared_ptr<TlsConfiguration> configuration;
   std::array<std::weak_ptr<TlsConfiguration>, kMaxCertificateGenerations> generations;
   // Fixed after Configure: the reactor never resizes these while it serves.
@@ -201,7 +204,7 @@ struct Ingress {
   bool Reload();
   bool RateAllowed(const std::string& peer, uint64_t now);
   void Answer(Connection& connection, int status, const char* reason, const char* body = "");
-  bool HostAllowed(const char* host) const;
+  bool HostAllowed(const char* host, const TlsConfiguration* tls = nullptr, bool acme = false) const;
   bool AdmitHead(Connection& connection);
   void Redirect(Connection& connection);
   void Dispatch(Connection& connection);
