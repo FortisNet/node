@@ -5,6 +5,7 @@
 #include "file_descriptor.h"
 #include "http_session.h"
 #include "http_transport.h"
+#include "inbound_tls.h"
 #include "log.h"
 #include "shutdown_signal.h"
 
@@ -75,7 +76,7 @@ bool public_path(const char* path);
 
 struct Certificate {
   mbedtls_x509_crt chain{};
-  mbedtls_pk_context key{};
+  crypto::tls::Server server{nullptr, SSL_CTX_free};
   Certificate();
   ~Certificate();
   Certificate(const Certificate&) = delete;
@@ -86,15 +87,15 @@ struct Certificate {
 struct TlsConfiguration {
   Certificate domain;
   Certificate ip;
-  mbedtls_ssl_config config{};
   std::string domain_name;
   std::string ip_name;
-  TlsConfiguration();
-  ~TlsConfiguration();
+  std::string additional_ip;
+  TlsConfiguration() = default;
   TlsConfiguration(const TlsConfiguration&) = delete;
   TlsConfiguration& operator=(const TlsConfiguration&) = delete;
-  static int Sni(void* opaque, mbedtls_ssl_context* ssl, const unsigned char* name, size_t length);
-  bool Load(const std::string& directory, const std::string& hostname, const std::string& address);
+  static int Sni(SSL* ssl, int* alert, void* opaque);
+  bool Load(const std::string& directory, const std::string& hostname, const std::string& address,
+            const std::string& additional_address = {});
 };
 
 // One bounded nonblocking self-pipe per ingress. Read/Drain are reactor-only;
@@ -125,7 +126,7 @@ struct Connection final : http::HttpTransport {
   const int completion_fd;
   std::string peer;
   std::shared_ptr<TlsConfiguration> configuration;
-  mbedtls_ssl_context ssl{};
+  crypto::tls::Session ssl{nullptr, SSL_free};
   std::atomic<Phase> phase{Phase::QueuedHandshake};
   short events = POLLIN;
   uint64_t deadline = now_ms() + kHandshakeMs;
@@ -173,6 +174,7 @@ struct Ingress {
   std::string directory;
   std::string domain;
   std::string ip;
+  std::string additional_ip;
   std::shared_ptr<TlsConfiguration> configuration;
   std::array<std::weak_ptr<TlsConfiguration>, kMaxCertificateGenerations> generations;
   // Fixed after Configure: the reactor never resizes these while it serves.
@@ -201,7 +203,7 @@ struct Ingress {
   bool Reload();
   bool RateAllowed(const std::string& peer, uint64_t now);
   void Answer(Connection& connection, int status, const char* reason, const char* body = "");
-  bool HostAllowed(const char* host) const;
+  bool HostAllowed(const char* host, const TlsConfiguration* tls = nullptr, bool acme = false) const;
   bool AdmitHead(Connection& connection);
   void Redirect(Connection& connection);
   void Dispatch(Connection& connection);

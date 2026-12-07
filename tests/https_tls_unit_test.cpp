@@ -15,7 +15,7 @@ struct Session {
   Client client;
   std::unique_ptr<Connection> server;
   Session(std::shared_ptr<TlsConfiguration> config, const Certificates& certificates, const char* hostname,
-          mbedtls_ssl_protocol_version version = MBEDTLS_SSL_VERSION_TLS1_2) {
+          mbedtls_ssl_protocol_version version = MBEDTLS_SSL_VERSION_TLS1_3) {
     int sockets[2]; Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "TLS socketpair");
     server = std::make_unique<Connection>(fortis::base::FileDescriptor(sockets[0]), "127.0.0.1", std::move(config));
     client.Start(sockets[1], certificates.root / "ca.pem", hostname, version);
@@ -33,8 +33,9 @@ struct Session {
     }
     return false;
   }
-  void Send(const char* path = "/healthz", const char* headers = "") {
-    const std::string request = std::string("GET ") + path + " HTTP/1.1\r\nHost: LOCALHOST\r\n" + headers + "\r\n";
+  void Send(const char* path = "/healthz", const char* headers = "", const char* host = "LOCALHOST") {
+    const std::string request =
+        std::string("GET ") + path + " HTTP/1.1\r\nHost: " + host + "\r\n" + headers + "\r\n";
     const int n = mbedtls_ssl_write(&client.ssl, reinterpret_cast<const unsigned char*>(request.data()), request.size());
     Require(n == static_cast<int>(request.size()), "TLS request written");
   }
@@ -92,30 +93,111 @@ void reload_generation_ownership() {
   retained.erase(retained.begin());
   Require(value->Reload() && value->configuration != current, "released old session makes reload possible");
 }
+void additional_ip_certificate() {
+  Certificates certificates;
+  Ingress ingress;
+  ingress.directory = certificates.root.string();
+  ingress.domain = "localhost";
+  ingress.ip = "127.0.0.1";
+  ingress.additional_ip = "127.0.0.2";
+  fortis::http::HttpRouter health;
+  Require(health.Add("GET", "/healthz", healthy), "health route");
+  ingress.health = &health;
+  Require(ingress.Reload(), "primary-only certificate still loads");
+  const auto pending = ingress.configuration;
+  Require(!ingress.HostAllowed("127.0.0.2", pending.get()) &&
+              ingress.HostAllowed("127.0.0.2", pending.get(), true),
+          "uncertified address is admitted for HTTP challenges only");
+  certificates.Write("ip.pem", certificates.ip, false, true, "20200101000000", "20990101000000", false, true);
+  Require(ingress.Reload() && !ingress.HostAllowed("127.0.0.2", pending.get()), "reload preserves prior TLS state");
+  for (const char* name : {"127.0.0.1", "127.0.0.2", "localhost"}) {
+    Session session(ingress.configuration, certificates, name);
+    Require(session.Handshake(ingress), "all three HTTPS endpoints present a trusted certificate");
+    ingress.connections[0] = std::move(session.server);
+    session.Send("/healthz", "", name);
+    ingress.Advance(*ingress.connections[0]);
+    Require(session.Response().starts_with("HTTP/1.1 200 "), "all three HTTPS authorities are admitted");
+    ingress.connections[0].reset();
+  }
+  Session unknown(ingress.configuration, certificates, "127.0.0.1");
+  Require(unknown.Handshake(ingress), "primary IP TLS for unknown Host test");
+  ingress.connections[0] = std::move(unknown.server);
+  unknown.Send("/healthz", "", "127.0.0.3");
+  ingress.Advance(*ingress.connections[0]);
+  Require(unknown.Response().starts_with("HTTP/1.1 421 "), "an unconfigured address stays forbidden");
+}
 void sni_alpn_versions_and_keepalive() {
   Certificates certificates; const auto config = certificates.Load();
-  for (const auto version : {MBEDTLS_SSL_VERSION_TLS1_2, MBEDTLS_SSL_VERSION_TLS1_3}) {
-    for (const char* hostname : {"localhost", "LOCALHOST", "127.0.0.1"}) {
-      Ingress ingress; ingress.domain = "localhost"; ingress.ip = "127.0.0.1";
-      fortis::http::HttpRouter health; Require(health.Add("GET", "/healthz", healthy), "health route"); ingress.health = &health;
-      Session session(config, certificates, hostname, version);
-      Require(session.Handshake(ingress) && mbedtls_ssl_get_verify_result(&session.client.ssl) == 0, "verified SNI certificate for TLS version");
-      const char* protocol = mbedtls_ssl_get_alpn_protocol(&session.client.ssl);
-      Require(protocol && !strcmp(protocol, "http/1.1"), "HTTP/1.1 ALPN");
-      ingress.connections[0] = std::move(session.server);
-      for (unsigned request = 1; request <= kMaxRequests; ++request) {
-        session.Send(); ingress.Advance(*ingress.connections[0]);
-        const auto response = session.Response();
-        Require(response.starts_with("HTTP/1.1 200 ") && response.ends_with("{}"), "TLS health framing/body");
-        const bool reusable = request < kMaxRequests;
-        Require(ingress.connections[0]->KeepAlive() == reusable, "keep-alive request cap boundary");
-        Require(response.find(reusable ? "Connection: keep-alive\r\n" : "Connection: close\r\n") != std::string::npos, "wire connection header matches lifetime");
-        ingress.Reap(now_ms()); Require(static_cast<bool>(ingress.connections[0]) == reusable, "successful requests reused only up to limit");
-      }
+  {
+    Ingress ingress;
+    Session obsolete(config, certificates, "localhost", MBEDTLS_SSL_VERSION_TLS1_2);
+    Require(!obsolete.Handshake(ingress), "TLS 1.2 is rejected");
+  }
+  for (const char* hostname : {"localhost", "LOCALHOST", "127.0.0.1"}) {
+    Ingress ingress; ingress.domain = "localhost"; ingress.ip = "127.0.0.1";
+    fortis::http::HttpRouter health; Require(health.Add("GET", "/healthz", healthy), "health route"); ingress.health = &health;
+    Session session(config, certificates, hostname);
+    Require(session.Handshake(ingress) && mbedtls_ssl_get_verify_result(&session.client.ssl) == 0, "verified SNI certificate for TLS version");
+    const char* protocol = mbedtls_ssl_get_alpn_protocol(&session.client.ssl);
+    Require(protocol && !strcmp(protocol, "http/1.1"), "HTTP/1.1 ALPN");
+    ingress.connections[0] = std::move(session.server);
+    for (unsigned request = 1; request <= kMaxRequests; ++request) {
+      session.Send(); ingress.Advance(*ingress.connections[0]);
+      const auto response = session.Response();
+      Require(response.starts_with("HTTP/1.1 200 ") && response.ends_with("{}"), "TLS health framing/body");
+      const bool reusable = request < kMaxRequests;
+      Require(ingress.connections[0]->KeepAlive() == reusable, "keep-alive request cap boundary");
+      Require(response.find(reusable ? "Connection: keep-alive\r\n" : "Connection: close\r\n") != std::string::npos, "wire connection header matches lifetime");
+      ingress.Reap(now_ms()); Require(static_cast<bool>(ingress.connections[0]) == reusable, "successful requests reused only up to limit");
     }
   }
   Ingress ingress; Session unknown(config, certificates, "evil.test");
   Require(!unknown.Handshake(ingress) && ingress.handshake_failures == 1, "unknown SNI fails handshake");
+}
+void hybrid_key_exchange() {
+  Certificates certificates;
+  const auto config = certificates.Load();
+  fortis::crypto::tls::Server client_config(SSL_CTX_new(TLS_client_method()), SSL_CTX_free);
+  Require(client_config != nullptr, "client TLS context");
+  Require(SSL_CTX_set_min_proto_version(client_config.get(), TLS1_3_VERSION) == 1 &&
+              SSL_CTX_load_verify_locations(client_config.get(), (certificates.root / "ca.pem").c_str(), nullptr) == 1,
+          "trusted TLS 1.3 client context");
+  SSL_CTX_set_verify(client_config.get(), SSL_VERIFY_PEER, nullptr);
+  struct TestCase {
+    const char* offered;
+    const char* expected;
+  };
+  for (const auto& test : {TestCase{"X25519MLKEM768", "X25519MLKEM768"},
+                           TestCase{"X25519", "X25519"},
+                           TestCase{"*X25519:X25519MLKEM768", "X25519MLKEM768"}}) {
+    int sockets[2];
+    Require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "group negotiation socketpair");
+    Connection server{fortis::base::FileDescriptor{sockets[0]}, "127.0.0.1", config};
+    fortis::base::FileDescriptor client_socket{sockets[1]};
+    Require(server.Start() && server.BeginHandshake() && nonblocking(client_socket.get()), "nonblocking TLS pair");
+    fortis::crypto::tls::Session client(SSL_new(client_config.get()), SSL_free);
+    Require(client && SSL_set_fd(client.get(), client_socket.get()) == 1 &&
+                SSL_set_tlsext_host_name(client.get(), "localhost") == 1 &&
+                SSL_set1_host(client.get(), "localhost") == 1 &&
+                SSL_set1_groups_list(client.get(), test.offered) == 1,
+            "offered TLS groups and verified DNS name");
+    Ingress ingress;
+    for (unsigned step = 0; step < 20 && !(SSL_is_init_finished(client.get()) && server.phase == Phase::Reading);
+         ++step) {
+      if (!SSL_is_init_finished(client.get())) {
+        ERR_clear_error();
+        const int result = SSL_connect(client.get());
+        const int error = result == 1 ? SSL_ERROR_NONE : SSL_get_error(client.get(), result);
+        Require(error == SSL_ERROR_NONE || error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE,
+                "TLS group handshake progresses");
+      }
+      ingress.Advance(server);
+      Require(server.phase != Phase::Finished, "listener accepts supported group");
+    }
+    Require(SSL_is_init_finished(client.get()) && server.phase == Phase::Reading, "TLS group handshake complete");
+    const char* group = SSL_get0_group_name(client.get());
+    Require(group && strcasecmp(group, test.expected) == 0, "expected TLS key exchange group");
+  }
 }
 void handshake_queue_limits() {
   Certificates certificates; auto value = std::make_unique<Ingress>(); const auto config = certificates.Load();
@@ -227,7 +309,7 @@ void signals_and_shutdown_interrupt() {
   Require(raise(SIGHUP) == 0, "request live certificate reload");
   Client client; const int socket = ::socket(AF_INET, SOCK_STREAM, 0); Require(socket >= 0, "reactor client socket");
   if (connect(socket, reinterpret_cast<sockaddr*>(&listening.address), sizeof(listening.address)) != 0) { close(socket); throw std::runtime_error("reactor connect"); }
-  client.Start(socket, certificates.root / "ca.pem", "localhost", MBEDTLS_SSL_VERSION_TLS1_2);
+  client.Start(socket, certificates.root / "ca.pem", "localhost", MBEDTLS_SSL_VERSION_TLS1_3);
   const uint64_t deadline = now_ms() + 5000;
   while (!mbedtls_ssl_is_handshake_over(&client.ssl)) {
     const int result = mbedtls_ssl_handshake(&client.ssl);
@@ -262,11 +344,14 @@ void signals_and_shutdown_interrupt() {
 
 }  // namespace
 int main() {
+  InstallShutdownSignals();
   if (!fortis::http::OutboundHttpsInitialize()) return 1;
   fortis::testing::UnitSuite suite;
   suite.Run("certificate trust/name/key/time/purpose", certificate_validation);
   suite.Run("reload atomicity/generation ownership", reload_generation_ownership);
-  suite.Run("SNI/ALPN/TLS1.2/TLS1.3/100 keep-alive requests", sni_alpn_versions_and_keepalive);
+  suite.Run("two certified IPs and a DNS hostname", additional_ip_certificate);
+  suite.Run("SNI/ALPN/TLS 1.3 only/100 keep-alive requests", sni_alpn_versions_and_keepalive);
+  suite.Run("hybrid key exchange preferred with classical fallback", hybrid_key_exchange);
   suite.Run("bounded oldest-first handshake queue", handshake_queue_limits);
   suite.Run("application limits/isolated health", application_admission_and_health);
   suite.Run("startup configuration/failure cleanup", startup_configuration);

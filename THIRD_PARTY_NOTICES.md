@@ -17,6 +17,7 @@ notices when you redistribute source or binaries.
 
 | Material | How | License |
 | --- | --- | --- |
+| OpenSSL 3.5.10 | `scripts/fetch-openssl.sh` downloads the source archive and checks its hash | Apache-2.0 |
 | Mbed TLS 3.6.7 | `scripts/fetch-mbedtls.sh` downloads the source archive and checks its hash | Apache-2.0 |
 | blst assembly | `scripts/fetch-blst-assembly.sh`, checked by hash | Apache-2.0 |
 

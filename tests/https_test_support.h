@@ -63,7 +63,8 @@ struct Certificates {
     domain.Save(root / "generation/domain.key"); ip.Save(root / "generation/ip.key");
   }
   void Write(const char* name, Key& key, bool is_ca, bool is_ip,
-             const char* before = "20200101000000", const char* after = "20990101000000", bool client_only = false) {
+             const char* before = "20200101000000", const char* after = "20990101000000", bool client_only = false,
+             bool two_ips = false) {
     Writer writer;
     auto* crt = &writer.value;
     mbedtls_x509write_crt_set_version(crt, MBEDTLS_X509_CRT_VERSION_3);
@@ -79,10 +80,17 @@ struct Certificates {
     Require(mbedtls_x509write_crt_set_key_usage(crt, is_ca ? MBEDTLS_X509_KU_KEY_CERT_SIGN : MBEDTLS_X509_KU_DIGITAL_SIGNATURE) == 0, "certificate key usage");
     if (!is_ca) {
       unsigned char dns[] = "localhost", address[] = {127, 0, 0, 1};
-      mbedtls_x509_san_list san{};
+      unsigned char second_address[] = {127, 0, 0, 2};
+      mbedtls_x509_san_list san{}, second{};
       san.node.type = is_ip ? MBEDTLS_X509_SAN_IP_ADDRESS : MBEDTLS_X509_SAN_DNS_NAME;
       san.node.san.unstructured_name.p = is_ip ? address : dns;
       san.node.san.unstructured_name.len = is_ip ? sizeof(address) : sizeof(dns) - 1;
+      if (is_ip && two_ips) {
+        second.node.type = MBEDTLS_X509_SAN_IP_ADDRESS;
+        second.node.san.unstructured_name.p = second_address;
+        second.node.san.unstructured_name.len = sizeof(second_address);
+        san.next = &second;
+      }
       Require(mbedtls_x509write_crt_set_subject_alternative_name(crt, &san) == 0, "certificate SAN");
       unsigned char server_oid[] = MBEDTLS_OID_SERVER_AUTH, client_oid[] = MBEDTLS_OID_CLIENT_AUTH;
       mbedtls_asn1_sequence usage{};

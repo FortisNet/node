@@ -267,7 +267,7 @@ void health_rate_exemption() {
 void connection_io_and_reuse() {
   Sockets sockets; Connection c(fortis::base::FileDescriptor(sockets.Take()), "peer", nullptr); Require(c.Start() && !c.Start(), "start exactly once");
   Require((fcntl(c.fd, F_GETFL, 0) & O_NONBLOCK) != 0, "nonblocking socket");
-  char bytes[16]; Require(Connection::Receive(&c, reinterpret_cast<unsigned char*>(bytes), sizeof(bytes)) == MBEDTLS_ERR_SSL_WANT_READ, "empty socket wants read");
+  char bytes[16]; Require(Connection::Receive(&c, reinterpret_cast<unsigned char*>(bytes), sizeof(bytes)) == fortis::crypto::tls::kWantRead, "empty socket wants read");
   head(c, "firstNEXT"); c.frame_size = 5;
   Require(c.Read(bytes, 2) == 2 && std::string(bytes, 2) == "fi", "partial borrowed read");
   Require(c.Read(bytes, sizeof(bytes)) == 3 && std::string(bytes, 3) == "rst" && c.Read(bytes, sizeof(bytes)) == 0, "reader cannot consume pipelined next frame");

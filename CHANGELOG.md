@@ -9,6 +9,10 @@ built from.
 
 ### Added
 
+- Direct HTTPS can serve a second configured IPv4 address when the IP
+  certificate covers both addresses. The configured DNS hostname can
+  continue to use its own certificate.
+
 - **Sandbox service.** The node rents out sandboxes:
   `POST /api/v1/sandbox/sandboxes` creates one, the owner uploads
   applications with `PUT .../applications/APP`, and every path below
@@ -49,6 +53,9 @@ built from.
   the millisecond and are read back from the form the wallet sends.
 
 ### Changed
+
+- Inbound HTTPS requires TLS 1.3 and prefers `X25519MLKEM768` with
+  classical key exchange available for TLS 1.3 clients.
 
 The node no longer reproduces any behaviour of the JavaScript server it was
 ported from. Three rules that a client or a provider integration can observe
