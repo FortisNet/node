@@ -80,7 +80,8 @@ failures. The results use no production suppression and no failure baseline.
   is closed.
 - An ephemeral CA generated in C++, with independent DNS and IP keys and
   certificates: valid, wrong SAN, wrong key, wrong trust root, expired, not
-  yet valid and client-only EKU; TLS 1.2 and 1.3; SNI case handling and
+  yet valid and client-only EKU; TLS 1.2 rejection and TLS 1.3 success; hybrid
+  key exchange with classical fallback; SNI case handling and
   unknown names; HTTP/1.1 ALPN.
 - Atomic certificate reload, bounded retained generations, retry after old
   references are released, live SIGHUP reload and cross-thread shutdown.

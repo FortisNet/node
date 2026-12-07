@@ -115,7 +115,8 @@
     },
     "crypto": {
       "public": [
-        "crypto/fortis_mbedtls_config.h"
+        "crypto/fortis_mbedtls_config.h",
+        "crypto/inbound_tls.h"
       ],
       "private": []
     },

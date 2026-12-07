@@ -165,11 +165,12 @@ def compile_lines() -> dict[str, list[str]]:
             die(f"make {' '.join(args)} failed: {out.stderr.strip()[-400:]}")
         return out.stdout
     stamp = make("-s", "print-mbedtls-stamp").strip()
+    openssl = make("-s", "print-openssl-stamp").strip()
     # The test recipe, plus the test programs it does not run that have a rule.
     makefile = (PROJECT / "Makefile").read_text()
     extra = [f"build/{p.stem}" for p in sorted((PROJECT / "tests").glob("*.cpp"))
              if re.search(rf"^build/{re.escape(p.stem)}:", makefile, re.M)]
-    dry = make("-n", "-B", "-o", stamp, "-o", ".deps/mbedtls-3.6.7/library/Makefile", "test", *extra)
+    dry = make("-n", "-B", "-o", stamp, "-o", ".deps/mbedtls-3.6.7/library/Makefile", "-o", openssl, "test", *extra)
     found: dict[str, tuple[bool, list[str]]] = {}
     for line in dry.splitlines():
         try:
@@ -239,6 +240,7 @@ def tidy(files: list[str], lines_file: str | None = None) -> int:
         return 0
     if not (PROJECT / ".deps/mbedtls-3.6.7/include").is_dir():
         subprocess.run(["./scripts/fetch-mbedtls.sh"], cwd=PROJECT, check=True)
+    subprocess.run(["make", "-s", "prepare-inbound-tls"], cwd=PROJECT, check=True)
     flags = subprocess.run(["make", "-s", "print-compile-flags"], cwd=PROJECT, capture_output=True, text=True)
     if flags.returncode != 0:
         die(f"make print-compile-flags failed: {flags.stderr.strip()}")

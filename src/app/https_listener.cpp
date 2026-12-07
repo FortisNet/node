@@ -9,7 +9,7 @@ uint64_t now_ms() {
   return static_cast<uint64_t>(now.tv_sec) * 1000 + static_cast<uint64_t>(now.tv_nsec) / 1000000;
 }
 int random_bytes(void*, unsigned char* bytes, size_t length) {
-  return psa_generate_random(bytes, length) == PSA_SUCCESS ? 0 : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+  return psa_generate_random(bytes, length) == PSA_SUCCESS ? 0 : crypto::tls::kIoError;
 }
 bool nonblocking(int fd) {
   const int flags = fcntl(fd, F_GETFL, 0);
@@ -55,15 +55,9 @@ bool read_file(int directory, const char* name, bool secret, std::vector<unsigne
   bytes.back() = 0;
   return true;
 }
-Certificate::Certificate() {
-  mbedtls_x509_crt_init(&chain);
-  mbedtls_pk_init(&key);
-}
+Certificate::Certificate() { mbedtls_x509_crt_init(&chain); }
 
-Certificate::~Certificate() {
-  mbedtls_pk_free(&key);
-  mbedtls_x509_crt_free(&chain);
-}
+Certificate::~Certificate() { mbedtls_x509_crt_free(&chain); }
 
 bool Certificate::Load(int directory, const char* cert_name, const char* key_name, mbedtls_x509_crt& trust,
                        const char* hostname) {
@@ -74,29 +68,33 @@ bool Certificate::Load(int directory, const char* cert_name, const char* key_nam
     mbedtls_platform_zeroize(pem.data(), pem.size());
     return false;
   }
-  const int result = mbedtls_pk_parse_key(&key, pem.data(), pem.size(), nullptr, 0, random_bytes, nullptr);
-  mbedtls_platform_zeroize(pem.data(), pem.size());
+  mbedtls_pk_context key;
+  mbedtls_pk_init(&key);
+  std::unique_ptr<mbedtls_pk_context, decltype(&mbedtls_pk_free)> key_owner(&key, mbedtls_pk_free);
   uint32_t flags = 0;
-  return result == 0 && mbedtls_pk_check_pair(&chain.pk, &key, random_bytes, nullptr) == 0 &&
-         mbedtls_x509_crt_verify(&chain, &trust, nullptr, hostname, &flags, nullptr, nullptr) == 0 && flags == 0 &&
-         mbedtls_x509_crt_check_extended_key_usage(&chain, MBEDTLS_OID_SERVER_AUTH,
-                                                   MBEDTLS_OID_SIZE(MBEDTLS_OID_SERVER_AUTH)) == 0;
+  const bool valid = mbedtls_pk_parse_key(&key, pem.data(), pem.size(), nullptr, 0, random_bytes, nullptr) == 0 &&
+                     mbedtls_pk_check_pair(&chain.pk, &key, random_bytes, nullptr) == 0 &&
+                     mbedtls_x509_crt_verify(&chain, &trust, nullptr, hostname, &flags, nullptr, nullptr) == 0 &&
+                     flags == 0 &&
+                     mbedtls_x509_crt_check_extended_key_usage(&chain, MBEDTLS_OID_SERVER_AUTH,
+                                                               MBEDTLS_OID_SIZE(MBEDTLS_OID_SERVER_AUTH)) == 0;
+  if (valid) server = crypto::tls::MakeServer(chain, {reinterpret_cast<const char*>(pem.data()), pem.size() - 1});
+  mbedtls_platform_zeroize(pem.data(), pem.size());
+  return server != nullptr;
 }
 
-TlsConfiguration::TlsConfiguration() { mbedtls_ssl_config_init(&config); }
-
-TlsConfiguration::~TlsConfiguration() { mbedtls_ssl_config_free(&config); }
-
-int TlsConfiguration::Sni(void* opaque, mbedtls_ssl_context* ssl, const unsigned char* name, size_t length) {
-  auto& self = *static_cast<TlsConfiguration*>(opaque);
-  Certificate* certificate = nullptr;
-  const std::string_view server_name(reinterpret_cast<const char*>(name), length);
-  if (!self.domain_name.empty() && length == self.domain_name.size() &&
-      strncasecmp(reinterpret_cast<const char*>(name), self.domain_name.c_str(), length) == 0)
-    certificate = &self.domain;
-  else if (server_name == self.ip_name || (!self.additional_ip.empty() && server_name == self.additional_ip))
-    certificate = &self.ip;
-  return certificate ? mbedtls_ssl_set_hs_own_cert(ssl, &certificate->chain, &certificate->key) : -1;
+int TlsConfiguration::Sni(SSL* ssl, int* alert, void* opaque) {
+  const auto& self = *static_cast<TlsConfiguration*>(opaque);
+  const char* name = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+  if (!name) return SSL_TLSEXT_ERR_OK;
+  if (!self.domain_name.empty() && strcasecmp(name, self.domain_name.c_str()) == 0) {
+    if (SSL_set_SSL_CTX(ssl, self.domain.server.get())) return SSL_TLSEXT_ERR_OK;
+    *alert = SSL_AD_INTERNAL_ERROR;
+    return SSL_TLSEXT_ERR_ALERT_FATAL;
+  }
+  if (name == self.ip_name || (!self.additional_ip.empty() && name == self.additional_ip)) return SSL_TLSEXT_ERR_OK;
+  *alert = SSL_AD_UNRECOGNIZED_NAME;
+  return SSL_TLSEXT_ERR_ALERT_FATAL;
 }
 
 bool TlsConfiguration::Load(const std::string& directory, const std::string& hostname, const std::string& address,
@@ -117,39 +115,14 @@ bool TlsConfiguration::Load(const std::string& directory, const std::string& hos
       (hostname.empty() || domain.Load(generation, "domain.pem", "domain.key", trust, hostname.c_str())) &&
       ip.Load(generation, "ip.pem", "ip.key", trust, address.c_str());
 
-  if (!valid || mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
-                                            MBEDTLS_SSL_PRESET_DEFAULT) != 0)
-    return false;
+  if (!valid) return false;
   uint32_t flags = 0;
   if (!additional_address.empty() &&
       mbedtls_x509_crt_verify(&ip.chain, &trust, nullptr, additional_address.c_str(), &flags, nullptr, nullptr) == 0 &&
       flags == 0)
     additional_ip = additional_address;
-  mbedtls_ssl_conf_rng(&config, random_bytes, nullptr);
-  mbedtls_ssl_conf_min_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_2);
-  // Forward-secret AEAD suites only; retain both RSA and ECDSA certificates.
-  static const int suites[] = {MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
-                               MBEDTLS_TLS1_3_AES_256_GCM_SHA384,
-                               MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,
-                               MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-                               MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-                               MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-                               MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-                               MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-                               MBEDTLS_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-                               0};
-  mbedtls_ssl_conf_ciphersuites(&config, suites);
-#if defined(MBEDTLS_SSL_RENEGOTIATION)
-  mbedtls_ssl_conf_renegotiation(&config, MBEDTLS_SSL_RENEGOTIATION_DISABLED);
-#endif
-  mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_NONE);
-  mbedtls_ssl_conf_session_tickets(&config, MBEDTLS_SSL_SESSION_TICKETS_DISABLED);
-  static const char* protocols[] = {"http/1.1", nullptr};
-  if (mbedtls_ssl_conf_alpn_protocols(&config, protocols) != 0 ||
-      mbedtls_ssl_conf_own_cert(&config, &ip.chain, &ip.key) != 0)
-    return false;
-  mbedtls_ssl_conf_sni(&config, Sni, this);
-  return true;
+  return SSL_CTX_set_tlsext_servername_callback(ip.server.get(), Sni) == 1 &&
+         SSL_CTX_set_tlsext_servername_arg(ip.server.get(), this) == 1;
 }
 
 bool CompletionWake::Open() {
@@ -190,14 +163,11 @@ Connection::Connection(base::FileDescriptor socket, std::string address, std::sh
       completion_fd(completion),
       peer(std::move(address)),
       configuration(std::move(tls)),
-      encrypted(configuration != nullptr) {
-  mbedtls_ssl_init(&ssl);
-}
+      encrypted(configuration != nullptr) {}
 
 Connection::~Connection() {
   if (registered) http::RegisterHttpTransport(fd, nullptr);
-  if (encrypted && written && mbedtls_ssl_is_handshake_over(&ssl)) (void)mbedtls_ssl_close_notify(&ssl);
-  mbedtls_ssl_free(&ssl);
+  if (ssl && written && SSL_is_init_finished(ssl.get())) (void)SSL_shutdown(ssl.get());
 }
 
 int Connection::Send(void* opaque, const unsigned char* bytes, size_t length) {
@@ -208,16 +178,14 @@ int Connection::Send(void* opaque, const unsigned char* bytes, size_t length) {
 #endif
   const ssize_t count = send(self.fd, bytes, length, flags);
   if (count >= 0) return static_cast<int>(count);
-  return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_WRITE
-                                                                   : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+  return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK ? crypto::tls::kWantWrite : crypto::tls::kIoError;
 }
 
 int Connection::Receive(void* opaque, unsigned char* bytes, size_t length) {
   const auto& self = *static_cast<Connection*>(opaque);
   const ssize_t count = recv(self.fd, bytes, length, 0);
   if (count >= 0) return static_cast<int>(count);
-  return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_READ
-                                                                   : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+  return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK ? crypto::tls::kWantRead : crypto::tls::kIoError;
 }
 
 bool Connection::Start() {
@@ -232,8 +200,8 @@ bool Connection::Start() {
 }
 
 bool Connection::BeginHandshake() {
-  if (mbedtls_ssl_setup(&ssl, &configuration->config) != 0) return false;
-  mbedtls_ssl_set_bio(&ssl, this, Send, Receive, nullptr);
+  ssl = crypto::tls::Accept(configuration->ip.server.get(), fd);
+  if (!ssl) return false;
   phase = Phase::Handshake;
   return true;
 }
@@ -251,16 +219,16 @@ bool Connection::Write(const char* bytes, size_t length, const timespec& limit) 
     const uint64_t now = now_ms();
     if (now >= end) return false;
     const size_t portion = std::min(length, static_cast<size_t>(16384));
-    const int result = encrypted ? mbedtls_ssl_write(&ssl, reinterpret_cast<const unsigned char*>(bytes), portion)
+    const int result = encrypted ? crypto::tls::Write(ssl.get(), bytes, portion)
                                  : Send(this, reinterpret_cast<const unsigned char*>(bytes), portion);
     if (result > 0) {
       bytes += result;
       length -= static_cast<size_t>(result);
       continue;
     }
-    if (result != MBEDTLS_ERR_SSL_WANT_READ && result != MBEDTLS_ERR_SSL_WANT_WRITE) return false;
+    if (result != crypto::tls::kWantRead && result != crypto::tls::kWantWrite) return false;
     if (reactor_response) return false;  // No slow reader may pin ingress/health.
-    pollfd socket{fd, static_cast<short>(result == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT), 0};
+    pollfd socket{fd, static_cast<short>(result == crypto::tls::kWantRead ? POLLIN : POLLOUT), 0};
     const int ready = poll(&socket, 1, static_cast<int>(std::min(end - now, uint64_t{100})));
     if (ready < 0 && errno != EINTR) return false;
     if (socket.revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
@@ -287,7 +255,7 @@ bool Connection::HasBufferedInput() const {
   if (!head_size &&
       std::search(input.begin(), input.end(), std::begin("\r\n\r\n"), std::end("\r\n\r\n") - 1) != input.end())
     return true;
-  return encrypted && mbedtls_ssl_get_bytes_avail(&ssl) > 0;
+  return ssl && SSL_pending(ssl.get()) > 0;
 }
 
 void Connection::Reset(uint64_t now) {
@@ -562,12 +530,12 @@ void Ingress::Dispatch(Connection& connection) {
 
 void Ingress::Advance(Connection& connection) {
   if (connection.phase == Phase::Handshake) {
-    const int result = mbedtls_ssl_handshake(&connection.ssl);
-    if (result == MBEDTLS_ERR_SSL_WANT_READ || result == MBEDTLS_ERR_SSL_WANT_WRITE) {
-      connection.events = result == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT;
+    const int result = crypto::tls::Handshake(connection.ssl.get());
+    if (result == crypto::tls::kWantRead || result == crypto::tls::kWantWrite) {
+      connection.events = result == crypto::tls::kWantRead ? POLLIN : POLLOUT;
       return;
     }
-    if (result != 0) {
+    if (result != 1) {
       ++handshake_failures;
       connection.keep_alive = false;
       connection.Finish();
@@ -598,10 +566,10 @@ void Ingress::Advance(Connection& connection) {
                                                   : http::kHttpMaxHeaderBytes - connection.input.size();
     unsigned char bytes[4096];
     const size_t wanted = std::min(capacity, sizeof(bytes));
-    const int count = connection.encrypted ? mbedtls_ssl_read(&connection.ssl, bytes, wanted)
+    const int count = connection.encrypted ? crypto::tls::Read(connection.ssl.get(), bytes, wanted)
                                            : Connection::Receive(&connection, bytes, wanted);
-    if (count == MBEDTLS_ERR_SSL_WANT_READ || count == MBEDTLS_ERR_SSL_WANT_WRITE) {
-      connection.events = count == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT;
+    if (count == crypto::tls::kWantRead || count == crypto::tls::kWantWrite) {
+      connection.events = count == crypto::tls::kWantRead ? POLLIN : POLLOUT;
       return;
     }
     if (count <= 0) {
