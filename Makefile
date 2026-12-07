@@ -100,8 +100,9 @@ OPENSSL_SOURCE := .deps/openssl-$(OPENSSL_VERSION)
 OPENSSL_BUILD := $(OPENSSL_SOURCE)-build
 OPENSSL_LIBS := $(addprefix $(OPENSSL_BUILD)/,libssl.a libcrypto.a)
 INBOUND_TLS_LIBS = $(MBEDTLS_LIBS) $(OPENSSL_LIBS)
+OPENSSL_CONFIGURE_CC ?= $(CC)
 OPENSSL_CFLAGS = -O2 $(FORTIS_DEPENDENCY_CFLAGS)
-OPENSSL_STAMP := $(OPENSSL_BUILD)/.built-$(firstword $(shell printf '%s' '$(NATIVE_BUILD_PLATFORM) $(CC) $(FORTIS_DEPENDENCY_CFLAGS)' | cksum))
+OPENSSL_STAMP := $(OPENSSL_BUILD)/.built-$(firstword $(shell printf '%s' '$(NATIVE_BUILD_PLATFORM) $(CC) $(OPENSSL_CONFIGURE_CC) $(OPENSSL_CFLAGS)' | cksum))
 CPPFLAGS += -I$(OPENSSL_BUILD)/include -I$(OPENSSL_SOURCE)/include
 # Order-only prerequisites of every compile: the Mbed TLS headers must be
 # unpacked first. Their content is tracked through the .d files like any
@@ -116,8 +117,8 @@ $(OPENSSL_STAMP): $(OPENSSL_ARCHIVE) scripts/fetch-openssl.sh
 	rm -rf $(OPENSSL_SOURCE) $(OPENSSL_BUILD)
 	tar -xzf $(OPENSSL_ARCHIVE) -C .deps
 	mkdir -p $(OPENSSL_BUILD)
-	cd $(OPENSSL_BUILD) && CC="$(CC)" CFLAGS="$(OPENSSL_CFLAGS)" perl ../openssl-$(OPENSSL_VERSION)/Configure no-shared no-module no-dso no-tests no-apps no-docs
-	$(MAKE) -C $(OPENSSL_BUILD) CFLAGS="$(OPENSSL_CFLAGS)" build_libs
+	cd $(OPENSSL_BUILD) && CC="$(OPENSSL_CONFIGURE_CC)" CFLAGS="$(OPENSSL_CFLAGS)" perl ../openssl-$(OPENSSL_VERSION)/Configure no-shared no-module no-dso no-tests no-apps no-docs
+	$(MAKE) -C $(OPENSSL_BUILD) CC="$(CC)" CFLAGS="$(OPENSSL_CFLAGS)" build_libs
 	touch $@
 
 $(OPENSSL_LIBS): $(OPENSSL_STAMP)

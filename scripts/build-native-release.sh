@@ -47,7 +47,9 @@ docker run --rm --platform "$platform" -v "$volume:/work" \
     hardening_cxx=$(make -s -f scripts/native_hardening.mk cxx)
     hardening_asm=$(make -s -f scripts/native_hardening.mk asm)
     hardening_link=$(make -s -f scripts/native_hardening.mk link)
-    make -j"$FORTIS_BUILD_JOBS" CXX="python3 /work/scripts/compiler_audit.py /output/compiler-commands.jsonl g++" CC="python3 /work/scripts/compiler_audit.py /output/compiler-commands.jsonl gcc" \
+    # Configure probes assembler capabilities with disposable inputs. Audit
+    # the actual library build and production link with the compiler wrappers.
+    make -j"$FORTIS_BUILD_JOBS" OPENSSL_CONFIGURE_CC=gcc CXX="python3 /work/scripts/compiler_audit.py /output/compiler-commands.jsonl g++" CC="python3 /work/scripts/compiler_audit.py /output/compiler-commands.jsonl gcc" \
       FORTIS_DEPENDENCY_CFLAGS="$hardening_c" FORTIS_DEPENDENCY_ASFLAGS="$hardening_asm" \
       CXXFLAGS="-Os -std=c++23 -fno-rtti -ffp-contract=off -flto -fstack-usage -fcallgraph-info=su -ffunction-sections -fdata-sections $hardening_cxx $hardening_link -Wl,--gc-sections -Wl,-z,stack-size=2097152 -Wall -Wextra -Wpedantic -Werror -Wformat=2 -Wundef -Wcast-align -Woverloaded-virtual -Wnon-virtual-dtor" \
       CFLAGS="-Os -std=c11 $hardening_c -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror" build/fortis_node build/spot_provider_owner_test
