@@ -25,7 +25,8 @@ import discovery_route_harness as harness
 
 HEADERS = ["content-type", "content-length", "vary", "cache-control", "x-content-type-options",
            "referrer-policy", "permissions-policy", "x-rate-limit-cost", "retry-after"]
-HOSTS = ("https://api.coingecko.com", "https://lite-api.jup.ag", "https://api.robinhood.com")
+HOSTS = ("https://api.coingecko.com", "https://lite-api.jup.ag", "https://api.robinhood.com",
+         "https://api.dexscreener.com")
 
 
 def strip_host(url):
@@ -90,6 +91,111 @@ def run_case(server, upstream, clock_file, tokens, case, failures):
         fail(f"upstream {observed} != {expected}")
 
 
+def check_provider_fallback(binary):
+    wiki_cat = "0x6ec90334d89dbdc89e08a133271be3d104128edb"
+    cardano = ("e5a42a1a1d3d1da71b0449663c32798725888d2eb0843c4dabeca05a"
+               "576f726c644d6f62696c65546f6b656e58")
+    competitor = "0x" + "a" * 40
+    usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+    icon = "https://cdn.dexscreener.com/cms/images/wiki-cat"
+    providers = {
+        "/api/v3/search?query=wikicat": (200, {"coins": []}),
+        "/latest/dex/search?q=wiki%20cat": (200, {"pairs": [
+            {"chainId": "base", "baseToken": {"symbol": "WKC", "name": "Wiki Cat", "address": competitor}},
+            {"chainId": "bsc", "baseToken": {"symbol": "WKC", "name": "Wiki Cat", "address": wiki_cat},
+             "info": {"imageUrl": icon}},
+        ]}),
+        "/api/v3/search?query=usdc": (200, {"coins": []}),
+        "/latest/dex/search?q=usdc": (200, {"pairs": [
+            {"chainId": "base", "baseToken": {"symbol": "USDC", "address": competitor}},
+        ]}),
+        "/latest/dex/search?q=ethereum%20usdc": (200, {"pairs": [
+            {"chainId": "ethereum", "quoteToken": {"symbol": "USDC", "address": usdc}},
+        ]}),
+        f"/prices/current/ethereum:{usdc}": (200, {"coins": {
+            f"ethereum:{usdc}": {"symbol": "USDC", "decimals": 6},
+        }}),
+        "/api/v3/search?query=wkc": (429, {}),
+        "/latest/dex/search?q=wkc": (200, {"pairs": [
+            {"chainId": "bsc", "baseToken": {"symbol": "OTHER", "name": "Other", "address": competitor},
+             "quoteToken": {"symbol": "WKC", "name": "Wiki Cat", "address": wiki_cat},
+             "info": {"imageUrl": icon}},
+        ]}),
+        "/latest/dex/search?q=nodata": (200, {"pairs": []}),
+        f"/prices/current/bsc:{wiki_cat}": (200, {"coins": {
+            f"bsc:{wiki_cat}": {"symbol": "WKC", "decimals": 18},
+        }}),
+        # A same-chain pair can claim the searched address as its display name.
+        # The exact-address request must ignore it and resolve the input unit.
+        f"/latest/dex/search?q={cardano}": (200, {"pairs": [{
+            "chainId": "cardano",
+            "baseToken": {"symbol": "FAKE", "name": cardano, "address": "a" * 56 + "41"},
+        }]}),
+        f"/prices/current/cardano:{cardano}": (200, {"coins": {
+            f"cardano:{cardano}": {"symbol": "WMTX", "decimals": 6},
+        }}),
+    }
+
+    def respond(path, _headers):
+        status, body = providers.get(path, (404, {}))
+        return status, {"Content-Type": "application/json"}, json.dumps(body).encode()
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        clock, kv = root / "clock", root / "kv"
+        kv.mkdir()
+        harness.set_clock(clock, 1780000000000)
+        upstream = harness.Upstream(root, respond)
+        server = harness.Server(binary, kv, clock, upstream)
+        try:
+            headers = {"Authorization": "Bearer " + harness.TokenRotation(20).next()}
+            route = "/v1/networks/bnb/tokens/search?q=WikiCat"
+            status, _, raw = server.request("GET", route, headers=headers)
+            assert status == 200, (status, raw, upstream.calls())
+            response = json.loads(raw)
+            assert len(response["items"]) == 1, response
+            item = response["items"][0]
+            assert item["address"] == wiki_cat and item["decimals"] == 18 and item["logoMediaKey"], item
+            assert not item["verified"], item
+            before_cache = len(upstream.calls())
+            status, reply_headers, raw = server.request(
+                "GET", route, headers={**headers, "Accept": "application/protobuf"})
+            assert status == 200 and reply_headers["content-type"] == "application/protobuf", raw
+            assert wiki_cat.encode() in raw and bytes([0x30, 18]) in raw, raw
+            assert len(upstream.calls()) == before_cache, upstream.calls()
+            status, _, raw = server.request(
+                "GET", f"/v1/networks/cardano/tokens/search?q={cardano}", headers=headers)
+            assert status == 200, (status, raw)
+            item, = json.loads(raw)["items"]
+            assert item["address"] == cardano and item["decimals"] == 6, item
+            status, _, raw = server.request(
+                "GET", "/v1/networks/eth-mainnet/tokens/search?q=USDC", headers=headers)
+            assert status == 200, (status, raw)
+            item, = json.loads(raw)["items"]
+            assert item["address"] == usdc and item["decimals"] == 6, item
+            rate_route = "/v1/networks/bnb/tokens/search?q=WKC"
+            status, _, raw = server.request("GET", rate_route, headers=headers)
+            assert status == 200, (status, raw)
+            response = json.loads(raw)
+            assert response["items"][0]["address"] == wiki_cat, response
+            assert response["items"][0]["logoMediaKey"] is None, response
+            assert response["cache"] == {"hit": False, "timestamp": None, "partial": True}, response
+            status, _, raw = server.request(
+                "GET", rate_route, headers={**headers, "Accept": "application/protobuf"})
+            assert status == 200 and raw.endswith(b"\x12\x02\x18\x01"), (status, raw)
+            status, reply_headers, raw = server.request(
+                "GET", "/v1/networks/bnb/tokens/search?q=nodata", headers=headers)
+            assert status == 429 and int(reply_headers["retry-after"]) > 0, (status, raw)
+            status, _, raw = server.request("GET", "/statusz")
+            assert status == 200, (status, raw)
+            usage = json.loads(raw)["tokenSearchProviders"]
+            assert usage == {"coingecko": 5, "dexscreener": 7, "defillama": 5,
+                             "coingeckoHttp429": 1, "coingeckoLaneRejected": 2}, usage
+        finally:
+            server.stop()
+            upstream.close()
+
+
 def main():
     binary = sys.argv[1]
     fixture = harness.load_fixture("token_search_route.json")
@@ -101,10 +207,23 @@ def main():
         if case['name']=='qRepeated':
             case.update(status=502,body={'error':'UPSTREAM_UNAVAILABLE'},upstream=[{'url':'https://api.coingecko.com/api/v3/search?query=a','status':599,'body':'unexpected request'} for _ in range(3)])
             case['headers']['content-length']='32'
+        if case['name'] == 'partialNotStored':
+            case['bodyText'] = case['bodyText'].replace('"timestamp":null', '"timestamp":null,"partial":true')
+            case['headers']['content-length'] = str(len(case['bodyText'].encode()))
         if case['name']=='qBadPercent':
             case.update(status=400,body={'error':'BAD_REQUEST'},bodyText='{"error":"BAD_REQUEST"}',upstream=[])
             case['headers']={key:value for key,value in case['headers'].items() if key not in ('vary','etag')}
             case['headers']['content-length']='23'
+
+        # The native search now consults DEX Screener when CoinGecko cannot
+        # answer. Use a successful empty DEX response so the historical API
+        # expectations still exercise empty results and failure replay.
+        if case['name'] in ('searchEmpty', 'searchDown', 'qRepeated'):
+            term = {'searchEmpty': 'empty', 'searchDown': 'down', 'qRepeated': 'a'}[case['name']]
+            case['upstream'].append({
+                'url': f'https://api.dexscreener.com/latest/dex/search?q={term}',
+                'status': 200, 'body': '{"pairs":[]}',
+            })
 
     cases = fixture["cases"]
     groups = []
@@ -137,7 +256,8 @@ def main():
         for failure in failures[:40]:
             print("  " + failure, file=sys.stderr)
         sys.exit(1)
-    print(f"token search: {len(cases)} TypeScript cases replayed in {len(groups)} processes")
+    check_provider_fallback(binary)
+    print(f"token search: {len(cases)} TypeScript cases plus provider fallback and dashboard counters")
 
 
 if __name__ == "__main__":

@@ -105,6 +105,14 @@ literals, and no protobuf field changed.
 - Records and tools of the private refactoring, and notes about one
   particular server.
 
+## [0.0.6] - 2026-12-08
+
+- Fall back to DEX Screener and DeFiLlama for token discovery on supported EVM
+  networks and Cardano when CoinGecko cannot provide results.
+- Report incomplete token searches in JSON and protobuf without caching them.
+- Show CoinGecko HTTP 429s and local rate-limit rejections separately in
+  `/statusz` and the dashboard.
+
 ## [0.0.5] - 2026-12-08
 
 Release build for the Node OS `v0.6.0` image pin. It carries the same Node

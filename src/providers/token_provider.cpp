@@ -783,4 +783,17 @@ bool TokenProviderOwner::StartRedirected(const char* host, const char* port, con
   return impl_->Start();
 }
 
+const char* DexScreenerChainSlug(const char* network_id) {
+  if (!network_id) return nullptr;
+  struct Slug { const char* network; const char* slug; };
+  static constexpr Slug kSlugs[] = {
+      {"eth-mainnet", "ethereum"}, {"bnb", "bsc"}, {"solana", "solana"}, {"cardano", "cardano"},
+      {"base", "base"}, {"polygon", "polygon"}, {"avalanche", "avalanche"}, {"cronos", "cronos"},
+      {"arbitrum", "arbitrum"}, {"optimism", "optimism"}, {"hyperevm", "hyperevm"},
+      {"sei", "seiv2"}, {"flare", "flare"}, {"tron", "tron"},
+  };
+  for (const Slug& s : kSlugs) if (strcmp(s.network, network_id) == 0) return s.slug;
+  return nullptr;
+}
+
 }  // namespace fortis::providers

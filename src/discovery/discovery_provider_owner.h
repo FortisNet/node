@@ -19,7 +19,7 @@ namespace fortis::discovery {
 //  - Jupiter: api.jup.ag with x-api-key, or keyless lite-api.jup.ag ("jupiter");
 //  - Taostats: api.taostats.io with the key as Authorization ("taostats");
 //  - Robinhood stock tokens: api.robinhood.com, keyless ("robinhood-assets").
-enum class DiscoveryUpstream : uint8_t { kCoinGecko, kJupiter, kTaostats, kRobinhood };
+enum class DiscoveryUpstream : uint8_t { kCoinGecko, kJupiter, kTaostats, kRobinhood, kDexScreener, kDefiLlama };
 
 // The outbound transport's path bound.
 constexpr size_t kDiscoveryMaxPathBytes = 8192;

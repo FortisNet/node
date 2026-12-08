@@ -9,6 +9,8 @@
 
 #include "device_enrollment.h"
 #include "ascii_case.h"
+#include "defillama_price.h"
+#include "token_provider.h"
 #include "media_registry.h"
 #include "price_history_batch_codec.h"
 #include "proto_wire.h"
@@ -17,6 +19,8 @@
 #include "threading.h"
 #include "token_ref.h"
 
+#include <algorithm>
+#include <atomic>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -50,7 +54,30 @@ constexpr char kDetailQuery[] =
 
 enum class Source : uint8_t { kNone, kCoinGecko, kJupiter, kRobinhood };
 enum class Detail : uint8_t { kUnread, kPending, kReady, kFailed };
-enum class CallKind : uint8_t { kSearch, kDetail, kJupiter, kRobinhood };
+enum class CallKind : uint8_t { kSearch, kDetail, kJupiter, kRobinhood, kDex, kLlama };
+
+std::atomic<uint64_t> coingecko_reads{0};
+std::atomic<uint64_t> dex_reads{0};
+std::atomic<uint64_t> llama_reads{0};
+std::atomic<uint64_t> coingecko_http_429{0};
+std::atomic<uint64_t> coingecko_lane_rejected{0};
+
+void record_coingecko_result(const DiscoveryProviderResult& result) {
+  if (result.http_status == 429)
+    coingecko_http_429.fetch_add(1, std::memory_order_relaxed);
+  else if (result.lane_rejected)
+    coingecko_lane_rejected.fetch_add(1, std::memory_order_relaxed);
+}
+
+struct DexCandidate {
+  char address[121]{};
+  char key[145]{};
+  char symbol[65]{};
+  char name[257]{};
+  char image[1024]{};
+  double liquidity = 0;
+  bool exact_match = false;
+};
 
 struct Job;
 
@@ -79,6 +106,7 @@ struct Job {
   networks::TokenNetwork network{};
   char query[kQueryBytes]{};
   size_t query_length = 0;
+  char original_query[kQueryBytes]{};
   char cache_key[kKeyBytes]{};
   size_t waiter_count = 0;
   Waiter waiters[kWaiters];
@@ -87,6 +115,14 @@ struct Job {
   char hits[kHits][kCoinIdBytes]{};
   size_t hit_lengths[kHits]{};
   Detail details[kHits]{};
+  Call fallback_call;
+  DiscoveryProviderResult primary_failure;
+  bool primary_failed = false;
+  bool dex_scoped = false;
+  const char* dex_chain = nullptr;
+  size_t candidate_count = 0;
+  DexCandidate candidates[kHits];
+  uint64_t deadline_ms = 0;
 };
 
 struct DetailRefresh {
@@ -413,19 +449,19 @@ void append_items_json(OutBuffer& out, const Item* items, size_t count) {
 }
 
 // JSON.stringify({ items, cache }).
-bool render_json(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of) {
+bool render_json(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of, bool partial = false) {
   out.Text("{\"items\":");
   append_items_json(out, items, count);
   out.Text(",\"cache\":");
-  AppendDiscoveryCacheJson(out, hit, hit ? as_of : -1, false, false);
+  AppendDiscoveryCacheJson(out, hit, hit ? as_of : -1, partial, partial);
   out.Byte('}');
   return out.ok;
 }
 
 bool encode_json(DiscoveryWorkspace* workspace, const Item* items, size_t count, bool hit,
-                 int64_t as_of, http::HttpResponse* response) {
+                 int64_t as_of, http::HttpResponse* response, bool partial = false) {
   OutBuffer out{workspace->json_out, sizeof(workspace->json_out)};
-  if (!render_json(out, items, count, hit, as_of)) return false;
+  if (!render_json(out, items, count, hit, as_of, partial)) return false;
   *response = http::HttpResponse{200, "OK", "application/json; charset=utf-8", workspace->json_out,
                            out.used};
   response->vary_accept = true;
@@ -467,7 +503,8 @@ bool append_proto_item(OutBuffer& out, const Item& item) {
 }
 
 // create(TokenSearchResponseSchema) wire; false when protobuf-es would throw.
-bool render_protobuf(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of) {
+bool render_protobuf(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of,
+                     bool partial = false) {
   for (size_t i = 0; i < count; ++i) {
     OutBuffer measure{};
     if (!append_proto_item(measure, items[i])) return false;
@@ -476,17 +513,17 @@ bool render_protobuf(OutBuffer& out, const Item* items, size_t count, bool hit, 
     append_proto_item(out, items[i]);
   }
   OutBuffer cache{};
-  AppendDiscoveryCacheProto(cache, hit, hit ? as_of : -1, false);
+  AppendDiscoveryCacheProto(cache, hit, hit ? as_of : -1, partial);
   fortis::codec::proto_wire::PutTag(out, 2, 2);
   fortis::codec::proto_wire::PutVarint(out, cache.used);
-  AppendDiscoveryCacheProto(out, hit, hit ? as_of : -1, false);
+  AppendDiscoveryCacheProto(out, hit, hit ? as_of : -1, partial);
   return out.ok;
 }
 
 bool encode_protobuf(DiscoveryWorkspace* workspace, const Item* items, size_t count, bool hit,
-                     int64_t as_of, http::HttpResponse* response) {
+                     int64_t as_of, http::HttpResponse* response, bool partial = false) {
   OutBuffer out{workspace->proto_out, sizeof(workspace->proto_out)};
-  if (!render_protobuf(out, items, count, hit, as_of)) return false;
+  if (!render_protobuf(out, items, count, hit, as_of, partial)) return false;
   *response = http::HttpResponse{200, "OK", "application/protobuf", workspace->proto_out, out.used};
   response->vary_accept = true;
   return true;
@@ -961,8 +998,11 @@ void finish(TokenSearchState* state, Job& job, Item* items, size_t count) {
   DiscoveryCache* cache = workspace->cache;
   count = dedupe(state, items, count);
   size_t length = 0;
-  if (!job.partial && write_record(state, items, count, &length))
-    cache->Write(job.cache_key, kDiscoveryTtlSearch, cache->Now(), state->record, length, nullptr);
+  constexpr DiscoveryCacheTtl kFallbackTtl{30000, 300000};
+  if (!job.partial && write_record(state, items, count, &length)) {
+    const DiscoveryCacheTtl ttl = job.candidate_count ? kFallbackTtl : kDiscoveryTtlSearch;
+    cache->Write(job.cache_key, ttl, cache->Now(), state->record, length, nullptr);
+  }
   // Responses differ by representation only.
   http::HttpResponse json{}, protobuf{};
   bool json_ready = false, protobuf_ready = false, protobuf_failed = false;
@@ -975,12 +1015,12 @@ void finish(TokenSearchState* state, Job& job, Item* items, size_t count) {
     http::HttpResponse response{};
     if (waiter.protobuf) {
       if (!protobuf_ready && !protobuf_failed) {
-        protobuf_failed = !encode_protobuf(workspace, items, count, false, -1, &protobuf);
+        protobuf_failed = !encode_protobuf(workspace, items, count, false, -1, &protobuf, job.partial);
         protobuf_ready = !protobuf_failed;
       }
       response = protobuf_failed ? internal_error() : protobuf;
     } else {
-      if (!json_ready) json_ready = encode_json(workspace, items, count, false, -1, &json);
+      if (!json_ready) json_ready = encode_json(workspace, items, count, false, -1, &json, job.partial);
       response = json_ready ? json : internal_error();
     }
     response.rate_limit_cost = waiter.rate_cost;
@@ -993,15 +1033,17 @@ void fail(TokenSearchState* state, Job& job, const DiscoveryProviderResult& resu
   DiscoveryCache* cache = state->route->workspace->cache;
   const int64_t now = cache->Now();
   job.done = true;
+  const bool rate_limited = result.lane_rejected ||
+      (job.source == Source::kCoinGecko && result.http_status == 429);
   if (job.background) {
-    cache->RecordRevalidateFailure(job.cache_key, now, result.lane_rejected);
+    cache->RecordRevalidateFailure(job.cache_key, now, rate_limited);
     return;
   }
   const uint32_t retry_ms = result.retry_after_ms ? result.retry_after_ms : 2000;
-  const http::HttpResponse response = result.lane_rejected ? DiscoveryRateLimitedResponse(retry_ms)
+  const http::HttpResponse response = rate_limited ? DiscoveryRateLimitedResponse(retry_ms)
                                                      : DiscoveryUpstreamUnavailableResponse();
-  cache->RecordMissFailure(job.cache_key, now, result.lane_rejected,
-      result.lane_rejected ? 429 + 1000 * static_cast<int>(response.retry_after) : 502);
+  cache->RecordMissFailure(job.cache_key, now, rate_limited,
+      rate_limited ? 429 + 1000 * static_cast<int>(response.retry_after) : 502);
   respond(state, job, response);
 }
 
@@ -1014,13 +1056,235 @@ bool submit(TokenSearchState* state, Job& job, Call& call, DiscoveryUpstream ups
   ++job.outstanding;
   uint64_t request_id = 0;
   // HttpClient.json retries a 2xx it cannot parse (three attempts).
-  if (!state->upstream->Submit(upstream, path, DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs,
+  if (!state->upstream->Submit(upstream, path, job.deadline_ms,
                                    false, provider_complete, &call, &request_id, true)) {
     --job.outstanding;
     release(state, &job);
     return false;
   }
+  switch (upstream) {
+    case DiscoveryUpstream::kCoinGecko: coingecko_reads.fetch_add(1, std::memory_order_relaxed); break;
+    case DiscoveryUpstream::kDexScreener: dex_reads.fetch_add(1, std::memory_order_relaxed); break;
+    case DiscoveryUpstream::kDefiLlama: llama_reads.fetch_add(1, std::memory_order_relaxed); break;
+    default: break;
+  }
   return true;
+}
+
+const char* dex_chain_for(const networks::TokenNetwork& network) {
+  if (strcmp(network.family, "evm") != 0 && strcmp(network.family, "cardano") != 0)
+    return nullptr;
+  return providers::DexScreenerChainSlug(network.id);
+}
+
+bool exact_dex_query(DexCandidate& token, const Job& job);
+
+bool start_dex(TokenSearchState* state, Job& job, bool scoped = false) {
+  job.dex_chain = dex_chain_for(job.network);
+  if (!job.dex_chain || memchr(job.query, 0, job.query_length)) return false;
+  DexCandidate exact{};
+  const bool split = !exact_dex_query(exact, job);
+  char phrase[2 * kQueryBytes];
+  size_t length = 0;
+  for (size_t i = 0; i < job.query_length; ++i) {
+    // Preserve word boundaries in names entered as CamelCase while keeping
+    // the same case-insensitive query and cache key for every provider.
+    if (split && i > 0 && i + 1 < job.query_length && job.query[i] != job.original_query[i] &&
+        job.original_query[i - 1] >= 'a' && job.original_query[i - 1] <= 'z' &&
+        job.original_query[i + 1] >= 'a' && job.original_query[i + 1] <= 'z') {
+      phrase[length++] = ' ';
+    }
+    phrase[length++] = job.query[i];
+  }
+  char path[sizeof(phrase) * 3 + 64];
+  OutBuffer out{reinterpret_cast<uint8_t*>(path), sizeof(path) - 1};
+  out.Text("/latest/dex/search?q=");
+  if (scoped) {
+    out.Text(job.dex_chain);
+    out.Text("%20");
+  }
+  append_component(out, phrase, length);
+  if (!out.ok) return false;
+  path[out.used] = 0;
+  job.dex_scoped = scoped;
+  job.fallback_call = {&job, CallKind::kDex, 0};
+  return submit(state, job, job.fallback_call, DiscoveryUpstream::kDexScreener, path);
+}
+
+template <size_t N>
+bool dex_text(const codec::BoundedJsonDocument& doc, uint32_t object, const char* key,
+              char (&text)[N]) {
+  size_t length = 0;
+  const uint32_t value = doc.FindObjectValue(object, key);
+  return value != codec::kBoundedJsonNoToken && doc.DecodeString(value, text, N, &length) &&
+      strlen(text) == length;
+}
+
+void compact_term(const char* value, char* target) {
+  for (const unsigned char* c = reinterpret_cast<const unsigned char*>(value); *c; ++c) {
+    if (*c == ' ' || *c == '_' || *c == '-' || (*c >= 9 && *c <= 13)) continue;
+    *target++ = static_cast<char>(*c >= 'A' && *c <= 'Z' ? *c + ('a' - 'A') : *c);
+  }
+  *target = 0;
+}
+
+bool set_dex_identity(DexCandidate& token, const Job& job, const char* address) {
+  networks::TokenRef ref{};
+  if (!ParseTokenRef(&job.network, address, strlen(address), &ref) || !ref.has_address ||
+      strlen(ref.address) >= sizeof(token.address)) return false;
+  if (ref.kind == networks::TokenRefKind::kCardano) {
+    const int written = snprintf(token.key, sizeof(token.key), "cardano:%s", ref.address);
+    if (written <= 0 || static_cast<size_t>(written) >= sizeof(token.key)) return false;
+  } else if (ref.kind != networks::TokenRefKind::kErc20 ||
+             !providers::DefiLlamaPriceKey(ref.price_id, token.key, sizeof(token.key))) {
+    return false;
+  }
+  memcpy(token.address, ref.address, strlen(ref.address) + 1);
+  return true;
+}
+
+bool exact_dex_query(DexCandidate& token, const Job& job) {
+  char lower[kQueryBytes];
+  return set_dex_identity(token, job, job.query) &&
+      codec::AsciiToLowerCase(job.query, job.query_length, lower, sizeof(lower), nullptr) &&
+      strcmp(token.address, lower) == 0;
+}
+
+bool better_dex_candidate(const DexCandidate& a, const DexCandidate& b) {
+  if (a.exact_match != b.exact_match) return a.exact_match;
+  if (a.liquidity != b.liquidity) return a.liquidity > b.liquidity;
+  return strcmp(a.address, b.address) < 0;
+}
+
+void keep_dex_candidate(Job& job, const DexCandidate& token) {
+  size_t index = 0;
+  for (; index < job.candidate_count; ++index)
+    if (strcmp(job.candidates[index].address, token.address) == 0) break;
+  if (index == job.candidate_count && index == kHits) {
+    index = 0;
+    for (size_t i = 1; i < kHits; ++i)
+      if (better_dex_candidate(job.candidates[index], job.candidates[i])) index = i;
+    if (!better_dex_candidate(token, job.candidates[index])) return;
+    job.candidates[index] = token;
+    return;
+  }
+  if (index == job.candidate_count) {
+    job.candidates[job.candidate_count++] = token;
+    return;
+  }
+  DexCandidate& existing = job.candidates[index];
+  existing.exact_match = existing.exact_match || token.exact_match;
+  if (token.liquidity > existing.liquidity) existing.liquidity = token.liquidity;
+  if (!existing.image[0] && token.image[0]) memcpy(existing.image, token.image, sizeof(existing.image));
+}
+
+bool build_dex(Job& job, const codec::BoundedJsonDocument& doc, bool& has_pairs) {
+  const uint32_t pairs = doc.FindObjectValue(doc.root(), "pairs");
+  if (pairs == codec::kBoundedJsonNoToken || doc.token(pairs)->type != codec::BoundedJsonType::kArray)
+    return false;
+  has_pairs = doc.token(pairs)->first_child != codec::kBoundedJsonNoToken;
+  char query[kQueryBytes];
+  compact_term(job.query, query);
+  if (!query[0]) return true;
+  DexCandidate exact{};
+  const bool exact_query = exact_dex_query(exact, job);
+  for (uint32_t row = doc.token(pairs)->first_child; row != codec::kBoundedJsonNoToken;
+       row = doc.token(row)->next_sibling) {
+    char chain[32];
+    if (!dex_text(doc, row, "chainId", chain) || strcmp(chain, job.dex_chain) != 0) continue;
+    const uint32_t liquidity = doc.FindObjectValue(row, "liquidity");
+    const double amount = liquidity == codec::kBoundedJsonNoToken ? 0 : num(doc, liquidity, "usd");
+    for (const char* side : {"baseToken", "quoteToken"}) {
+      const uint32_t entry = doc.FindObjectValue(row, side);
+      if (entry == codec::kBoundedJsonNoToken) continue;
+      DexCandidate token{};
+      char address[121];
+      if (!dex_text(doc, entry, "address", address) || !set_dex_identity(token, job, address)) continue;
+      if (!dex_text(doc, entry, "symbol", token.symbol)) continue;
+      if (!dex_text(doc, entry, "name", token.name))
+        memcpy(token.name, token.symbol, strlen(token.symbol) + 1);
+      char name[sizeof(token.name)], symbol[sizeof(token.symbol)];
+      compact_term(token.name, name);
+      compact_term(token.symbol, symbol);
+      token.exact_match = exact_query || strcmp(symbol, query) == 0 || strcmp(name, query) == 0;
+      if (exact_query ? strcmp(exact.address, token.address) != 0
+                      : !strstr(name, query) && !strstr(symbol, query)) continue;
+      token.liquidity = amount;
+      if (strcmp(side, "baseToken") == 0) {
+        const uint32_t info = doc.FindObjectValue(row, "info");
+        constexpr char kCdn[] = "https://cdn.dexscreener.com/";
+        if (info == codec::kBoundedJsonNoToken || !dex_text(doc, info, "imageUrl", token.image) ||
+            strncmp(token.image, kCdn, sizeof(kCdn) - 1) != 0) token.image[0] = 0;
+      }
+      keep_dex_candidate(job, token);
+    }
+  }
+  std::sort(job.candidates, job.candidates + job.candidate_count, better_dex_candidate);
+  return true;
+}
+
+bool start_llama(TokenSearchState* state, Job& job) {
+  if (!job.candidate_count) {
+    DexCandidate exact{};
+    if (!exact_dex_query(exact, job)) return false;
+    job.candidates[job.candidate_count++] = exact;
+  }
+  char path[1024];
+  OutBuffer out{reinterpret_cast<uint8_t*>(path), sizeof(path) - 1};
+  out.Text("/prices/current/");
+  for (size_t i = 0; i < job.candidate_count; ++i) {
+    if (i) out.Byte(',');
+    out.Text(job.candidates[i].key);
+  }
+  if (!out.ok) return false;
+  path[out.used] = 0;
+  job.fallback_call = {&job, CallKind::kLlama, 0};
+  return submit(state, job, job.fallback_call, DiscoveryUpstream::kDefiLlama, path);
+}
+
+size_t build_llama(TokenSearchState* state, Job& job, const codec::BoundedJsonDocument& doc) {
+  const uint32_t coins = doc.FindObjectValue(doc.root(), "coins");
+  if (coins == codec::kBoundedJsonNoToken) return 0;
+  state->strings_used = 0;
+  size_t count = 0;
+  for (size_t i = 0; i < job.candidate_count; ++i) {
+    const DexCandidate& token = job.candidates[i];
+    const uint32_t entry = doc.FindObjectValue(coins, token.key);
+    if (entry == codec::kBoundedJsonNoToken) continue;
+    const uint32_t places = doc.FindObjectValue(entry, "decimals");
+    double decimals = 0;
+    if (places == codec::kBoundedJsonNoToken || !doc.Number(places, &decimals) ||
+        decimals < 0 || decimals > 255 || floor(decimals) != decimals) continue;
+    char symbol[65];
+    if (!dex_text(doc, entry, "symbol", symbol) || !symbol[0]) continue;
+    const char* name = token.name[0] ? token.name : symbol;
+    networks::TokenRef ref{};
+    if (!ParseTokenRef(&job.network, token.address, strlen(token.address), &ref)) continue;
+    Item item{};
+    item.network = job.network.id;
+    item.network_length = strlen(item.network);
+    item.token_id_length = strlen(ref.token_id);
+    item.token_id = arena_copy(state, ref.token_id, item.token_id_length);
+    item.address = token.address;
+    item.address_length = strlen(item.address);
+    item.decimals = decimals;
+    if (!item.token_id ||
+        !sanitized(state, symbol, strlen(symbol), true, &item.symbol, &item.symbol_length) ||
+        !sanitized(state, name, strlen(name), false, &item.name, &item.name_length)) continue;
+    char logo[market_view::kMediaKeyChars + 1];
+    if (token.image[0])
+      set_logo(&item, register_logo(state->route->workspace, token.image, strlen(token.image), logo));
+    state->items[count++] = item;
+  }
+  return count;
+}
+
+void finish_fallback(TokenSearchState* state, Job& job, size_t count) {
+  if (!count && job.primary_failed) {
+    fail(state, job, job.primary_failure);
+    return;
+  }
+  finish(state, job, state->items, count);
 }
 
 void build_and_finish(TokenSearchState* state, Job& job) {
@@ -1030,6 +1294,7 @@ void build_and_finish(TokenSearchState* state, Job& job) {
     respond(state, job, internal_error());
     return;
   }
+  if (!count && start_dex(state, job)) return;
   finish(state, job, state->items, count);
 }
 
@@ -1146,6 +1411,7 @@ void start_details(TokenSearchState* state, Job& job) {
           if (!state->upstream->Submit(DiscoveryUpstream::kCoinGecko, refresh->path,
                   DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs, false,
                   detail_refresh_complete, refresh, &id, true)) refresh->used = false;
+          else coingecko_reads.fetch_add(1, std::memory_order_relaxed);
         }
       }
       continue;
@@ -1176,14 +1442,19 @@ void provider_complete(void* opaque, const DiscoveryProviderResult& result,
                   result.http_status >= 200 && result.http_status < 300;
   switch (call->kind) {
     case CallKind::kSearch:
+      record_coingecko_result(result);
       if (!ok || !read_hits(workspace, job, body, length)) {
-        fail(state, job, result);
+        job.primary_failed = true;
+        job.primary_failure = result;
+        job.partial = true;
+        if (!start_dex(state, job)) fail(state, job, result);
         break;
       }
       start_details(state, job);
       if (!job.outstanding) build_and_finish(state, job);
       break;
     case CallKind::kDetail: {
+      record_coingecko_result(result);
       char key[kKeyBytes];
       snprintf(key, sizeof(key), "cgdetail:%s", job.hits[call->hit]);
       if (store_detail(workspace, key, result, body, length)) {
@@ -1194,6 +1465,32 @@ void provider_complete(void* opaque, const DiscoveryProviderResult& result,
         job.partial = true;
       }
       if (!job.outstanding) build_and_finish(state, job);
+      break;
+    }
+    case CallKind::kDex:
+    case CallKind::kLlama: {
+      codec::BoundedJsonDocument document;
+      codec::BoundedJsonError error{};
+      const bool parsed = ok && length &&
+          document.ParseWithLimits(body, length, workspace->tokens, kDiscoveryTokens,
+                                   kDiscoveryTokens, codec::kBoundedJsonMaxExpandedInputBytes, &error);
+      if (call->kind == CallKind::kDex) {
+        bool has_pairs = false;
+        if (!parsed || !build_dex(job, document, has_pairs)) job.partial = true;
+        DexCandidate exact{};
+        if (!job.dex_scoped && has_pairs && !job.candidate_count && !exact_dex_query(exact, job)) {
+          if (start_dex(state, job, true)) break;
+          job.partial = true;
+        }
+        if (!start_llama(state, job)) {
+          if (job.candidate_count) job.partial = true;
+          finish_fallback(state, job, 0);
+        }
+      } else {
+        const size_t count = parsed ? build_llama(state, job, document) : 0;
+        job.partial = job.partial || count < job.candidate_count;
+        finish_fallback(state, job, count);
+      }
       break;
     }
     case CallKind::kJupiter: {
@@ -1244,6 +1541,7 @@ void provider_complete(void* opaque, const DiscoveryProviderResult& result,
 
 void detail_refresh_complete(void* opaque, const DiscoveryProviderResult& result,
                              const unsigned char* body, size_t length) {
+  record_coingecko_result(result);
   auto* refresh = static_cast<DetailRefresh*>(opaque);
   TokenSearchState* state = refresh->owner;
   DiscoveryWorkspace* workspace = state->route->workspace;
@@ -1289,17 +1587,24 @@ void start(TokenSearchState* state, Job& job) {
     return;
   }
   job.source = Source::kCoinGecko;
+  job.dex_chain = dex_chain_for(job.network);
+  DexCandidate exact{};
+  if (job.dex_chain && exact_dex_query(exact, job) && start_dex(state, job)) return;
   job.platform = providers::CoinGeckoPlatformForNetwork(job.network.id);
   if (!job.platform) {
-    finish(state, job, state->items, 0);
+    if (!start_dex(state, job)) finish(state, job, state->items, 0);
     return;
   }
   call.kind = CallKind::kSearch;
   out.Text("/api/v3/search?query=");
   append_component(out, job.query, job.query_length);
   path[out.used] = '\0';
-  if (!out.ok || !submit(state, job, call, DiscoveryUpstream::kCoinGecko, path))
-    fail(state, job, DiscoveryProviderResult{});
+  if (!out.ok || !submit(state, job, call, DiscoveryUpstream::kCoinGecko, path)) {
+    job.primary_failed = true;
+    job.primary_failure = DiscoveryProviderResult{};
+    job.partial = true;
+    if (!start_dex(state, job)) fail(state, job, job.primary_failure);
+  }
 }
 
 Job* acquire_job(TokenSearchState* state) {
@@ -1310,6 +1615,10 @@ Job* acquire_job(TokenSearchState* state) {
     found->owner = state;
     found->used = true; found->references = 1; found->background = false; found->partial = false;
     found->done = false;
+    found->primary_failed = false;
+    found->candidate_count = 0;
+    found->deadline_ms = DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs;
+    found->dex_chain = nullptr;
     found->outstanding = 0; found->waiter_count = 0; found->hit_count = 0;
     for (Detail& detail : found->details) detail = Detail::kUnread;
   }
@@ -1322,7 +1631,8 @@ enum class TermStatus : uint8_t { kOk, kInvalid, kMemory };
 // UTF-16 units; absent, repeated or out of bounds is kInvalid, the bare
 // 400), then the facet's term: trimmed and ASCII lower-cased into `term`
 // (100 units are at most 300 bytes).
-TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* term_length) {
+TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* term_length,
+                      char* original = nullptr) {
   *term_length = 0;
   const auto query = http::query_string::Query::FromTarget(target);
   http::query_string::Component value;
@@ -1342,6 +1652,8 @@ TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* t
             // Cppcheck 2.13 loses this smart owner's typed element; Clang/GCC reject actual void-pointer arithmetic.
             // cppcheck-suppress arithOperationsOnVoidPointer
             fortis::codec::AsciiToLowerCase(memory + begin, end - begin, term, capacity, term_length);
+    // cppcheck-suppress arithOperationsOnVoidPointer
+    if (valid && original) memcpy(original, memory + begin, *term_length);
   }
   memory_storage.reset();
   return valid ? TermStatus::kOk : TermStatus::kInvalid;
@@ -1412,12 +1724,12 @@ TermStatus parse_term(const char* target, char* term, size_t capacity, size_t* t
 // Response (200), JSON.stringify order: {items: [{network, tokenId, address,
 // symbol, name, decimals, verified, holderCount, logoMediaKey}], cache: {hit,
 // timestamp}} — a live read {hit: false, timestamp: null}, a cached one
-// {hit: true, timestamp: asOf}; no `partial` member. Protobuf
+// {hit: true, timestamp: asOf}. Incomplete reads add `partial: true`. Protobuf
 // TokenSearchResponse for an Accept naming application/protobuf
 // (case-insensitive, any list position) with q > 0: proto3 strings ("" not
 // written), decimals an optional uint32, holderCount an optional uint64
 // (absent for null), logoMediaKey optional, cache CacheInfo {hit, timestamp?,
-// partial: false}. A value protobuf-es refuses (a negative decimals, a
+// partial reflects whether an upstream read was incomplete}. A value protobuf-es refuses (a negative decimals, a
 // fractional, negative or >= 2^64 holderCount) answers 500 {"error":
 // "INTERNAL"} — only in protobuf; JSON serves it. `vary: Accept` on every
 // answer the facet completed (200 and that 500, JSON included), never on a
@@ -1479,11 +1791,12 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
   // zod over both inputs (q trimmed 1..100 UTF-16 units, network 1..64),
   // then the facet's term.
   char query[kQueryBytes];
+  char original_query[kQueryBytes];
   size_t query_length = 0;
   char network_id[512];
   const size_t network_length = network_param(request, network_id, sizeof(network_id));
   const TermStatus term = parse_term(request.raw_target ? request.raw_target : "", query, sizeof(query),
-                                     &query_length);
+                                     &query_length, original_query);
   if (term == TermStatus::kMemory) {
     SendDiscoveryJson(client, 500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", head, cost, remaining);
     return;
@@ -1517,7 +1830,8 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
     auto& items = state->items;
     size_t count = 0;
     http::HttpResponse response{};
-    if (read_record(entry.body, entry.body_length, items, &count)) {
+    if (read_record(entry.body, entry.body_length, items, &count) &&
+        (count || entry.state == DiscoveryCacheState::kFresh || !dex_chain_for(network))) {
       const bool encoded = protobuf
           ? encode_protobuf(workspace, items, count, true, entry.as_of_ms, &response)
           : encode_json(workspace, items, count, true, entry.as_of_ms, &response);
@@ -1538,6 +1852,7 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
           // ResolveTokenNetwork points generic ids into the structure itself.
           ResolveTokenNetwork(network_id, network_length, &job->network);
           memcpy(job->query, query, query_length + 1);
+          memcpy(job->original_query, original_query, query_length);
           job->query_length = query_length;
           memcpy(job->cache_key, cache_key, key_length + 1);
           start(state, *job);
@@ -1584,6 +1899,7 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
   if (!joined) {
     ResolveTokenNetwork(network_id, network_length, &job->network);
     memcpy(job->query, query, query_length + 1);
+    memcpy(job->original_query, original_query, query_length);
     job->query_length = query_length;
     memcpy(job->cache_key, cache_key, key_length + 1);
   }
@@ -1607,6 +1923,14 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
 }
 
 }  // namespace
+
+TokenSearchProviderUsage ReadTokenSearchProviderUsage() {
+  return {coingecko_reads.load(std::memory_order_relaxed),
+          dex_reads.load(std::memory_order_relaxed),
+          llama_reads.load(std::memory_order_relaxed),
+          coingecko_http_429.load(std::memory_order_relaxed),
+          coingecko_lane_rejected.load(std::memory_order_relaxed)};
+}
 
 bool SearchCacheKey(const char* network_id, const char* term, size_t term_length, char* out, size_t capacity,
                     size_t* length) {
