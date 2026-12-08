@@ -6,16 +6,6 @@ Numbered releases use the published version as their Git tag.
 
 ## Unreleased
 
-## [0.0.6] - 2026-12-08
-
-- Fall back to DEX Screener and DeFiLlama for token discovery on supported EVM
-  networks and Cardano when CoinGecko cannot provide results.
-- Report incomplete token searches in JSON and protobuf without caching them.
-- Show CoinGecko HTTP 429s and local rate-limit rejections separately in
-  `/statusz` and the dashboard.
-
-## Earlier changes
-
 ### Added
 
 - WireGuard enrollment can return a ready IPv4 exit profile with a default
@@ -114,6 +104,14 @@ literals, and no protobuf field changed.
 - Apple's documentation sample used by one attestation test case.
 - Records and tools of the private refactoring, and notes about one
   particular server.
+
+## [0.0.6] - 2026-12-08
+
+- Fall back to DEX Screener and DeFiLlama for token discovery on supported EVM
+  networks and Cardano when CoinGecko cannot provide results.
+- Report incomplete token searches in JSON and protobuf without caching them.
+- Show CoinGecko HTTP 429s and local rate-limit rejections separately in
+  `/statusz` and the dashboard.
 
 ## [0.0.5] - 2026-12-08
 
