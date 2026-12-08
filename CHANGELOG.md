@@ -1,9 +1,8 @@
 # Changelog
 
 What changed for someone who runs, builds or talks to the node. The format
-follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There are
-no numbered releases yet: a node release is named after the commit it was
-built from.
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Numbered releases use the published version as their Git tag.
 
 ## Unreleased
 
@@ -105,3 +104,8 @@ literals, and no protobuf field changed.
 - Apple's documentation sample used by one attestation test case.
 - Records and tools of the private refactoring, and notes about one
   particular server.
+
+## [0.0.5] - 2026-12-08
+
+Release build for the Node OS `v0.6.0` image pin. It carries the same Node
+runtime sources as `0.0.4`.
