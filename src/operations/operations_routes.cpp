@@ -1461,6 +1461,8 @@ size_t RenderStatusDocument(uint64_t uptime_sec, const int64_t* rss, const int64
   AppendInteger(out, static_cast<int64_t>(search_usage.coingecko_http_429));
   out.Text(",\"coingeckoLaneRejected\":");
   AppendInteger(out, static_cast<int64_t>(search_usage.coingecko_lane_rejected));
+  out.Text(",\"coingeckoSubmitted\":");
+  AppendInteger(out, static_cast<int64_t>(search_usage.coingecko_submitted));
   out.Byte('}');
 
   out.Text(",\"stats\":");

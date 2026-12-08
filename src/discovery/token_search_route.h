@@ -32,14 +32,15 @@ namespace fortis::discovery {
 //    provider failure.
 struct TokenSearchState;
 
-// Provider reads accepted by the discovery owner since the node started.
-// These include detail reads and refreshes. Cache hits alone do not count.
+// Discovery provider activity since the node started, including detail reads and refreshes.
+// coingecko counts reads with an outbound attempt; coingecko_submitted includes local refusals.
 struct TokenSearchProviderUsage {
   uint64_t coingecko;
   uint64_t dexscreener;
   uint64_t defillama;
   uint64_t coingecko_http_429;
   uint64_t coingecko_lane_rejected;
+  uint64_t coingecko_submitted;
 };
 TokenSearchProviderUsage ReadTokenSearchProviderUsage();
 

@@ -61,24 +61,25 @@ bool DefiLlamaPriceKey(std::string_view id, char* output, size_t capacity) {
   const char* chain = nullptr;
   if (parsed.kind == PriceIdKind::kCoinGecko) chain = "coingecko";
   else if (parsed.kind == PriceIdKind::kContract && strcmp(parsed.standard, "erc20") == 0) {
-    const char* platform = CoinGeckoPlatformForNetwork(parsed.network);
-    if (platform) {
-      struct Mapping {
-        const char* platform;
-        const char* chain;
-      };
-      static constexpr Mapping mappings[] = {{"ethereum", "ethereum"},
-                                             {"binance-smart-chain", "bsc"},
-                                             {"arbitrum-one", "arbitrum"},
-                                             {"optimistic-ethereum", "optimism"},
-                                             {"polygon-pos", "polygon"},
-                                             {"avalanche", "avax"},
-                                             {"base", "base"},
-                                             {"cronos", "cronos"},
-                                             {"xdc-network", "xdc"}};
-      for (const auto& mapping : mappings)
-        if (strcmp(platform, mapping.platform) == 0) chain = mapping.chain;
+    struct Mapping {
+      const char* network;
+      const char* evm_id;
+      const char* chain;
+    };
+    static constexpr Mapping mappings[] = {
+        {"eth-mainnet", "1", "ethereum"},   {"bnb", "56", "bsc"},          {"arbitrum", "42161", "arbitrum"},
+        {"optimism", "10", "optimism"},     {"polygon", "137", "polygon"}, {"avalanche", "43114", "avax"},
+        {"base", "8453", "base"},           {"cronos", "25", "cronos"},    {"xdc", "50", "xdc"},
+        {"hyperevm", "999", "hyperliquid"}, {"sei", "1329", "sei"},        {"flare", "14", "flare"},
+    };
+    std::string_view network(parsed.network);
+    const bool numeric = network.starts_with("eip155:");
+    if (numeric) {
+      network.remove_prefix(7);
+      while (network.size() > 1 && network.front() == '0') network.remove_prefix(1);
     }
+    for (const auto& mapping : mappings)
+      if (network == (numeric ? mapping.evm_id : mapping.network)) chain = mapping.chain;
   }
   if (!chain) return false;
   const int written = snprintf(output, capacity, "%s:%s", chain,

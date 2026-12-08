@@ -14,9 +14,11 @@ message TokenSearchItem {
   bool verified = 7;
   optional uint64 holder_count = 8;
   optional string logo_media_key = 9;
+  bool deprecated = 10;
 }
 
 message TokenSearchResponse {
   repeated TokenSearchItem items = 1;
   CacheInfo cache = 2;
+  bool dex_screener_complete = 3;
 }

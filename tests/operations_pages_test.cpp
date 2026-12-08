@@ -244,7 +244,7 @@ void check_status_document() {
            "{\"ok\":true,\"version\":\"%s\",\"node\":\"native-cpp\",\"uptimeSec\":65,"
            "\"memory\":{\"rss\":123,\"heapUsed\":456},\"cpu\":{\"percent\":null},\"disk\":null,"
            "\"tokenSearchProviders\":{\"coingecko\":0,\"dexscreener\":0,\"defillama\":0,"
-           "\"coingeckoHttp429\":0,\"coingeckoLaneRejected\":0},"
+           "\"coingeckoHttp429\":0,\"coingeckoLaneRejected\":0,\"coingeckoSubmitted\":0},"
            "\"stats\":{\"window5m\":{}}}",
            kOperationsPackageVersion);
   assert(strcmp(output, expected) == 0);

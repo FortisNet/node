@@ -847,7 +847,8 @@ paths:
                     type: object
                     description: Native token-search provider submissions and rate-limit outcomes since process start.
                     properties:
-                      coingecko: { type: integer, minimum: 0 }
+                      coingecko: { type: integer, minimum: 0, description: CoinGecko reads with an outbound attempt. }
+                      coingeckoSubmitted: { type: integer, minimum: 0, description: All CoinGecko submissions including local refusals. }
                       dexscreener: { type: integer, minimum: 0 }
                       defillama: { type: integer, minimum: 0 }
                       coingeckoHttp429: { type: integer, minimum: 0, description: Responses with HTTP 429 from CoinGecko. }
@@ -4759,6 +4760,7 @@ components:
         verified: { type: boolean }
         holderCount: { type: integer, minimum: 0, nullable: true }
         logoMediaKey: { type: string, nullable: true, pattern: '^[0-9a-f]{32}$' }
+        deprecated: { type: boolean, description: The contract's issuer has deprecated this deployment. }
     TokenSearchResponse:
       type: object
       description: >-
@@ -4771,6 +4773,7 @@ components:
           maxItems: 20
           items: { $ref: '#/components/schemas/TokenSearchItem' }
         cache: { $ref: '#/components/schemas/CacheInfo' }
+        dexScreenerComplete: { type: boolean, description: The DEX fallback finished and a duplicate DEX search is unnecessary. }
     IntelligenceMessage:
       type: object
       required: [id, role, body, createdAt]

@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstring>
 #include <string>
+#include <utility>
 
 using namespace fortis::providers;
 
@@ -28,8 +29,14 @@ int main() try {
   }
   assert(DefiLlamaPriceKey(ids[2], key, sizeof(key)));
   assert(std::string(key) == "bsc:0x6ec90334d89dbdc89e08a133271be3d104128edb");
+  for (const auto& [id, chain] :
+       {std::pair{"999", "hyperliquid"}, std::pair{"1329", "sei"}, std::pair{"14", "flare"}}) {
+    const std::string address = "0x5555555555555555555555555555555555555555";
+    assert(DefiLlamaPriceKey("eip155:" + std::string(id) + ":erc20:" + address, key, sizeof(key)));
+    assert(std::string(key) == std::string(chain) + ":" + address);
+  }
   for (const char* bad : {"", "BTC", " bitcoin", "bitcoin/../../x", "bitcoin?x=y",
-                          "eip155:999:erc20:0x6ec90334d89dbdc89e08a133271be3d104128edb", "asa:1"}) {
+                          "eip155:998:erc20:0x6ec90334d89dbdc89e08a133271be3d104128edb", "asa:1"}) {
     assert(!DefiLlamaPriceKey(bad, key, sizeof(key)));
     assert(key[0] == '\0');
   }
