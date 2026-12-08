@@ -843,6 +843,15 @@ paths:
                       diskSampledAtMs: {type: integer, format: int64}
                       diskAvailableBytes: {type: integer, minimum: 0, nullable: true, description: Filesystem bytes available to this process; reserved blocks excluded.}
                       diskScope: {type: string, enum: [filesystem, data-tree, unavailable]}
+                  tokenSearchProviders:
+                    type: object
+                    description: Native token-search provider submissions and rate-limit outcomes since process start.
+                    properties:
+                      coingecko: { type: integer, minimum: 0 }
+                      dexscreener: { type: integer, minimum: 0 }
+                      defillama: { type: integer, minimum: 0 }
+                      coingeckoHttp429: { type: integer, minimum: 0, description: Responses with HTTP 429 from CoinGecko. }
+                      coingeckoLaneRejected: { type: integer, minimum: 0, description: Submissions refused by the local CoinGecko rate limiter. }
                   stats:
                     type: object
                     required: [window5m, window10m, topRoutes10m, perMinute]
@@ -4752,6 +4761,9 @@ components:
         logoMediaKey: { type: string, nullable: true, pattern: '^[0-9a-f]{32}$' }
     TokenSearchResponse:
       type: object
+      description: >-
+        Token search can use DEX Screener and DeFiLlama on supported networks.
+        When upstream failures leave search results incomplete, cache.partial is true.
       required: [items, cache]
       properties:
         items:

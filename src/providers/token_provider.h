@@ -11,6 +11,9 @@ namespace fortis::providers {
 
 class ProviderExecutionCoordinator;
 
+// DEX Screener chain slug for a canonical network ID, or null if unsupported.
+const char* DexScreenerChainSlug(const char* network_id);
+
 // The upstreams of the token routes and jobs, each on its TypeScript lane
 // with its TypeScript host and credential:
 //  - CoinGecko ("coingecko"): api.coingecko.com, or pro-api.coingecko.com

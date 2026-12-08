@@ -6,6 +6,7 @@
 #include "token_contract.h"
 #include "token_facts.h"
 #include "token_ledger.h"
+#include "token_provider.h"
 #include "token_tron.h"
 
 #include <string.h>
@@ -22,15 +23,7 @@ bool etherscan_supported_chain(uint32_t chain) {
 }  // namespace
 
 const char* FacetPlanner::DexScreenerSlug() const {
-  struct Slug { const char* network; const char* slug; };
-  static constexpr Slug kSlugs[] = {
-      {"eth-mainnet", "ethereum"}, {"bnb", "bsc"}, {"solana", "solana"}, {"cardano", "cardano"},
-      {"base", "base"}, {"polygon", "polygon"}, {"avalanche", "avalanche"}, {"cronos", "cronos"},
-      {"arbitrum", "arbitrum"}, {"optimism", "optimism"}, {"hyperevm", "hyperevm"},
-      {"sei", "seiv2"}, {"flare", "flare"}, {"tron", "tron"},
-  };
-  for (const Slug& s : kSlugs) if (is(s.network, network_.id)) return s.slug;
-  return nullptr;
+  return providers::DexScreenerChainSlug(network_.id);
 }
 
 uint32_t FacetPlanner::EvmChainId() const {

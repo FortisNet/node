@@ -239,10 +239,13 @@ void check_status_document() {
   size_t length = render_status_for_test(65, &rss, &heap, stats, sizeof(stats) - 1, output,
                                        sizeof(output));
   output[length] = '\0';
-  char expected[256];
+  char expected[384];
   snprintf(expected, sizeof(expected),
            "{\"ok\":true,\"version\":\"%s\",\"node\":\"native-cpp\",\"uptimeSec\":65,"
-           "\"memory\":{\"rss\":123,\"heapUsed\":456},\"cpu\":{\"percent\":null},\"disk\":null,\"stats\":{\"window5m\":{}}}",
+           "\"memory\":{\"rss\":123,\"heapUsed\":456},\"cpu\":{\"percent\":null},\"disk\":null,"
+           "\"tokenSearchProviders\":{\"coingecko\":0,\"dexscreener\":0,\"defillama\":0,"
+           "\"coingeckoHttp429\":0,\"coingeckoLaneRejected\":0},"
+           "\"stats\":{\"window5m\":{}}}",
            kOperationsPackageVersion);
   assert(strcmp(output, expected) == 0);
   length = render_status_for_test(0, nullptr, nullptr, stats, sizeof(stats) - 1, output,
@@ -255,7 +258,7 @@ void check_status_document() {
   // Exact fit and one byte short: all or nothing, never a partial document.
   length = render_status_for_test(65, &rss, &heap, stats, sizeof(stats) - 1, output,
                                 sizeof(output));
-  static char exact[256];
+  static char exact[384];
   memset(exact, '#', sizeof(exact));
   assert(render_status_for_test(65, &rss, &heap, stats, sizeof(stats) - 1, exact, length) ==
          length);
@@ -320,14 +323,15 @@ void check_status_document() {
   BoundedJsonError error = BoundedJsonError::kNone;
   assert(parsed.Parse(reinterpret_cast<const unsigned char*>(document), length, doc_tokens, 64,
                       &error));
-  const char* const order[] = {"ok", "version", "node", "uptimeSec", "memory", "cpu", "disk", "stats"};
+  const char* const order[] = {"ok", "version", "node", "uptimeSec", "memory", "cpu", "disk",
+                              "tokenSearchProviders", "stats"};
   size_t key_index = 0;
   for (uint32_t key = parsed.token(parsed.root())->first_child; key != kBoundedJsonNoToken;
        key = parsed.token(parsed.token(key)->next_sibling)->next_sibling) {
-    assert(key_index < 8 && parsed.StringEquals(key, order[key_index]));
+    assert(key_index < 9 && parsed.StringEquals(key, order[key_index]));
     ++key_index;
   }
-  assert(key_index == 8);
+  assert(key_index == 9);
   assert(memcmp(document + length - 1 - worst, worst_stats, worst) == 0);
 
   // All resource histograms must fit even beside the largest traffic block.

@@ -1,3 +1,4 @@
+#include "token_search_route.h"
 #include "release_routes.h"
 #include "error_board.h"
 #include <cerrno>
@@ -1449,6 +1450,19 @@ size_t RenderStatusDocument(uint64_t uptime_sec, const int64_t* rss, const int64
     out.Byte('}');
   }
   if (resources) AppendResourceSnapshot(out, *resources);
+  const auto search_usage = discovery::ReadTokenSearchProviderUsage();
+  out.Text(",\"tokenSearchProviders\":{\"coingecko\":");
+  AppendInteger(out, static_cast<int64_t>(search_usage.coingecko));
+  out.Text(",\"dexscreener\":");
+  AppendInteger(out, static_cast<int64_t>(search_usage.dexscreener));
+  out.Text(",\"defillama\":");
+  AppendInteger(out, static_cast<int64_t>(search_usage.defillama));
+  out.Text(",\"coingeckoHttp429\":");
+  AppendInteger(out, static_cast<int64_t>(search_usage.coingecko_http_429));
+  out.Text(",\"coingeckoLaneRejected\":");
+  AppendInteger(out, static_cast<int64_t>(search_usage.coingecko_lane_rejected));
+  out.Byte('}');
+
   out.Text(",\"stats\":");
   out.Append(stats, stats_length);
   out.Byte('}');

@@ -73,7 +73,8 @@ NATIVE_BASELINE = {"cache-control": "no-store", "x-content-type-options": "nosni
                    "permissions-policy": "camera=(), microphone=(), geolocation=()"}
 IDENTITY_HEADERS = ("accept", "x-cg-demo-api-key", "x-cg-pro-api-key", "x-api-key")
 # Native lane budgets (src/providers/provider_lane.cpp): (requests, interval ms, burst).
-LANES = {"coingecko": (24, 60000, 4), "jupiter": (60, 60000, 15), "robinhood-assets": (60, 1000, 15)}
+LANES = {"coingecko": (24, 60000, 4), "jupiter": (60, 60000, 15), "robinhood-assets": (60, 1000, 15),
+         "dexscreener": (60, 60000, 8)}
 # The discovery workspace's output buffers (src/discovery/discovery_route_support.h).
 RESPONSE_BOUND = 256 * 1024
 
@@ -98,10 +99,37 @@ def load_fixture(directory=None):
     import strict_contract_expectations
     fixture=strict_contract_expectations.apply("token_search_edges.json", json.loads(data))
     for case in fixture['cases']:
+        apply_search_fallback(case)
         for entry in case.get('envelopes',[]):
             if entry['key']=='search:base:dup-order' and entry['envelope']:
                 entry['envelope']['d']=entry['envelope']['d'].replace('�…','…')
     return fixture
+
+
+def apply_search_fallback(case):
+    """Keep the captured TypeScript inputs and account for the native fallback."""
+    search = next((call for call in case.get("upstream", []) if "/api/v3/search?query=" in call["url"]), None)
+    if search and case["name"] != "norm-hash":
+        term = urlsplit(search["url"]).query.removeprefix("query=")
+        empty = case.get("responseText", "").startswith('{"items":[]')
+        if "%00" not in term and (empty or case.get("status") == 502 or case["name"] in ("swr-stale-failed", "swr-backoff-over")):
+            case["upstream"].append({
+                "method": "GET",
+                "url": "https://api.dexscreener.com/latest/dex/search?q=" + term,
+                "status": 200,
+                "body": '{"pairs":[]}',
+                "headers": {"accept": "application/json"},
+            })
+    if case["name"] in ("cg-throttled", "cg-throttled-held"):
+        case["status"] = 429
+        case["headers"]["retry-after"] = "2"
+        case["responseText"] = ('{"error":"RATE_LIMITED","detail":'
+                                '"Upstream data is temporarily busy; retained data remains available."}')
+    elif case["name"] == "cg-partial":
+        case["responseText"] = case["responseText"].replace('"timestamp":null', '"timestamp":null,"partial":true')
+    else:
+        return
+    case["headers"]["content-length"] = str(len(expected_body(case)))
 
 
 def pin_self_check():
@@ -193,6 +221,8 @@ def host_for(path, env):
         return "api.jup.ag" if env.get("JUPITER_API_KEY") else "lite-api.jup.ag"
     if path.startswith("/rhj/"):
         return "api.robinhood.com"
+    if path.startswith("/latest/dex/search"):
+        return "api.dexscreener.com"
     return "unknown.invalid"
 
 
@@ -201,6 +231,8 @@ def lane_for(host):
         return "coingecko"
     if host.endswith("jup.ag"):
         return "jupiter"
+    if host == "api.dexscreener.com":
+        return "dexscreener"
     return "robinhood-assets"
 
 

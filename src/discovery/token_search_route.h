@@ -13,8 +13,10 @@ namespace fortis::discovery {
 // token search, and every other network CoinGecko's /search plus a per-coin
 // `cgdetail:` identity entry (6 h fresh, 7 d stale, a 404 cached as null).
 // The answer (deduplicated by address, at most 20 items) is cached under
-// `search:<network>:<query>` for 5 min fresh and 1 h stale unless a coin
-// detail failed, in which case the partial answer is served but not stored.
+// `search:<network>:<query>` for 5 min fresh and 1 h stale. Supported EVM and
+// Cardano searches fall back to DEX Screener for candidates and DeFiLlama for
+// exact-address decimals. Complete fallback answers use a shorter cache.
+// Incomplete answers carry cache.partial and are not stored.
 //
 // Native differences:
 //  - the cached answer is a native binary record (it carries the sanitizers'
@@ -29,6 +31,18 @@ namespace fortis::discovery {
 //    tokens, depth 16, no lone-surrogate escapes); beyond them it is a
 //    provider failure.
 struct TokenSearchState;
+
+// Provider reads accepted by the discovery owner since the node started.
+// These include detail reads and refreshes. Cache hits alone do not count.
+struct TokenSearchProviderUsage {
+  uint64_t coingecko;
+  uint64_t dexscreener;
+  uint64_t defillama;
+  uint64_t coingecko_http_429;
+  uint64_t coingecko_lane_rejected;
+};
+TokenSearchProviderUsage ReadTokenSearchProviderUsage();
+
 TokenSearchState* CreateTokenSearchState();
 void DestroyTokenSearchState(TokenSearchState* state);
 // The upstream and context are borrowed until provider callbacks and pending

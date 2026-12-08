@@ -335,8 +335,13 @@ def check_public_pages(port, pages):
     # and no coordinator/tokenRefresh/databaseOperations10m subsystems.
     for absent in ("coordinator", "tokenRefresh"):
         expected.pop(absent)
-    expected["stats"] = {key: value for key, value in expected["stats"].items()
+    stats_outline = expected.pop("stats")
+    expected["tokenSearchProviders"] = {"coingecko": "number", "dexscreener": "number", "defillama": "number",
+                                        "coingeckoHttp429": "number", "coingeckoLaneRejected": "number"}
+    expected["stats"] = {key: value for key, value in stats_outline.items()
                          if key != "databaseOperations10m"}
+    assert document["tokenSearchProviders"] == {"coingecko": 0, "dexscreener": 0, "defillama": 0,
+                                                "coingeckoHttp429": 0, "coingeckoLaneRejected": 0}
     actual = outline(document)
     assert document.get("sockets") is None  # guest-only
     assert [key for key in document if key not in ("database", "databaseActivity", "httpTiming", "snapshotAuth", "resources")] == list(expected)

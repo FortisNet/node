@@ -51,6 +51,8 @@ constexpr UpstreamOps kUpstreams[] = {
     // The route refuses before submitting when no key is configured.
     {DiscoveryUpstream::kTaostats, "taostats", "api.taostats.io", providers::TaostatsAccess},
     {DiscoveryUpstream::kRobinhood, "robinhood-assets", "api.robinhood.com", nullptr},
+    {DiscoveryUpstream::kDexScreener, "dexscreener", "api.dexscreener.com", nullptr},
+    {DiscoveryUpstream::kDefiLlama, "defillama", "coins.llama.fi", nullptr},
 };
 constexpr size_t kUpstreamCount = sizeof(kUpstreams) / sizeof(kUpstreams[0]);
 
@@ -59,7 +61,7 @@ constexpr bool upstreams_in_enum_order() {
     if (static_cast<size_t>(kUpstreams[i].upstream) != i) return false;
   return true;
 }
-static_assert(kUpstreamCount == static_cast<size_t>(DiscoveryUpstream::kRobinhood) + 1 && upstreams_in_enum_order(),
+static_assert(kUpstreamCount == static_cast<size_t>(DiscoveryUpstream::kDefiLlama) + 1 && upstreams_in_enum_order(),
               "kUpstreams needs one row per DiscoveryUpstream, in enum order");
 
 const UpstreamOps& ops_of(DiscoveryUpstream upstream) {
