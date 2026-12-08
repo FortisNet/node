@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <string_view>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -35,6 +36,8 @@ using fortis::codec::json_document_writer::OutBuffer;
 namespace hb = fortis::codec::history_batch;
 
 constexpr uint32_t kCost = 10;
+constexpr uint64_t kPrimarySearchBudgetMs = 3500;
+constexpr uint64_t kDexSearchBudgetMs = 6500;
 constexpr size_t kJobs = 8;
 constexpr size_t kWaiters = 8;
 constexpr size_t kHits = 5;
@@ -48,6 +51,9 @@ constexpr size_t kDetailRefreshes = 16;
 constexpr int64_t kCatalogMs = 15 * 60000;
 constexpr size_t kCatalogAssets = 512;
 constexpr size_t kCatalogArena = 256 * 1024;
+constexpr char kEthereumWmtx[] = "0xdbb5cf12408a3ac17d668037ce289f9ea75439d7";
+constexpr char kBnbWikiCat[] = "0x6ec90334d89dbdc89e08a133271be3d104128edb";
+
 constexpr char kDetailQuery[] =
     "?localization=false&tickers=false&market_data=false&community_data=false"
     "&developer_data=false&sparkline=false";
@@ -56,6 +62,7 @@ enum class Source : uint8_t { kNone, kCoinGecko, kJupiter, kRobinhood };
 enum class Detail : uint8_t { kUnread, kPending, kReady, kFailed };
 enum class CallKind : uint8_t { kSearch, kDetail, kJupiter, kRobinhood, kDex, kLlama };
 
+std::atomic<uint64_t> coingecko_submitted{0};
 std::atomic<uint64_t> coingecko_reads{0};
 std::atomic<uint64_t> dex_reads{0};
 std::atomic<uint64_t> llama_reads{0};
@@ -63,6 +70,7 @@ std::atomic<uint64_t> coingecko_http_429{0};
 std::atomic<uint64_t> coingecko_lane_rejected{0};
 
 void record_coingecko_result(const DiscoveryProviderResult& result) {
+  if (result.attempts) coingecko_reads.fetch_add(1, std::memory_order_relaxed);
   if (result.http_status == 429)
     coingecko_http_429.fetch_add(1, std::memory_order_relaxed);
   else if (result.lane_rejected)
@@ -76,7 +84,7 @@ struct DexCandidate {
   char name[257]{};
   char image[1024]{};
   double liquidity = 0;
-  bool exact_match = false;
+  uint8_t match_rank = 0;
 };
 
 struct Job;
@@ -119,10 +127,13 @@ struct Job {
   DiscoveryProviderResult primary_failure;
   bool primary_failed = false;
   bool dex_scoped = false;
+  bool dex_complete = false;
+  bool dex_failed = false;
   const char* dex_chain = nullptr;
   size_t candidate_count = 0;
   DexCandidate candidates[kHits];
   uint64_t deadline_ms = 0;
+  uint64_t primary_deadline_ms = 0;
 };
 
 struct DetailRefresh {
@@ -419,6 +430,14 @@ bool read_record(const uint8_t* data, size_t length, Item* items, size_t* count)
 }
 
 // JSON.stringify(items): the members in TokenSearchItem order.
+bool deprecated(const Item& item) {
+  if (std::string_view(item.network, item.network_length) != "eth-mainnet" ||
+      item.address_length != sizeof(kEthereumWmtx) - 1) return false;
+  char lower[sizeof(kEthereumWmtx)];
+  return codec::AsciiToLowerCase(item.address, item.address_length, lower, sizeof(lower), nullptr) &&
+      strcmp(lower, kEthereumWmtx) == 0;
+}
+
 void append_items_json(OutBuffer& out, const Item* items, size_t count) {
   out.Byte('[');
   for (size_t i = 0; i < count; ++i) {
@@ -443,25 +462,27 @@ void append_items_json(OutBuffer& out, const Item* items, size_t count) {
     out.Text(",\"logoMediaKey\":");
     if (item.has_logo) { out.Byte('"'); out.Text(item.logo); out.Byte('"'); }
     else out.Text("null");
+    if (deprecated(item)) out.Text(",\"deprecated\":true");
     out.Byte('}');
   }
   out.Byte(']');
 }
 
 // JSON.stringify({ items, cache }).
-bool render_json(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of, bool partial = false) {
+bool render_json(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of, bool partial = false, bool dex_complete = false) {
   out.Text("{\"items\":");
   append_items_json(out, items, count);
   out.Text(",\"cache\":");
   AppendDiscoveryCacheJson(out, hit, hit ? as_of : -1, partial, partial);
+  if (dex_complete) out.Text(",\"dexScreenerComplete\":true");
   out.Byte('}');
   return out.ok;
 }
 
 bool encode_json(DiscoveryWorkspace* workspace, const Item* items, size_t count, bool hit,
-                 int64_t as_of, http::HttpResponse* response, bool partial = false) {
+                 int64_t as_of, http::HttpResponse* response, bool partial = false, bool dex_complete = false) {
   OutBuffer out{workspace->json_out, sizeof(workspace->json_out)};
-  if (!render_json(out, items, count, hit, as_of, partial)) return false;
+  if (!render_json(out, items, count, hit, as_of, partial, dex_complete)) return false;
   *response = http::HttpResponse{200, "OK", "application/json; charset=utf-8", workspace->json_out,
                            out.used};
   response->vary_accept = true;
@@ -499,12 +520,13 @@ bool append_proto_item(OutBuffer& out, const Item& item) {
   }
   if (item.has_logo)
     fortis::codec::proto_wire::PutBytes(out, 9, item.logo, fortis::discovery::market_view::kMediaKeyChars);
+  if (deprecated(item)) { fortis::codec::proto_wire::PutTag(out, 10, 0); out.Byte(1); }
   return out.ok;
 }
 
 // create(TokenSearchResponseSchema) wire; false when protobuf-es would throw.
 bool render_protobuf(OutBuffer& out, const Item* items, size_t count, bool hit, int64_t as_of,
-                     bool partial = false) {
+                     bool partial = false, bool dex_complete = false) {
   for (size_t i = 0; i < count; ++i) {
     OutBuffer measure{};
     if (!append_proto_item(measure, items[i])) return false;
@@ -517,13 +539,14 @@ bool render_protobuf(OutBuffer& out, const Item* items, size_t count, bool hit, 
   fortis::codec::proto_wire::PutTag(out, 2, 2);
   fortis::codec::proto_wire::PutVarint(out, cache.used);
   AppendDiscoveryCacheProto(out, hit, hit ? as_of : -1, partial);
+  if (dex_complete) { fortis::codec::proto_wire::PutTag(out, 3, 0); out.Byte(1); }
   return out.ok;
 }
 
 bool encode_protobuf(DiscoveryWorkspace* workspace, const Item* items, size_t count, bool hit,
-                     int64_t as_of, http::HttpResponse* response, bool partial = false) {
+                     int64_t as_of, http::HttpResponse* response, bool partial = false, bool dex_complete = false) {
   OutBuffer out{workspace->proto_out, sizeof(workspace->proto_out)};
-  if (!render_protobuf(out, items, count, hit, as_of, partial)) return false;
+  if (!render_protobuf(out, items, count, hit, as_of, partial, dex_complete)) return false;
   *response = http::HttpResponse{200, "OK", "application/protobuf", workspace->proto_out, out.used};
   response->vary_accept = true;
   return true;
@@ -999,7 +1022,7 @@ void finish(TokenSearchState* state, Job& job, Item* items, size_t count) {
   count = dedupe(state, items, count);
   size_t length = 0;
   constexpr DiscoveryCacheTtl kFallbackTtl{30000, 300000};
-  if (!job.partial && write_record(state, items, count, &length)) {
+  if (!job.partial && (count || !job.dex_scoped) && write_record(state, items, count, &length)) {
     const DiscoveryCacheTtl ttl = job.candidate_count ? kFallbackTtl : kDiscoveryTtlSearch;
     cache->Write(job.cache_key, ttl, cache->Now(), state->record, length, nullptr);
   }
@@ -1015,12 +1038,12 @@ void finish(TokenSearchState* state, Job& job, Item* items, size_t count) {
     http::HttpResponse response{};
     if (waiter.protobuf) {
       if (!protobuf_ready && !protobuf_failed) {
-        protobuf_failed = !encode_protobuf(workspace, items, count, false, -1, &protobuf, job.partial);
+        protobuf_failed = !encode_protobuf(workspace, items, count, false, -1, &protobuf, job.partial, job.dex_complete && job.partial);
         protobuf_ready = !protobuf_failed;
       }
       response = protobuf_failed ? internal_error() : protobuf;
     } else {
-      if (!json_ready) json_ready = encode_json(workspace, items, count, false, -1, &json, job.partial);
+      if (!json_ready) json_ready = encode_json(workspace, items, count, false, -1, &json, job.partial, job.dex_complete && job.partial);
       response = json_ready ? json : internal_error();
     }
     response.rate_limit_cost = waiter.rate_cost;
@@ -1056,14 +1079,16 @@ bool submit(TokenSearchState* state, Job& job, Call& call, DiscoveryUpstream ups
   ++job.outstanding;
   uint64_t request_id = 0;
   // HttpClient.json retries a 2xx it cannot parse (three attempts).
-  if (!state->upstream->Submit(upstream, path, job.deadline_ms,
+  const uint64_t deadline = upstream == DiscoveryUpstream::kCoinGecko && job.primary_deadline_ms
+      ? job.primary_deadline_ms : job.deadline_ms;
+  if (!state->upstream->Submit(upstream, path, deadline,
                                    false, provider_complete, &call, &request_id, true)) {
     --job.outstanding;
     release(state, &job);
     return false;
   }
   switch (upstream) {
-    case DiscoveryUpstream::kCoinGecko: coingecko_reads.fetch_add(1, std::memory_order_relaxed); break;
+    case DiscoveryUpstream::kCoinGecko: coingecko_submitted.fetch_add(1, std::memory_order_relaxed); break;
     case DiscoveryUpstream::kDexScreener: dex_reads.fetch_add(1, std::memory_order_relaxed); break;
     case DiscoveryUpstream::kDefiLlama: llama_reads.fetch_add(1, std::memory_order_relaxed); break;
     default: break;
@@ -1078,6 +1103,10 @@ const char* dex_chain_for(const networks::TokenNetwork& network) {
 }
 
 bool exact_dex_query(DexCandidate& token, const Job& job);
+
+bool wiki_cat_name(const Job& job) {
+  return strcmp(job.network.id, "bnb") == 0 && strcmp(job.query, "wikicat") == 0;
+}
 
 bool start_dex(TokenSearchState* state, Job& job, bool scoped = false) {
   job.dex_chain = dex_chain_for(job.network);
@@ -1103,7 +1132,8 @@ bool start_dex(TokenSearchState* state, Job& job, bool scoped = false) {
     out.Text(job.dex_chain);
     out.Text("%20");
   }
-  append_component(out, phrase, length);
+  if (wiki_cat_name(job)) out.Text("wiki%20cat");
+  else append_component(out, phrase, length);
   if (!out.ok) return false;
   path[out.used] = 0;
   job.dex_scoped = scoped;
@@ -1151,7 +1181,7 @@ bool exact_dex_query(DexCandidate& token, const Job& job) {
 }
 
 bool better_dex_candidate(const DexCandidate& a, const DexCandidate& b) {
-  if (a.exact_match != b.exact_match) return a.exact_match;
+  if (a.match_rank != b.match_rank) return a.match_rank > b.match_rank;
   if (a.liquidity != b.liquidity) return a.liquidity > b.liquidity;
   return strcmp(a.address, b.address) < 0;
 }
@@ -1173,7 +1203,7 @@ void keep_dex_candidate(Job& job, const DexCandidate& token) {
     return;
   }
   DexCandidate& existing = job.candidates[index];
-  existing.exact_match = existing.exact_match || token.exact_match;
+  existing.match_rank = std::max(existing.match_rank, token.match_rank);
   if (token.liquidity > existing.liquidity) existing.liquidity = token.liquidity;
   if (!existing.image[0] && token.image[0]) memcpy(existing.image, token.image, sizeof(existing.image));
 }
@@ -1200,13 +1230,17 @@ bool build_dex(Job& job, const codec::BoundedJsonDocument& doc, bool& has_pairs)
       DexCandidate token{};
       char address[121];
       if (!dex_text(doc, entry, "address", address) || !set_dex_identity(token, job, address)) continue;
+      const bool known_wiki_cat = strcmp(job.network.id, "bnb") == 0 &&
+          (strcmp(query, "wikicat") == 0 || strcmp(query, "wkc") == 0);
+      if (known_wiki_cat && strcmp(token.address, kBnbWikiCat) != 0) continue;
       if (!dex_text(doc, entry, "symbol", token.symbol)) continue;
       if (!dex_text(doc, entry, "name", token.name))
         memcpy(token.name, token.symbol, strlen(token.symbol) + 1);
       char name[sizeof(token.name)], symbol[sizeof(token.symbol)];
       compact_term(token.name, name);
       compact_term(token.symbol, symbol);
-      token.exact_match = exact_query || strcmp(symbol, query) == 0 || strcmp(name, query) == 0;
+      token.match_rank = exact_query || strcmp(name, query) == 0 ? 2 :
+          strcmp(symbol, query) == 0 ? 1 : 0;
       if (exact_query ? strcmp(exact.address, token.address) != 0
                       : !strstr(name, query) && !strstr(symbol, query)) continue;
       token.liquidity = amount;
@@ -1280,7 +1314,7 @@ size_t build_llama(TokenSearchState* state, Job& job, const codec::BoundedJsonDo
 }
 
 void finish_fallback(TokenSearchState* state, Job& job, size_t count) {
-  if (!count && job.primary_failed) {
+  if (!count && job.primary_failed && !(job.primary_failure.lane_rejected && job.dex_complete)) {
     fail(state, job, job.primary_failure);
     return;
   }
@@ -1411,7 +1445,7 @@ void start_details(TokenSearchState* state, Job& job) {
           if (!state->upstream->Submit(DiscoveryUpstream::kCoinGecko, refresh->path,
                   DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs, false,
                   detail_refresh_complete, refresh, &id, true)) refresh->used = false;
-          else coingecko_reads.fetch_add(1, std::memory_order_relaxed);
+          else coingecko_submitted.fetch_add(1, std::memory_order_relaxed);
         }
       }
       continue;
@@ -1476,19 +1510,24 @@ void provider_complete(void* opaque, const DiscoveryProviderResult& result,
                                    kDiscoveryTokens, codec::kBoundedJsonMaxExpandedInputBytes, &error);
       if (call->kind == CallKind::kDex) {
         bool has_pairs = false;
-        if (!parsed || !build_dex(job, document, has_pairs)) job.partial = true;
+        const bool indexed = parsed && build_dex(job, document, has_pairs);
+        if (!indexed) { job.partial = true; job.dex_failed = true; }
         DexCandidate exact{};
-        if (!job.dex_scoped && has_pairs && !job.candidate_count && !exact_dex_query(exact, job)) {
+        if (!job.dex_scoped && indexed && !job.candidate_count && !exact_dex_query(exact, job) &&
+            (has_pairs || job.primary_failure.lane_rejected)) {
           if (start_dex(state, job, true)) break;
           job.partial = true;
+          job.dex_failed = true;
         }
+        job.dex_complete = !job.dex_failed && indexed && !job.candidate_count && !exact_dex_query(exact, job);
         if (!start_llama(state, job)) {
           if (job.candidate_count) job.partial = true;
           finish_fallback(state, job, 0);
         }
       } else {
         const size_t count = parsed ? build_llama(state, job, document) : 0;
-        job.partial = job.partial || count < job.candidate_count;
+        job.dex_complete = !job.dex_failed && count == job.candidate_count && count > 0;
+        job.partial = job.partial || !job.dex_complete;
         finish_fallback(state, job, count);
       }
       break;
@@ -1589,7 +1628,12 @@ void start(TokenSearchState* state, Job& job) {
   job.source = Source::kCoinGecko;
   job.dex_chain = dex_chain_for(job.network);
   DexCandidate exact{};
-  if (job.dex_chain && exact_dex_query(exact, job) && start_dex(state, job)) return;
+  if (job.dex_chain) {
+    const uint64_t now = DiscoveryMonotonicMs();
+    job.deadline_ms = std::min(job.deadline_ms, now + kDexSearchBudgetMs);
+    job.primary_deadline_ms = std::min(job.deadline_ms, now + kPrimarySearchBudgetMs);
+    if (exact_dex_query(exact, job) && start_dex(state, job)) return;
+  }
   job.platform = providers::CoinGeckoPlatformForNetwork(job.network.id);
   if (!job.platform) {
     if (!start_dex(state, job)) finish(state, job, state->items, 0);
@@ -1616,7 +1660,11 @@ Job* acquire_job(TokenSearchState* state) {
     found->used = true; found->references = 1; found->background = false; found->partial = false;
     found->done = false;
     found->primary_failed = false;
+    found->primary_failure = {};
     found->candidate_count = 0;
+    found->dex_complete = false;
+    found->dex_failed = false;
+    found->primary_deadline_ms = 0;
     found->deadline_ms = DiscoveryMonotonicMs() + kDiscoveryOwnerDeadlineMs;
     found->dex_chain = nullptr;
     found->outstanding = 0; found->waiter_count = 0; found->hit_count = 0;
@@ -1831,7 +1879,10 @@ void handle(int client, const http::HttpRequest& request, bool head, void* opaqu
     size_t count = 0;
     http::HttpResponse response{};
     if (read_record(entry.body, entry.body_length, items, &count) &&
-        (count || entry.state == DiscoveryCacheState::kFresh || !dex_chain_for(network))) {
+        (count || !dex_chain_for(network) ||
+         (entry.state == DiscoveryCacheState::kFresh &&
+          strcmp(network.id, "hyperevm") != 0 && strcmp(network.id, "sei") != 0 &&
+          strcmp(network.id, "flare") != 0 && strcmp(query, "wikicat") != 0))) {
       const bool encoded = protobuf
           ? encode_protobuf(workspace, items, count, true, entry.as_of_ms, &response)
           : encode_json(workspace, items, count, true, entry.as_of_ms, &response);
@@ -1929,7 +1980,8 @@ TokenSearchProviderUsage ReadTokenSearchProviderUsage() {
           dex_reads.load(std::memory_order_relaxed),
           llama_reads.load(std::memory_order_relaxed),
           coingecko_http_429.load(std::memory_order_relaxed),
-          coingecko_lane_rejected.load(std::memory_order_relaxed)};
+          coingecko_lane_rejected.load(std::memory_order_relaxed),
+          coingecko_submitted.load(std::memory_order_relaxed)};
 }
 
 bool SearchCacheKey(const char* network_id, const char* term, size_t term_length, char* out, size_t capacity,

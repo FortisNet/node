@@ -122,6 +122,7 @@ def check_provider_fallback(binary):
              "info": {"imageUrl": icon}},
         ]}),
         "/latest/dex/search?q=nodata": (200, {"pairs": []}),
+        "/latest/dex/search?q=bsc%20nodata": (200, {"pairs": []}),
         f"/prices/current/bsc:{wiki_cat}": (200, {"coins": {
             f"bsc:{wiki_cat}": {"symbol": "WKC", "decimals": 18},
         }}),
@@ -149,7 +150,7 @@ def check_provider_fallback(binary):
         server = harness.Server(binary, kv, clock, upstream)
         try:
             headers = {"Authorization": "Bearer " + harness.TokenRotation(20).next()}
-            route = "/v1/networks/bnb/tokens/search?q=WikiCat"
+            route = "/v1/networks/bnb/tokens/search?q=wikicat"
             status, _, raw = server.request("GET", route, headers=headers)
             assert status == 200, (status, raw, upstream.calls())
             response = json.loads(raw)
@@ -159,7 +160,7 @@ def check_provider_fallback(binary):
             assert not item["verified"], item
             before_cache = len(upstream.calls())
             status, reply_headers, raw = server.request(
-                "GET", route, headers={**headers, "Accept": "application/protobuf"})
+                "GET", route.replace("wikicat", "WikiCat"), headers={**headers, "Accept": "application/protobuf"})
             assert status == 200 and reply_headers["content-type"] == "application/protobuf", raw
             assert wiki_cat.encode() in raw and bytes([0x30, 18]) in raw, raw
             assert len(upstream.calls()) == before_cache, upstream.calls()
@@ -182,15 +183,69 @@ def check_provider_fallback(binary):
             assert response["cache"] == {"hit": False, "timestamp": None, "partial": True}, response
             status, _, raw = server.request(
                 "GET", rate_route, headers={**headers, "Accept": "application/protobuf"})
-            assert status == 200 and raw.endswith(b"\x12\x02\x18\x01"), (status, raw)
+            assert status == 200 and raw.endswith(b"\x12\x02\x18\x01\x18\x01"), (status, raw)
             status, reply_headers, raw = server.request(
                 "GET", "/v1/networks/bnb/tokens/search?q=nodata", headers=headers)
-            assert status == 429 and int(reply_headers["retry-after"]) > 0, (status, raw)
+            assert status == 200 and "retry-after" not in reply_headers, (status, raw)
+            assert json.loads(raw) == {"items": [], "cache": {"hit": False, "timestamp": None, "partial": True},
+                                       "dexScreenerComplete": True}, raw
             status, _, raw = server.request("GET", "/statusz")
             assert status == 200, (status, raw)
             usage = json.loads(raw)["tokenSearchProviders"]
-            assert usage == {"coingecko": 5, "dexscreener": 7, "defillama": 5,
-                             "coingeckoHttp429": 1, "coingeckoLaneRejected": 2}, usage
+            assert usage == {"coingecko": 3, "dexscreener": 8, "defillama": 5,
+                             "coingeckoHttp429": 1, "coingeckoLaneRejected": 2, "coingeckoSubmitted": 5}, usage
+        finally:
+            server.stop()
+            upstream.close()
+
+
+def check_discovery_deadline_and_deprecation(binary):
+    address = "0xdbb5cf12408a3ac17d668037ce289f9ea75439d7"
+    wrapped_hype = "0x5555555555555555555555555555555555555555"
+
+    def respond(path, _headers):
+        if path == "/api/v3/search?query=slowcoin":
+            time.sleep(8)
+            body = {"coins": []}
+        elif path == "/latest/dex/search?q=slowcoin":
+            body = {"pairs": [{"chainId": "ethereum", "baseToken": {
+                "address": address, "symbol": "SLOWCOIN", "name": "Slow Coin"}}]}
+        elif path == "/latest/dex/search?q=" + address:
+            body = {"pairs": [{"chainId": "bsc", "baseToken": {
+                "address": address, "symbol": "WMTX", "name": "World Mobile Token"}}]}
+        elif path == "/latest/dex/search?q=hype":
+            body = {"pairs": [{"chainId": "hyperevm", "baseToken": {
+                "address": wrapped_hype, "symbol": "WHYPE", "name": "Wrapped HYPE"}}]}
+        elif path.startswith("/prices/current/"):
+            key = path.removeprefix("/prices/current/")
+            body = {"coins": {key: {"symbol": "WHYPE" if key.startswith("hyperliquid:") else "WMTX",
+                                      "decimals": 18 if key.startswith("hyperliquid:") else 6}}}
+        else:
+            return 404, {}, b"{}"
+        return 200, {"Content-Type": "application/json"}, json.dumps(body).encode()
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        clock, kv = root / "clock", root / "kv"
+        kv.mkdir()
+        harness.set_clock(clock, 1780000000000)
+        upstream = harness.Upstream(root, respond)
+        server = harness.Server(binary, kv, clock, upstream)
+        try:
+            headers = {"Authorization": "Bearer " + harness.TokenRotation(20).next()}
+            start = time.monotonic()
+            status, _, raw = server.request("GET", "/v1/networks/eth-mainnet/tokens/search?q=slowcoin",
+                                            headers=headers)
+            assert status == 200 and time.monotonic() - start < 7, (status, raw)
+            response = json.loads(raw)
+            assert response["cache"]["partial"] and response["dexScreenerComplete"], response
+            assert response["items"][0]["deprecated"] is True, response
+            status, _, raw = server.request("GET", f"/v1/networks/bnb/tokens/search?q={address}",
+                                            headers=headers)
+            assert status == 200 and "deprecated" not in json.loads(raw)["items"][0], (status, raw)
+            status, _, raw = server.request("GET", "/v1/networks/hyperevm/tokens/search?q=HYPE",
+                                            headers=headers)
+            assert status == 200 and json.loads(raw)["items"][0]["address"] == wrapped_hype, (status, raw)
         finally:
             server.stop()
             upstream.close()
@@ -257,6 +312,7 @@ def main():
             print("  " + failure, file=sys.stderr)
         sys.exit(1)
     check_provider_fallback(binary)
+    check_discovery_deadline_and_deprecation(binary)
     print(f"token search: {len(cases)} TypeScript cases plus provider fallback and dashboard counters")
 
 

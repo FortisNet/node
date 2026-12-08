@@ -145,7 +145,7 @@ def check_document_bytes(body, document, pages, stats_bytes=None):
     extensions = ['database', 'databaseActivity', 'httpTiming', 'snapshotAuth', 'resources']
     assert list(document) == base + [key for key in extensions if key in document] + ['tokenSearchProviders', 'stats']
     assert document['tokenSearchProviders'] == {'coingecko': 0, 'dexscreener': 0, 'defillama': 0,
-                                               'coingeckoHttp429': 0, 'coingeckoLaneRejected': 0}
+                                               'coingeckoHttp429': 0, 'coingeckoLaneRejected': 0, 'coingeckoSubmitted': 0}
     resources = document.get('resources')
     assert isinstance(resources, dict)
     assert resources['diskScope'] in ('filesystem', 'data-tree', 'unavailable')

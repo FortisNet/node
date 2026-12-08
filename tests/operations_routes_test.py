@@ -337,11 +337,12 @@ def check_public_pages(port, pages):
         expected.pop(absent)
     stats_outline = expected.pop("stats")
     expected["tokenSearchProviders"] = {"coingecko": "number", "dexscreener": "number", "defillama": "number",
-                                        "coingeckoHttp429": "number", "coingeckoLaneRejected": "number"}
+                                        "coingeckoHttp429": "number", "coingeckoLaneRejected": "number",
+                                        "coingeckoSubmitted": "number"}
     expected["stats"] = {key: value for key, value in stats_outline.items()
                          if key != "databaseOperations10m"}
     assert document["tokenSearchProviders"] == {"coingecko": 0, "dexscreener": 0, "defillama": 0,
-                                                "coingeckoHttp429": 0, "coingeckoLaneRejected": 0}
+                                                "coingeckoHttp429": 0, "coingeckoLaneRejected": 0, "coingeckoSubmitted": 0}
     actual = outline(document)
     assert document.get("sockets") is None  # guest-only
     assert [key for key in document if key not in ("database", "databaseActivity", "httpTiming", "snapshotAuth", "resources")] == list(expected)
