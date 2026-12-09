@@ -39,6 +39,9 @@ void PersistenceAndPrivacy() {
   board.Report("ai", "raw upstream text", "sk-secret\nnever-public");
   board.Report("ai", "failed", "<script>never-public</script>");
   Require(fixture.kv.WriteFrames() == frames, "reporting does no storage I/O");
+  Require(document(board).find("\"persisted\":true") != std::string::npos,
+          "a change inside the flush grace is the sampler's backlog, not a persistence failure");
+  clock.now.fetch_add(ErrorBoard::kPersistGraceMs);
   auto pending = document(board);
   Require(pending.find("\"persisted\":false") != std::string::npos &&
           pending.find("\"count\":2") != std::string::npos, "summaries aggregate in memory");
@@ -52,6 +55,28 @@ void PersistenceAndPrivacy() {
           saved.find("rate_limited") != std::string::npos, "counts and public identifiers survive restart");
   char tiny[4];
   Require(board.RenderJson(tiny, sizeof(tiny)) == 0, "short output fails rather than publishing partial JSON");
+}
+
+// A node whose providers keep failing reports about as often as the sampler
+// saves. Its board must still read as persisted, or an orchestrator that waits
+// for `persisted` would never accept the release.
+void SteadyReportsStayPersisted() {
+  fortis::testing::TemporaryKv fixture;
+  Clock clock;
+  ErrorBoard board(fixture.kv, &clock);
+  Require(board.Load(), "empty board loads");
+  for (int period = 0; period < 12; ++period) {
+    board.Report("prices", "quote_unavailable", "bitcoin");
+    Require(document(board).find("\"persisted\":true") != std::string::npos, "fresh report is not overdue");
+    clock.now.fetch_add(4999);
+    Require(document(board).find("\"persisted\":true") != std::string::npos, "still inside the grace before the flush");
+    Require(board.Flush(), "periodic flush");
+    board.Report("prices", "quote_unavailable", "bitcoin");
+    clock.now.fetch_add(1);
+  }
+  clock.now.fetch_add(ErrorBoard::kPersistGraceMs);
+  Require(document(board).find("\"persisted\":false") != std::string::npos, "a change no flush picked up becomes overdue");
+  Require(board.Flush() && document(board).find("\"persisted\":true") != std::string::npos, "and clears once saved");
 }
 
 void PersistenceFailureAndRetry() {
@@ -312,6 +337,7 @@ int main() {
   suite.Run("persistence failure remains visible and retries", PersistenceFailureAndRetry);
   suite.Run("corrupt metadata and fixed capacity", CorruptionAndBounds);
   suite.Run("rollback-readable atomic projection", LegacyRollbackProjection);
+  suite.Run("steady reports stay persisted", SteadyReportsStayPersisted);
   suite.Run("concurrent reporting and atomic persistence", ConcurrentReportsAndFlush);
   suite.Run("typed origins, status isolation and borrowed label lifetimes", OriginsLifetimeAndStatus);
   suite.Run("historical uncertainty and saturating counters", LegacyUnknownAndSaturatedCounters);
