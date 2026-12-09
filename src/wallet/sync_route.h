@@ -4,6 +4,7 @@
 #include "http_server.h"
 #include "sync_journal.h"
 #include "sync_scope.h"
+#include "threading.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -34,6 +35,50 @@ namespace fortis::wallet::sync {
 constexpr size_t kSyncArenaBytes = 8 * 1024 * 1024;
 constexpr size_t kSyncResponseBytes = 2 * 1024 * 1024;  // http_server.cpp kCapturedResponseLimit
 
+// ---- nextPollAfterMs: the server sets the client's polling rate -----------
+//
+// A request with `pollHint` is told how long to wait before asking again.
+// The node knows what the client cannot: whether this page carried
+// anything, whether a transfer is still pending, and how busy the route is.
+// A client that does not ask is answered exactly as before and keeps its own
+// schedule.
+//
+//  - a page cut short (hasMore): 0, come straight back;
+//  - a device with no watched account: kPollNoAccountsMs;
+//  - a page carrying a pending transfer: kPollPendingMs;
+//  - a page carrying any other change: kPollActiveMs;
+//  - an empty page: kPollIdleMs.
+//
+// Load: when the route served more than kPollBudgetPerMinute requests in the
+// previous whole minute, every non-zero interval is stretched by
+// requests / budget, up to kPollMaxMs. The whole fleet slows together and
+// nobody is refused.
+constexpr uint32_t kPollPendingMs = 5 * 1000;
+constexpr uint32_t kPollActiveMs = 15 * 1000;
+constexpr uint32_t kPollIdleMs = 2 * 60 * 1000;
+constexpr uint32_t kPollNoAccountsMs = 10 * 60 * 1000;
+constexpr uint32_t kPollMaxMs = 10 * 60 * 1000;
+constexpr uint32_t kPollBudgetPerMinute = 1200;
+
+struct PollInputs {
+  bool has_more = false;
+  bool pending = false;
+  size_t changes = 0;
+  size_t accounts = 0;
+  uint32_t requests_last_minute = 0;
+};
+
+constexpr uint32_t NextPollAfterMs(const PollInputs& in) {
+  if (in.has_more) return 0;
+  const uint32_t base = !in.accounts ? kPollNoAccountsMs
+                        : in.pending ? kPollPendingMs
+                        : in.changes ? kPollActiveMs
+                                     : kPollIdleMs;
+  if (in.requests_last_minute <= kPollBudgetPerMinute) return base;
+  const uint64_t stretched = static_cast<uint64_t>(base) * in.requests_last_minute / kPollBudgetPerMinute;
+  return stretched > kPollMaxMs ? kPollMaxMs : static_cast<uint32_t>(stretched);
+}
+
 class Route {
  public:
   Route() = default;
@@ -51,8 +96,16 @@ class Route {
   static void Handle(int client, const http::HttpRequest& request, bool head, void* context);
   void Serve(int client, const http::HttpRequest& request);
 
+  // Counts this request and returns how many the previous whole minute
+  // held. Process memory: zero after a restart.
+  uint32_t CountRequest(int64_t now_ms);
+
   const storage::KvStore* kv_ = nullptr;
   Scope scope_;
+  base::Mutex rate_mutex_;
+  int64_t rate_minute_ = 0;
+  uint32_t rate_current_ = 0;
+  uint32_t rate_previous_ = 0;
   bool attestation_required_ = false;
   base::Clock* clock_ = nullptr;
   bool started_ = false;

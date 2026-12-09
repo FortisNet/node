@@ -307,6 +307,18 @@ bool CheckSchema(const codec::BoundedJsonDocument* json, tj::Arena& arena, Input
     }
     input->has_limit = true;
   }
+  // Native additions: only a JSON boolean is accepted. An earlier server
+  // drops either key as an additional property.
+  struct Flag { const char* name; bool* value; };
+  const Flag flags[] = {{"balances", &input->balances}, {"pollHint", &input->poll_hint}};
+  for (const Flag& flag : flags) {
+    const uint32_t token = member(doc, root, flag.name, arena);
+    if (token == codec::kBoundedJsonNoToken) continue;
+    LoadedValue value;
+    if (!load(doc, token, arena, &value)) return false;
+    if (value.kind != Kind::kTrue && value.kind != Kind::kFalse) return false;
+    *flag.value = value.kind == Kind::kTrue;
+  }
   return true;
 }
 
@@ -345,6 +357,14 @@ bool DecodeProto(const uint8_t* body, size_t length, tj::Arena& arena, Input* in
         if (!fortis::codec::proto_wire::ReadVarint32(body, length, &position, &value)) return false;
         input->has_limit = true;
         input->limit = value;
+      } else if ((field == 16 || field == 17) && wire == 0) {
+        // Native additions: bool balances = 16, bool poll_hint = 17 (the
+        // last value of each wins). With any other wire type the field is
+        // skipped as unknown below. Numbers 5 to 7 stay unknown: the
+        // recorded corpus sends them and expects them skipped.
+        uint32_t value = 0;
+        if (!fortis::codec::proto_wire::ReadVarint32(body, length, &position, &value)) return false;
+        (field == 16 ? input->balances : input->poll_hint) = value != 0;
       } else if (!fortis::codec::proto_wire::SkipField(body, length, &position, wire, field)) {
         return false;
       }
@@ -402,6 +422,8 @@ bool Validate(const Input& input, Request* request) {
     request->after_ms = after_ms;
   }
   request->include_transfer = include_transfer;
+  request->include_balance = input.balances;
+  request->poll_hint = input.poll_hint;
   request->limit = input.has_limit ? static_cast<uint32_t>(input.limit) : 200;
   return true;
 }

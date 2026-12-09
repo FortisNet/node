@@ -202,6 +202,47 @@ paths:
         '406': { description: The request does not accept JSON. }
         '429': { description: Device quota exhausted. }
         '503': { description: The cached snapshot is temporarily unavailable. }
+  /v1/prices/changes:
+    get:
+      tags: [Prices]
+      operationId: getNativePriceChanges
+      summary: Read price changes calculated from this node's stored candles
+      description: Changes over 1 hour, 6 hours, 24 hours, 7 days and 30 days for up to 50 ids, calculated from stored hourly and daily candles. No provider is contacted. A figure the stored series cannot state is null. Costs one device quota unit.
+      security: [{ deviceBearer: [] }]
+      parameters:
+        - { name: ids, in: query, required: true, description: Comma-separated price ids, at most 50., schema: { type: string, minLength: 1, maxLength: 4000 } }
+        - { name: fiat, in: query, schema: { type: string, enum: [usd], default: usd } }
+      responses:
+        '200':
+          description: One entry per recognized id, keyed by the id as sent; unrecognized ids are listed in invalid.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fiat, asOf, changes, invalid]
+                properties:
+                  fiat: { type: string, enum: [usd] }
+                  asOf: { type: string, format: date-time }
+                  changes:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      required: [sourceId, change1hPct, change6hPct, change24hPct, change7dPct, change30dPct, hourlyAsOf, dailyAsOf]
+                      properties:
+                        sourceId: { type: string }
+                        change1hPct: { type: number, nullable: true }
+                        change6hPct: { type: number, nullable: true }
+                        change24hPct: { type: number, nullable: true }
+                        change7dPct: { type: number, nullable: true }
+                        change30dPct: { type: number, nullable: true }
+                        hourlyAsOf: { type: string, nullable: true, format: date-time }
+                        dailyAsOf: { type: string, nullable: true, format: date-time }
+                  invalid: { type: array, maxItems: 50, items: { type: string } }
+        '400': { description: The ids are missing, more than 50, or the fiat is not usd. }
+        '401': { description: Device authentication or attestation failed. }
+        '403': { description: Browser Origin is forbidden. }
+        '429': { description: Device quota exhausted. }
+        '503': { description: The candle store could not be read. }
   /v1/ai/conversations/{id}/messages/{messageId}/retry:
     post:
       tags: [AI]

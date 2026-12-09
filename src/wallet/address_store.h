@@ -148,7 +148,8 @@ class Store {
   // {entityKey, operation, fields, changedAt (epoch ms)}) for `account_id` in
   // one frame with the same append path; commit=false builds the frame and
   // drops it (a rolled-back transaction: no sequence is consumed). `head`
-  // receives the journal head after the call (20 digits).
+  // receives the journal head after the call (20 digits). An event may name
+  // its `model` (a string); without one it is a "transfer".
   bool AppendSyncEvents(const char* account_id, const Value* events, int64_t now_ms, bool commit, Arena& arena,
                         char head[32]);
 
@@ -192,7 +193,7 @@ class Store {
   // with RETAIN_MS) and writes its 20-digit sequence.
   bool QueueSyncEvent(Mutations& batch, Arena& arena, chains::BigInt& head, const char* account_id,
                       const Value* entity_key, const char* operation, Value* fields, double changed_at_ms,
-                      int64_t now_ms, char sequence[32]);
+                      int64_t now_ms, char sequence[32], const char* model = "transfer");
   void TopicWritten(const char* device_id) const {
     if (topic_listener_) topic_listener_(topic_listener_context_, device_id);
   }

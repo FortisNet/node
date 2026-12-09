@@ -14,6 +14,9 @@
 #include "price_ohlc_codec.h"
 #include "price_ohlc_query.h"
 #include "price_history_view.h"
+#include "price_spot_query.h"
+#include "price_window_changes.h"
+#include "provider_text.h"
 #include "device_auth.h"
 #include "ohlc_cache_policy.h"
 #include "threading.h"
@@ -1124,10 +1127,198 @@ void SweepExpiredPriceHistoryPolicy(const PriceHistoryRouteContext* context) {
   if (lock.locked()) ohlc_policy.SweepExpired(ohlc_now_ms(context));
 }
 
+// ── GET /v1/prices/changes ───────────────────────────────────────────────
+//
+// Price changes over 1h, 6h, 24h, 7d and 30d for up to kChangesMaxIds ids,
+// calculated from the candles this node already stores
+// (price_window_changes.h). A native route: the earlier server had none, so
+// a client must treat 404 as "this node cannot tell" and calculate for
+// itself.
+//
+// It exists because the same figures in a market row come from one market
+// provider. When that provider fails the row is missing; the candle store is
+// fed by every price source, so these figures remain.
+//
+// Order: the device policy at cost 1 (origin, bearer, attestation, quota:
+// the shared AuthorizeDeviceRequest answers), then the query.
+//
+// Query: `ids`, with GET /v1/prices' grammar and limits
+// (spot_query::ParseQuery: comma separated, trimmed, empty parts dropped),
+// and at most kChangesMaxIds of them; `fiat` must be usd or absent. Anything
+// else is 400 {"error":"BAD_REQUEST"} with the spot route's detail where it
+// has one.
+//
+// Answer: 200 application/json, `private, no-store`:
+//   {"fiat":"usd","asOf":<ISO now>,"changes":{<id as sent>:{"sourceId":
+//   <canonical id>,"change1hPct","change6hPct","change24hPct","change7dPct",
+//   "change30dPct","hourlyAsOf","dailyAsOf"}},"invalid":[<ids not
+//   recognized>]}
+// A figure the series cannot state honestly is null, never 0. `hourlyAsOf`
+// and `dailyAsOf` are the times of the newest candle each figure ends at, or
+// null when that series is empty or stale. An id the store cannot read
+// (storage failure) answers 503 {"error":"UPSTREAM_UNAVAILABLE"} for the
+// whole request, so a wallet never mistakes a failed read for "no data".
+//
+// Effects and bounds: reads only; no provider work, no backfill, nothing
+// written. Per id: one hourly range of at most 182 candles and one daily
+// range of at most 34, read into the shared candle workspace under
+// response_mutex. The body is at most kChangesBodyBytes.
+constexpr size_t kChangesMaxIds = 50;
+constexpr size_t kChangesBodyBytes = 64 * 1024;
+char changes_body[kChangesBodyBytes];
+
+void append_change(OutBuffer& out, const char* name, bool known, double percent) {
+  out.Text(",\"");
+  out.Text(name);
+  out.Text("\":");
+  if (known && isfinite(percent)) fortis::codec::history_batch::AppendNumber(out, percent);
+  else out.Text("null");
+}
+
+void append_time(OutBuffer& out, const char* name, bool known, int64_t at_ms) {
+  char text[32];
+  out.Text(",\"");
+  out.Text(name);
+  out.Text("\":");
+  if (known && fortis::codec::provider_text::IsoString(at_ms, text)) {
+    fortis::codec::history_batch::AppendJsonString(out, text, strlen(text));
+  } else {
+    out.Text("null");
+  }
+}
+
+void handle_changes(int client, const http::HttpRequest& request, bool head, void* opaque) {
+  namespace wc = fortis::prices::window_changes;
+  auto* context = static_cast<PriceHistoryRouteContext*>(opaque);
+  const auth::DevicePolicyResult policy =
+      auth::AuthorizeDeviceRequest(request, 1, context->attestation_required);
+  if (policy.status) {
+    send_json(client, policy.status, policy.reason,
+      policy.error_body ? policy.error_body : "{\"error\":\"INTERNAL\"}", head,
+      policy.rate_limit_cost, policy.rate_limit_remaining, policy.retry_after);
+    return;
+  }
+  // About 13 KiB; kept off the 128 KiB worker stack.
+  static fortis::prices::spot_query::Query query;
+  fortis::base::UniqueLock response_lock(response_mutex);
+  const char* mark = request.raw_target ? strchr(request.raw_target, '?') : nullptr;
+  fortis::prices::spot_query::ParseQuery(mark ? mark + 1 : nullptr, mark ? strlen(mark + 1) : 0, &query);
+  if (query.status != fortis::prices::spot_query::SpotQueryOutcome::kOk) {
+    // Copied: the reply is written after the lock that guards `query`.
+    char error_body[fortis::prices::spot_query::kErrorBodyBytes];
+    base::CopyCString(error_body, query.error_body_length ? query.error_body : "{\"error\":\"BAD_REQUEST\"}");
+    response_lock.Unlock();
+    send_json(client, 400, "Bad Request", error_body, head, policy.rate_limit_cost, policy.rate_limit_remaining);
+    return;
+  }
+  if (query.id_count > kChangesMaxIds || strcmp(query.fiat, "usd") != 0) {
+    response_lock.Unlock();
+    send_error(client, 400, "Bad Request", query.id_count > kChangesMaxIds ? "1-50 ids" : "fiat must be usd", head,
+               policy.rate_limit_cost, policy.rate_limit_remaining);
+    return;
+  }
+  const int64_t now = static_cast<int64_t>(time(nullptr)) * 1000;
+  char as_of[32];
+  bool ok = fortis::codec::provider_text::IsoString(now, as_of);
+  OutBuffer out{reinterpret_cast<uint8_t*>(changes_body), sizeof(changes_body)};
+  out.Text("{\"fiat\":\"usd\",\"asOf\":\"");
+  out.Text(as_of);
+  out.Text("\",\"changes\":{");
+  bool invalid[fortis::prices::spot_query::kMaxIds]{};
+  bool first = true, unavailable = false;
+  for (size_t i = 0; ok && !unavailable && i < query.id_count; ++i) {
+    const char* raw = query.ids + query.id_offset[i];
+    const size_t raw_length = query.id_length[i];
+    providers::ParsedPriceId parsed{};
+    if (!ParsePriceId(raw, raw_length, &parsed) || parsed.kind == providers::PriceIdKind::kInvalid) {
+      invalid[i] = true;
+      continue;
+    }
+    // The same id twice answers once: a JSON object has one member per name.
+    bool repeated = false;
+    for (size_t j = 0; j < i && !repeated; ++j)
+      repeated = !invalid[j] && query.id_length[j] == raw_length &&
+                 memcmp(query.ids + query.id_offset[j], raw, raw_length) == 0;
+    if (repeated) continue;
+
+    double hourly[4]{}, monthly = 0;
+    bool has_hourly[4]{}, has_monthly = false, hourly_fresh = false, daily_fresh = false;
+    int64_t hourly_at = 0, daily_at = 0;
+    const wc::Window windows[4] = {wc::k1h, wc::k6h, wc::k24h, wc::k7d};
+    const struct {
+      fortis::prices::PriceSeriesInterval interval;
+      int64_t span_ms;
+      int64_t max_latest_age_ms;
+    } reads[2] = {{fortis::prices::PriceSeriesInterval::k1h, wc::kHourlyReadMs, wc::kHourlyMaxLatestAgeMs},
+                  {fortis::prices::PriceSeriesInterval::k1d, wc::kDailyReadMs, wc::kDailyMaxLatestAgeMs}};
+    for (size_t r = 0; r < 2 && !unavailable; ++r) {
+      size_t count = 0;
+      const auto read = context->series->Range(reads[r].interval, "usd", parsed.source_id, now - reads[r].span_ms,
+                                               now, now, candle_buffer, 256, &count);
+      if (read == fortis::prices::PriceSeriesReadStatus::kIoError ||
+          read == fortis::prices::PriceSeriesReadStatus::kCorrupt ||
+          read == fortis::prices::PriceSeriesReadStatus::kCapacityExceeded) {
+        unavailable = true;
+        break;
+      }
+      // kMissing and kInvalidKey have nothing stored: every figure is null.
+      if (read != fortis::prices::PriceSeriesReadStatus::kFound) count = 0;
+      const size_t latest = wc::Latest(candle_buffer, count, now, reads[r].max_latest_age_ms);
+      if (r == 0) {
+        hourly_fresh = latest != count;
+        if (hourly_fresh) hourly_at = candle_buffer[latest].ts;
+        for (size_t w = 0; w < 4; ++w)
+          has_hourly[w] = wc::Change(candle_buffer, count, now, reads[r].max_latest_age_ms, windows[w], &hourly[w]);
+      } else {
+        daily_fresh = latest != count;
+        if (daily_fresh) daily_at = candle_buffer[latest].ts;
+        has_monthly = wc::Change(candle_buffer, count, now, reads[r].max_latest_age_ms, wc::k30d, &monthly);
+      }
+    }
+    if (unavailable) break;
+    if (!first) out.Byte(',');
+    first = false;
+    fortis::codec::history_batch::AppendJsonString(out, raw, raw_length);
+    out.Text(":{\"sourceId\":");
+    fortis::codec::history_batch::AppendJsonString(out, parsed.source_id, strlen(parsed.source_id));
+    append_change(out, "change1hPct", has_hourly[0], hourly[0]);
+    append_change(out, "change6hPct", has_hourly[1], hourly[1]);
+    append_change(out, "change24hPct", has_hourly[2], hourly[2]);
+    append_change(out, "change7dPct", has_hourly[3], hourly[3]);
+    append_change(out, "change30dPct", has_monthly, monthly);
+    append_time(out, "hourlyAsOf", hourly_fresh, hourly_at);
+    append_time(out, "dailyAsOf", daily_fresh, daily_at);
+    out.Byte('}');
+  }
+  out.Text("},\"invalid\":[");
+  first = true;
+  for (size_t i = 0; i < query.id_count; ++i) {
+    if (!invalid[i]) continue;
+    if (!first) out.Byte(',');
+    first = false;
+    fortis::codec::history_batch::AppendJsonString(out, query.ids + query.id_offset[i], query.id_length[i]);
+  }
+  out.Text("]}");
+  if (unavailable || !ok || !out.ok) {
+    response_lock.Unlock();
+    send_json(client, unavailable ? 503 : 500, unavailable ? "Service Unavailable" : "Internal Server Error",
+              unavailable ? "{\"error\":\"UPSTREAM_UNAVAILABLE\"}" : "{\"error\":\"INTERNAL\"}", head,
+              policy.rate_limit_cost, policy.rate_limit_remaining);
+    return;
+  }
+  http::HttpResponse response{200, "OK", "application/json; charset=utf-8", out.data, out.used};
+  response.rate_limit_cost = policy.rate_limit_cost;
+  response.rate_limit_remaining = policy.rate_limit_remaining;
+  response.cache_control = "private, no-store";
+  // Written under the lock: the body is the shared workspace.
+  WriteHttpResponse(client, response, head);
+}
+
 bool RegisterPriceHistoryReadRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context) {
   if (!context || !context->series) return false;
   return router.Add("GET", "/v1/prices/history", handle_history, context) &&
-      router.Add("GET", "/v1/prices/ohlc", handle_ohlc, context);
+      router.Add("GET", "/v1/prices/ohlc", handle_ohlc, context) &&
+      router.Add("GET", "/v1/prices/changes", handle_changes, context);
 }
 
 bool RegisterPriceHistoryRoutes(http::HttpRouter& router, PriceHistoryRouteContext* context,

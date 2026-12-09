@@ -515,6 +515,47 @@ bool seed_history_test_fixtures(fortis::storage::KvStore* kv) {
       }
     }
   }
+  // GET /v1/prices/changes (tests/price_changes_route_test.py). The route
+  // reads the wall clock, so these candles end at the current hour and day:
+  //   rising-coin  every hourly close 1% above the one before (8 days) and
+  //                every daily close 2% above the one before (40 days);
+  //   gap-coin     the same hourly series without the candle an hour before
+  //                the newest one;
+  //   stale-coin   an hourly series whose newest candle is five hours old.
+  const char* seed_changes = TestHookEnv("FORTIS_TEST_HISTORY_CHANGES_SEED");
+  if (seed_changes && strcmp(seed_changes, "1") == 0) {
+    const int64_t hour = 3600000LL, day = 86400000LL;
+    const int64_t this_hour = now_ms - now_ms % hour, this_day = now_ms - now_ms % day;
+    struct ChangeSeed {
+      const char* source_id;
+      fortis::prices::PriceSeriesInterval interval;
+      int64_t newest, width;
+      int count;
+      double growth;
+      int skip_before_newest;  // 0: none; n: omit the candle n steps before the newest
+    };
+    const ChangeSeed seeds[] = {
+        {"rising-coin", fortis::prices::PriceSeriesInterval::k1h, this_hour, hour, 192, 1.01, 0},
+        {"rising-coin", fortis::prices::PriceSeriesInterval::k1d, this_day, day, 40, 1.02, 0},
+        {"gap-coin", fortis::prices::PriceSeriesInterval::k1h, this_hour, hour, 192, 1.01, 1},
+        {"stale-coin", fortis::prices::PriceSeriesInterval::k1h, this_hour - 5 * hour, hour, 192, 1.01, 0},
+    };
+    for (const ChangeSeed& seed : seeds) {
+      fortis::prices::PriceSeriesCandleInput rows[192]{};
+      size_t used = 0;
+      double close = 100;
+      for (int i = 0; i < seed.count; ++i) {
+        const int steps_before_newest = seed.count - 1 - i;
+        if (!seed.skip_before_newest || steps_before_newest != seed.skip_before_newest)
+          rows[used++] = {seed.newest - steps_before_newest * seed.width, close, close, close, close, 1.0, true};
+        close *= seed.growth;
+      }
+      if (series.UpsertCandles(seed.interval, "usd", seed.source_id, rows, used, now_ms) !=
+          fortis::prices::PriceSeriesStoreStatus::kStored) {
+        fprintf(stderr, "Failed to seed test price changes fixture candles\n"); return false;
+      }
+    }
+  }
   const char* fixture_token = "fintel_dev_HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH";
   const char* fixture_id = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
   fortis::auth::DeviceAuthStore auth(kv);

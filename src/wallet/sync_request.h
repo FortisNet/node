@@ -40,6 +40,11 @@ struct Input {
   size_t model_count = 0;
   bool has_limit = false;
   double limit = 0;
+  // `balances`: a JSON boolean or protobuf field 16. Not part of the earlier
+  // TypeScript request; a client that omits it is answered exactly as before.
+  bool balances = false;
+  // `pollHint`: a JSON boolean or protobuf field 17; the same rules.
+  bool poll_hint = false;
 };
 
 // The validated read: what SyncFacet.read() receives.
@@ -51,6 +56,8 @@ struct Request {
   bool has_after = false;
   double after_ms = 0;  // epoch milliseconds of `after` (codec::ParseDate)
   bool include_transfer = true;
+  bool include_balance = false;
+  bool poll_hint = false;
   uint32_t limit = 200;
 };
 

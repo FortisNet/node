@@ -254,6 +254,7 @@
         "prices/price_spot_query.h",
         "prices/price_spot_route.h",
         "prices/price_spot_service.h",
+        "prices/price_window_changes.h",
         "prices/spot_provider_owner.h",
         "prices/spot_resolution.h",
         "prices/spot_response_serializer.h"
