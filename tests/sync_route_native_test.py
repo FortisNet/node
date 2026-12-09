@@ -382,6 +382,10 @@ def main():
             check_crash(binary, root, upstream, failures)
         finally:
             upstream.close()
+        # The native additions (balances, the polling hint) have their own
+        # servers and fixtures.
+        import sync_balance_test
+        sync_balance_test.run(binary, root, failures)
     if failures:
         print(f"sync native checks: {len(failures)} failure(s)")
         for failure in failures:

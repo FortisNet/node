@@ -553,6 +553,13 @@ def main(binary):
             stop(process)
         upstream.shutdown()
         upstream.server_close()
+    # GET /v1/prices/changes is registered with these read routes and has
+    # its own seeded server.
+    import price_changes_route_test
+    changes_failures = []
+    with tempfile.TemporaryDirectory(prefix="price-changes-") as changes_root:
+        price_changes_route_test.run(binary, changes_root, changes_failures)
+    assert not changes_failures, changes_failures
     print("native price history/OHLC gated routes, cached/cold JSON/protobuf, restart, HEAD and "
           "validation passed; %d frozen non-CoinGecko history cases replayed" % other_ids)
 

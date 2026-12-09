@@ -806,11 +806,11 @@ bool Store::UpsertChunk(const char* account_id, const Network& network, const Va
 
 bool Store::QueueSyncEvent(Mutations& batch, Arena& arena, chains::BigInt& head, const char* account_id,
                            const Value* entity_key, const char* operation, Value* fields, double changed_at_ms,
-                           int64_t now_ms, char sequence[32]) {
-  if (!head.AddSmall(1)) return false;
+                           int64_t now_ms, char sequence[32], const char* model) {
+  if (!model || !head.AddSmall(1)) return false;
   padded_sequence(head, sequence);
   Value* event = tj::Obj(arena);
-  const bool ok = event && tj::Set(arena, event, "model", tj::Str(arena, "transfer")) &&
+  const bool ok = event && tj::Set(arena, event, "model", tj::Str(arena, model)) &&
                   tj::Set(arena, event, "entityKey", tj::Clone(arena, entity_key)) &&
                   tj::Set(arena, event, "operation", tj::Str(arena, operation)) &&
                   tj::Set(arena, event, "fields", fields) &&
@@ -845,10 +845,12 @@ bool Store::AppendSyncEvents(const char* account_id, const Value* events, int64_
     const char* operation = string_member(event, "operation");
     const Value* fields = tj::Get(event, "fields");
     const Value* changed_at = tj::Get(event, "changedAt");
+    const Value* model = tj::Get(event, "model");
     char sequence[32];
     ok = tj::IsObject(entity) && operation && tj::IsObject(fields) && tj::IsNumber(changed_at) &&
+         (!model || tj::IsString(model)) &&
          QueueSyncEvent(batch, arena, head, account_id, entity, operation, tj::Clone(arena, fields),
-                        changed_at->number, now_ms, sequence);
+                        changed_at->number, now_ms, sequence, model ? model->text : "transfer");
   }
   if (ok && commit && events->count) {
     char sequence[32];
