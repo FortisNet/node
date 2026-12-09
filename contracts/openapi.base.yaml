@@ -2894,6 +2894,12 @@ paths:
         opaque returned cursor and use `cursor` for all subsequent requests.
         `cursor` and `after` are mutually exclusive. Explicit null field values
         clear a value; `operation: delete` is an entity tombstone.
+
+        Two optional flags add to the answer and change nothing for a client
+        that omits them. `balances` also returns `balance` changes: the
+        native and token balances the node read when it saw an account's
+        balances move, for display only. `pollHint` adds `nextPollAfterMs`,
+        how long to wait before asking again.
       requestBody:
         required: true
         content:
@@ -2910,6 +2916,8 @@ paths:
                   maxItems: 1
                   items: { type: string, enum: [transfer] }
                 limit: { type: integer, minimum: 1, maximum: 500, default: 200 }
+                balances: { type: boolean, default: false }
+                pollHint: { type: boolean, default: false }
           application/protobuf:
             schema: { type: string, format: binary, description: 'fortisnet.intelligence.v1.SyncRequest' }
       responses:
@@ -2928,14 +2936,15 @@ paths:
                   asOf: { type: string, format: date-time }
                   supportedModels:
                     type: array
-                    items: { type: string, enum: [transfer] }
+                    items: { type: string, enum: [transfer, balance] }
+                  nextPollAfterMs: { type: integer, minimum: 0, description: Present only for a request with pollHint. }
                   changes:
                     type: array
                     items:
                       type: object
                       required: [model, key, operation, version, changedAt, fields]
                       properties:
-                        model: { type: string, enum: [transfer] }
+                        model: { type: string, enum: [transfer, balance] }
                         key: { type: object, additionalProperties: true }
                         operation: { type: string, enum: [upsert, patch, delete] }
                         version: { type: string }

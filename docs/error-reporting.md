@@ -29,8 +29,11 @@ Shutdown flushes after service owners stop and before the runtime store closes.
 Records use `ops/error/v1/<slot>`, with typed metadata under
 `ops/error-meta/v2/`, and a validated versioned encoding. Corrupt
 records are skipped and produce a stable `invalid_error_record` incident, without
-publishing corrupt contents. `persisted` and `writeFailed` expose dirty summaries
-and storage failures. Writes retain dirty generations and retry after failure.
+publishing corrupt contents. `persisted` and `writeFailed` expose overdue summaries
+and storage failures: `persisted` turns false when a change has waited more than
+15 seconds (three sampler periods) for a flush, or when a write failed. A change
+younger than that is the sampler's ordinary backlog, so a node that keeps
+recording provider failures still reads as persisted. Writes retain dirty generations and retry after failure.
 If storage cannot open during startup, the server preserves the health/error
 surface with an unopened fallback store: diagnostics remain in memory and
 persistence failure is visible until storage is repaired and the process restarted.

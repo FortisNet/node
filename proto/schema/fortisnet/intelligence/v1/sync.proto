@@ -9,6 +9,13 @@ message SyncRequest {
   optional string after = 2;
   repeated string models = 3;
   optional uint32 limit = 4;
+  // Ask for `balance` changes as well as transfers. A node that predates the
+  // field ignores it and answers transfers only.
+  // Numbers 5 to 7 are left unused: the recorded compatibility corpus sends
+  // them as unknown fields that must be skipped.
+  optional bool balances = 16;
+  // Ask the node to state when to ask again (SyncResponse.next_poll_after_ms).
+  optional bool poll_hint = 17;
 }
 
 message SyncChange {
@@ -28,4 +35,9 @@ message SyncResponse {
   string as_of = 5;
   repeated string supported_models = 6;
   repeated SyncChange changes = 7;
+  // How long the client should wait before asking again, in milliseconds.
+  // Sent only to a request with poll_hint. Zero (omitted on the wire) means
+  // at once. A node that predates the field never sends it; the client then
+  // keeps its own schedule.
+  uint32 next_poll_after_ms = 8;
 }

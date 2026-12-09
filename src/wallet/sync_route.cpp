@@ -118,9 +118,15 @@ struct Changes {
   const ScopeAccount* accounts;
   bool protobuf;
   bool include_transfer;
+  bool include_balance;
   Growable* out;
   size_t count;
+  bool pending;  // a written transfer whose status is "pending"
 };
+
+bool text_is(const tj::Value* value, const char* text) {
+  return tj::IsString(value) && value->length == strlen(text) && memcmp(value->text, text, value->length) == 0;
+}
 
 // Whether `size` more bytes of changes still fit the response bound.
 bool fits(const Growable& out, size_t size) {
@@ -129,8 +135,15 @@ bool fits(const Growable& out, size_t size) {
 
 Visit write_change(void* context, size_t account_index, const tj::Value* event, tj::Arena& arena) {
   auto* changes = static_cast<Changes*>(context);
+  // The journal holds two models. A stored event without one is a transfer
+  // (every event written before balances existed). A balance is written only
+  // for a request that asked for balances; a transfer as before:
   // models.includes('transfer') ? page.events.flatMap(…) : []
-  if (!changes->include_transfer) return Visit::kWritten;
+  const tj::Value* stored_model = tj::Get(event, "model");
+  const bool balance = text_is(stored_model, "balance");
+  if (balance ? !changes->include_balance : !changes->include_transfer) return Visit::kWritten;
+  const char* model = balance ? "balance" : "transfer";
+  const size_t model_length = strlen(model);
   const ScopeAccount& account = changes->accounts[account_index];
   const tj::Value* entity = tj::Get(event, "entityKey");
   tj::Value* operation = tj::Get(event, "operation");
@@ -154,7 +167,7 @@ Visit write_change(void* context, size_t account_index, const tj::Value* event, 
   Growable& out = *changes->out;
   if (!changes->protobuf) {
     tj::Value* change = tj::Obj(arena);
-    if (!change || !tj::Set(arena, change, "model", tj::Str(arena, "transfer")) ||
+    if (!change || !tj::Set(arena, change, "model", tj::Str(arena, model)) ||
         !tj::Set(arena, change, "key", key) || !tj::Set(arena, change, "operation", operation) ||
         !tj::Set(arena, change, "version", tj::Str(arena, version)) ||
         !tj::Set(arena, change, "changedAt", tj::Str(arena, changed)) || !tj::Set(arena, change, "fields", fields))
@@ -171,7 +184,7 @@ Visit write_change(void* context, size_t account_index, const tj::Value* event, 
     const size_t version_length = strlen(version), changed_length = strlen(changed);
     // SyncChange: model, key, operation (omitted when empty), version,
     // changed_at, fields; the message fields are always set.
-    const size_t body = string_field_size(8) + 1 + pw::VarintSize(key_size) + key_size +
+    const size_t body = string_field_size(model_length) + 1 + pw::VarintSize(key_size) + key_size +
                         (operation->length ? string_field_size(operation->length) : 0) +
                         string_field_size(version_length) + string_field_size(changed_length) + 1 +
                         pw::VarintSize(fields_size) + fields_size;
@@ -179,7 +192,7 @@ Visit write_change(void* context, size_t account_index, const tj::Value* event, 
     const uint8_t change_tag = 0x3a;
     out.Append(&change_tag, 1);
     pw::PutVarint(out, body);
-    proto_string(out, 0x0a, "transfer", 8);
+    proto_string(out, 0x0a, model, model_length);
     const uint8_t key_tag = 0x12;
     out.Append(&key_tag, 1);
     pw::PutVarint(out, key_size);
@@ -194,6 +207,7 @@ Visit write_change(void* context, size_t account_index, const tj::Value* event, 
       return Visit::kFailed;
   }
   ++changes->count;
+  if (!balance && text_is(tj::Get(fields, "status"), "pending")) changes->pending = true;
   return out.ok ? Visit::kWritten : Visit::kFailed;
 }
 
@@ -215,6 +229,33 @@ void Route::Stop() {
   if (!started_) return;
   scope_.Stop();
   started_ = false;
+}
+
+// The polling policy, checked where it is compiled.
+static_assert(NextPollAfterMs({.has_more = true, .pending = true, .changes = 9, .accounts = 1}) == 0);
+static_assert(NextPollAfterMs({.accounts = 0}) == kPollNoAccountsMs);
+static_assert(NextPollAfterMs({.pending = true, .changes = 1, .accounts = 1}) == kPollPendingMs);
+static_assert(NextPollAfterMs({.changes = 1, .accounts = 1}) == kPollActiveMs);
+static_assert(NextPollAfterMs({.accounts = 1}) == kPollIdleMs);
+// At the budget nothing stretches; at twice the budget everything doubles;
+// far above it the interval stops at the ceiling.
+static_assert(NextPollAfterMs({.accounts = 1, .requests_last_minute = kPollBudgetPerMinute}) == kPollIdleMs);
+static_assert(NextPollAfterMs({.changes = 1, .accounts = 1, .requests_last_minute = 2 * kPollBudgetPerMinute}) ==
+              2 * kPollActiveMs);
+static_assert(NextPollAfterMs({.accounts = 1, .requests_last_minute = 1000 * kPollBudgetPerMinute}) == kPollMaxMs);
+static_assert(NextPollAfterMs({.has_more = true, .accounts = 1, .requests_last_minute = 1000 * kPollBudgetPerMinute}) == 0);
+
+uint32_t Route::CountRequest(int64_t now_ms) {
+  const int64_t minute = now_ms / 60000;
+  base::UniqueLock lock(rate_mutex_);
+  if (minute != rate_minute_) {
+    // A gap of more than one minute means the previous minute held nothing.
+    rate_previous_ = minute == rate_minute_ + 1 ? rate_current_ : 0;
+    rate_current_ = 0;
+    rate_minute_ = minute;
+  }
+  ++rate_current_;
+  return rate_previous_;
 }
 
 bool Route::Register(http::HttpRouter& router) { return started_ && router.Add("POST", "/v1/sync", Handle, this); }
@@ -314,6 +355,24 @@ void Route::Handle(int client, const http::HttpRequest& request, bool, void* con
 // when true, as_of, supported_models, changes (key and fields always set as
 // google.protobuf.Struct, operation omitted when empty).
 //
+// Native additions (tests/sync_balance_test.py), all opt-in so that a
+// request without them is answered byte for byte as above:
+//  - `balances` (JSON boolean; protobuf bool field 16): the page also
+//    carries `balance` events, which the change detector journals when it
+//    sees an account's balances move (address_jobs.cpp). Their key is
+//    {network, address}, the operation "upsert" and the fields
+//    {blockNumber, native, tokens: {contract: raw}}, raw amounts as decimal
+//    strings. `supportedModels` then lists "balance" as well. A balance is
+//    for display: a wallet reads the chain itself before it signs.
+//  - `pollHint` (JSON boolean; protobuf bool field 17): the answer ends with
+//    `nextPollAfterMs` (protobuf uint32 field 8, omitted when zero), the
+//    policy in sync_route.h.
+// Either flag with a non-boolean JSON value is 400 {"error":"BAD_REQUEST"};
+// a protobuf field 16 or 17 that is not a varint is skipped as unknown.
+// Balance events share the journal's sequence with transfers, so the
+// journal head (and the `cursor` the transfers route reports) advances for
+// them too.
+//
 // Persistence and concurrency: the journal is append-only — each writer
 // frame (address_store.h UpsertTransfers / AppendSyncEvents, under the
 // store's writer mutex) holds its events and the head together, so a crash
@@ -386,6 +445,7 @@ void Route::Serve(int client, const http::HttpRequest& request) {
 
   // SyncFacet.read(deviceId, { cursor, after, models, limit })
   const int64_t now = clock_->NowMs();
+  const uint32_t requests_last_minute = CountRequest(now);
   char as_of[32];
   ScopeAccount* accounts = nullptr;
   size_t account_count = 0;
@@ -410,7 +470,8 @@ void Route::Serve(int client, const http::HttpRequest& request) {
   const bool stale_after = read.has_after && (read.after_ms > static_cast<double>(now) ||
                                               static_cast<double>(now) - read.after_ms > kCursorMaxAgeMs);
   Growable changes_out;
-  Changes changes{accounts, AcceptsProtobuf(request), read.include_transfer, &changes_out, 0};
+  Changes changes{accounts,     AcceptsProtobuf(request), read.include_transfer, read.include_balance,
+                  &changes_out, 0,                        false};
   PageResult page;
   Journal journal(kv_);
   if (ok) {
@@ -420,6 +481,11 @@ void Route::Serve(int client, const http::HttpRequest& request) {
                                     read.after_ms, write_change, &changes, arena, &page);
   }
   tj::FreeArena(arena);
+  // The polling interval the client should use next (sync_route.h).
+  const uint32_t next_poll = NextPollAfterMs(
+      PollInputs{page.has_more, changes.pending, changes.count, account_count, requests_last_minute});
+  char next_poll_text[16];
+  snprintf(next_poll_text, sizeof(next_poll_text), "%u", next_poll);
   Growable out;
   if (ok && !changes.protobuf) {
     out.Text("{\"schema\":1,\"cursor\":\"");
@@ -427,9 +493,18 @@ void Route::Serve(int client, const http::HttpRequest& request) {
     out.Text(page.has_more ? "\",\"hasMore\":true" : "\",\"hasMore\":false");
     out.Text(page.reset ? ",\"reset\":true,\"asOf\":\"" : ",\"reset\":false,\"asOf\":\"");
     out.Text(as_of);
-    out.Text("\",\"supportedModels\":[\"transfer\"],\"changes\":[");
+    // A client that asked for neither balances nor a polling hint sees the
+    // earlier answer, byte for byte.
+    out.Text(read.include_balance ? "\",\"supportedModels\":[\"transfer\",\"balance\"],\"changes\":["
+                                  : "\",\"supportedModels\":[\"transfer\"],\"changes\":[");
     out.Append(changes_out.data.get(), changes_out.used);
-    out.Text("]}");
+    if (read.poll_hint) {
+      out.Text("],\"nextPollAfterMs\":");
+      out.Text(next_poll_text);
+      out.Text("}");
+    } else {
+      out.Text("]}");
+    }
   } else if (ok) {
     // SyncResponse: schema, cursor, has_more and reset when true, as_of,
     // supported_models, changes.
@@ -441,7 +516,14 @@ void Route::Serve(int client, const http::HttpRequest& request) {
     if (page.reset) out.Append(reset, sizeof(reset));
     proto_string(out, 0x2a, as_of, strlen(as_of));
     proto_string(out, 0x32, "transfer", 8);
+    if (read.include_balance) proto_string(out, 0x32, "balance", 7);
     out.Append(changes_out.data.get(), changes_out.used);
+    // next_poll_after_ms = 8 (varint); proto3 omits zero.
+    if (read.poll_hint && next_poll) {
+      const uint8_t next_poll_tag = 0x40;
+      out.Append(&next_poll_tag, 1);
+      pw::PutVarint(out, next_poll);
+    }
   }
   if (!ok || !changes_out.ok || !out.ok) {
     reply_text(client, 500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", &policy);

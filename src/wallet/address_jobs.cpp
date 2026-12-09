@@ -35,6 +35,11 @@ struct Known {
   char contracts[kKnownTokensPerAccount][43];
   size_t count;
   int64_t at;
+  // The fingerprint of the balances last seen for this account, so that a
+  // change can be published to the sync journal. Kept across the periodic
+  // refresh of `contracts` above.
+  uint64_t balance_print;
+  bool has_balance_print;
 };
 
 struct LastBlock {
@@ -88,6 +93,22 @@ struct Fingerprint {
     Text(value);
   }
 };
+
+// One `balance` event in the account's sync journal: the balances the
+// detector read at `fields.blockNumber`. For display by a wallet that asks
+// for balances; a wallet must still read the chain itself before it signs.
+// A failed write is not retried: the next change publishes the newer state.
+void PublishBalance(const FacetDeps& deps, const char* account_id, Value* fields, int64_t at, Arena& arena) {
+  Value* events = tj::Arr(arena);
+  Value* event = tj::Obj(arena);
+  if (!events || !event || !tj::Set(arena, event, "model", tj::Str(arena, "balance")) ||
+      !tj::Set(arena, event, "entityKey", tj::Obj(arena)) ||
+      !tj::Set(arena, event, "operation", tj::Str(arena, "upsert")) || !tj::Set(arena, event, "fields", fields) ||
+      !tj::Set(arena, event, "changedAt", tj::Num(arena, static_cast<double>(at))) || !tj::Push(arena, events, event))
+    return;
+  char head[32];
+  deps.store->AppendSyncEvents(account_id, events, at, true, arena, head);
+}
 
 }  // namespace
 
@@ -163,11 +184,20 @@ size_t ChangeDetector::Run(Facets& facets, const FacetDeps& deps, Arena& arena) 
   for (size_t i = 0; i < watched_count; ++i) {
     Known* known = s.KnownFor(s.watched[i].id);
     if (known && now - known->at < kKnownTokensTtlMs) continue;
-    if (!known) {
+    uint64_t balance_print = 0;
+    bool has_balance_print = false;
+    if (known) {
+      // The token list is rebuilt; what the account held is not forgotten.
+      // A changed list changes the fingerprint, which publishes once more.
+      balance_print = known->balance_print;
+      has_balance_print = known->has_balance_print;
+    } else {
       if (s.known_count == kMaxWatched) continue;
       known = &s.known[s.known_count++];
     }
     *known = Known{};
+    known->balance_print = balance_print;
+    known->has_balance_print = has_balance_print;
     snprintf(known->id, sizeof(known->id), "%s", s.watched[i].id);
     const tj::Mark mark = tj::MarkOf(arena);
     TokenScan scan{known, 0};
@@ -272,17 +302,38 @@ size_t ChangeDetector::Run(Facets& facets, const FacetDeps& deps, Arena& arena) 
           for (size_t i = start; i < end; ++i) {
             if (strcmp(s.watched[i].network, network.id) != 0) continue;
             Fingerprint fp;
-            const Known* known = s.KnownFor(s.watched[i].id);
+            Known* known = s.KnownFor(s.watched[i].id);
             const size_t parts = 1 + (known ? known->count : 0);
+            // The balances read for the fingerprint, kept for the journal.
+            Value* fields = tj::Obj(arena);
+            Value* tokens = tj::Obj(arena);
+            bool fields_ok = fields && tokens &&
+                             tj::Set(arena, fields, "blockNumber", tj::Num(arena, static_cast<double>(latest)));
             for (size_t p = 0; p < parts; ++p) {
               const chains::AbiResult& entry = decoded[index++];
               char value[200];
               if (entry.success) chains::AbiUint256(entry.data, entry.length).ToDecimal(value, sizeof(value));
               else snprintf(value, sizeof(value), "x");
               fp.Part(p == 0 ? "native" : known->contracts[p - 1], value);
+              // A failed sub-call is left out: an unknown balance is never
+              // published as a value.
+              if (!entry.success) continue;
+              fields_ok = fields_ok && (p == 0 ? tj::Set(arena, fields, "native", tj::Str(arena, value))
+                                               : tj::Set(arena, tokens, known->contracts[p - 1], tj::Str(arena, value)));
             }
             have[i] = true;
             prints[i] = fp.hash;
+            // Publish a balance the node has seen change. The first reading
+            // after a start only records the fingerprint: the node cannot
+            // know what the wallet already has, and writing one event per
+            // watched account on every restart would be wasted work.
+            if (known) {
+              const bool changed = known->has_balance_print && known->balance_print != fp.hash;
+              known->balance_print = fp.hash;
+              known->has_balance_print = true;
+              if (changed && fields_ok && tj::Set(arena, fields, "tokens", tokens))
+                PublishBalance(deps, s.watched[i].id, fields, at, arena);
+            }
           }
         }
       }
