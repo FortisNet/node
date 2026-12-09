@@ -19,7 +19,7 @@ The limits make the node's behavior under load predictable: when a budget is use
 | Captured response | 2 MiB per response from a handler that runs under the route lock |
 | Spot price query | At most 100 IDs and 4,000 UTF-16 code units, plus per-ID bounds. A valid query can be split into several provider requests because provider URLs are bounded too |
 | Provider adapter | Eight jobs, two TLS workers, 256 KiB request bodies, response bodies of 256 KiB by default and 512 KiB at most, three attempts at most and 120 seconds in total. Retries count against the same deadline and lane |
-| Outbound HTTPS client | Four concurrent DNS resolutions, eight addresses per name, requests of at most 2 MiB and responses of at most 4 MiB, with lower limits per operation. A response is never accumulated without bound, and redirects are not followed |
+| Outbound HTTPS client | Four concurrent DNS resolutions, eight addresses per name, requests of at most 2 MiB and responses of at most 4 MiB, with lower limits per operation. A response is never accumulated without bound, and redirects are not followed. At most 16 idle TLS connections are kept for reuse, 4 per host, each for at most 30 seconds idle, 5 minutes in all and 1,000 requests |
 | AI work | One to four job workers (`AI_CONCURRENCY`). Each has a work arena that grows on demand up to 64 MiB. The ceiling is not reserved in advance |
 
 The header limit includes headers added by anything in front of the node. Behind a proxy, a client can therefore send slightly less than 16 KiB.

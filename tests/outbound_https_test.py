@@ -91,6 +91,43 @@ def main():
   assert len(result)==2 and all(item[0:3]==(0,200,256*1024) for item in result),result
   assert elapsed<5,elapsed
   print(f'outbound HTTPS framing, metadata, CA cache, limits, and buffered response passed (2 x 256 KiB in {elapsed*1000:.1f} ms)')
+  # Connection reuse: several requests in one process, then the pool counters
+  # (handshakes, requests on a pooled connection, GETs sent again).
+  def keep(paths,method='GET',pause=None,extra=None):
+   env=os.environ.copy();env.update({'ALLOW_LOCAL':'1','PRINT_POOL':'1','MORE_PATHS':','.join(paths[1:])});env.pop('NO_REUSE',None);env.update(extra or {})
+   for name in ('SECOND_PATH','ROTATE_CA_TO','TEST_HEADER_NAME','TEST_HEADER_VALUE','TEST_SECOND_HEADER_NAME','TEST_SECOND_HEADER_VALUE','TEST_HEADER_COUNT','MAX_RESPONSE_BYTES'):env.pop(name,None)
+   if method=='POST':env['TEST_METHOD']='POST'
+   else:env.pop('TEST_METHOD',None)
+   if pause:env['PAUSE_MS']=str(pause)
+   else:env.pop('PAUSE_MS',None)
+   proc=subprocess.run([str(binary),'localhost',str(port),paths[0],str(ca),'2000'],capture_output=True,text=True,env=env,timeout=10)
+   lines=proc.stdout.strip().splitlines();assert lines and lines[-1].startswith('pool '),proc.stdout
+   results=[tuple(int(v) for v in line.split('|',1)[0].split()) for line in lines[:-1]]
+   assert len(results)==len(paths),(paths,proc.stdout)
+   return results,tuple(int(v) for v in lines[-1].split()[1:])
+  results,pool=keep(['/keep','/keep','/keep'])
+  assert all(r==(0,200,4) for r in results) and pool==(1,2,0),(results,pool)
+  results,pool=keep(['/keep-chunked','/keep-chunked'])
+  assert all(r==(0,200,4) for r in results) and pool==(1,1,0),(results,pool)
+  # A response that says Connection: close is never pooled.
+  results,pool=keep(['/','/'])
+  assert all(r==(0,200,2) for r in results) and pool==(2,0,0),(results,pool)
+  # Bytes past the declared body: the connection is out of step, not pooled.
+  results,pool=keep(['/keep-extra','/keep'])
+  assert results==[(0,200,4),(0,200,4)] and pool==(2,0,0),(results,pool)
+  # The server closed the idle connection: noticed before use, a new one is opened.
+  results,pool=keep(['/keep-then-close','/keep'],pause=200)
+  assert results==[(0,200,4),(0,200,4)] and pool[0]==2,(results,pool)
+  # The server drops the pooled connection after taking the next request:
+  # a GET is sent again on a new connection, a POST is not.
+  results,pool=keep(['/keep-drop-next','/'])
+  assert results==[(0,200,4),(0,200,2)] and pool==(2,1,1),(results,pool)
+  results,pool=keep(['/keep-drop-next','/post'],method='POST')
+  assert results[0]==(0,200,4) and results[1][0]==7 and pool==(1,1,0),(results,pool)
+  # A caller testing the endpoint itself opts out: every request handshakes.
+  results,pool=keep(['/keep','/keep'],extra={'NO_REUSE':'1'})
+  assert all(r==(0,200,4) for r in results) and pool==(2,0,0),(results,pool)
+  print('outbound HTTPS connection reuse, stale-connection check and GET-only resend passed')
   # Plaintext mode (media http: URLs, feed redirects): same framing and
   # bounds without TLS or a CA file; the Host header names the port when it
   # is not 80. The all-addresses rule refuses before any connection.

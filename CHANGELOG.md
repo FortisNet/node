@@ -56,6 +56,15 @@ Numbered releases use the published version as their Git tag.
 
 ### Changed
 
+- Outbound HTTPS reuses connections. A TLS connection to a provider stays
+  open after a cleanly framed response and carries the next request to the
+  same host, which skips the DNS lookup, the connect and the TLS handshake:
+  on loopback a request costs about 35 µs of client CPU instead of about
+  880 µs. At most 16 idle connections are kept, 4 per host, each for at most
+  30 seconds idle and 5 minutes in all. A `GET` that fails on a pooled
+  connection before any answer is sent again once on a new connection; a
+  `POST` is never sent twice. The TLS diagnostic probe always uses a new
+  connection.
 - Inbound HTTPS requires TLS 1.3 and prefers `X25519MLKEM768` with
   classical key exchange available for TLS 1.3 clients.
 
