@@ -25,6 +25,11 @@ class ErrorBoard final : public base::ErrorReporter {
   static constexpr std::size_t kCapacity = 64;
   static constexpr std::size_t kRecordBytes = 384;
   static constexpr std::size_t kJsonCapacity = kCapacity * 512 + 128;
+  /** How long a summary may wait for the sampler before `persisted` turns
+   * false: three of its five-second periods. A node whose providers keep
+   * failing records a new incident about as often as the sampler saves, so
+   * "nothing is waiting" would never hold and would say nothing about storage. */
+  static constexpr std::int64_t kPersistGraceMs = 15000;
 
   explicit ErrorBoard(storage::KvStore& kv, base::Clock* clock = nullptr);
   ~ErrorBoard();
@@ -58,8 +63,16 @@ class ErrorBoard final : public base::ErrorReporter {
     std::int64_t last_ms = 0;
     std::uint64_t generation = 0;
     bool dirty = false;
+    /** When the oldest unsaved change was reported; zero means overdue (a
+     * record repaired at load has no report time). */
+    std::int64_t dirty_since_ms = 0;
   };
 
+  /** True when a change has waited longer than the grace for a flush. */
+  static bool Overdue(const Record& record, std::int64_t now_ms) noexcept {
+    return record.dirty && (record.dirty_since_ms <= 0 || now_ms < record.dirty_since_ms ||
+                            now_ms - record.dirty_since_ms >= kPersistGraceMs);
+  }
   static bool ValidField(std::string_view value, std::size_t maximum, bool empty = false);
   static bool Decode(std::string_view value, Record& record);
   static std::size_t Encode(const Record& record, char* output, std::size_t capacity);

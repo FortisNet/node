@@ -218,6 +218,7 @@ void ErrorBoard::Report(std::string_view service, std::string_view code,
     if (record->count != std::numeric_limits<std::uint64_t>::max()) ++record->count;
     record->first_ms = std::min(record->first_ms, now);
     record->last_ms = std::max(record->last_ms, now);
+    if (!record->dirty) record->dirty_since_ms = now;
     record->dirty = true;
   } catch (...) {
     base::LogError("operations", "Unable to record a node error");
@@ -251,13 +252,21 @@ bool ErrorBoard::Flush() noexcept {
     }
     if (!pending) return true;
     const bool stored = batch.Commit(&kv_);
+    const auto saved_at = std::clamp<std::int64_t>(clock_.NowMs(), 1, kMaxTimestampMs);
     {
       base::LockGuard lock(mutex_);
       write_failed_ = !stored;
       if (stored) {
         for (std::size_t index = 0; index < snapshot.size(); ++index) {
-          if (snapshot[index].dirty && snapshot[index].generation == records_[index].generation)
+          if (!snapshot[index].dirty) continue;
+          if (snapshot[index].generation == records_[index].generation) {
             records_[index].dirty = false;
+            records_[index].dirty_since_ms = 0;
+          } else if (records_[index].dirty) {
+            // A report arrived while this frame was written: only that newer
+            // change is still waiting, and it has waited since about now.
+            records_[index].dirty_since_ms = saved_at;
+          }
         }
       }
     }
@@ -281,8 +290,12 @@ bool ErrorBoard::Flush() noexcept {
 
 std::size_t ErrorBoard::RenderJson(char* output, std::size_t capacity) {
   codec::history_batch::OutBuffer out{reinterpret_cast<std::uint8_t*>(output), capacity};
+  const auto now = clock_.NowMs();
   base::LockGuard lock(mutex_);
-  const bool pending = std::any_of(records_.begin(), records_.end(), [](const Record& record) { return record.dirty; });
+  // Changes still inside the grace are the sampler's ordinary backlog, not a
+  // persistence problem; see kPersistGraceMs.
+  const bool pending =
+      std::any_of(records_.begin(), records_.end(), [now](const Record& record) { return Overdue(record, now); });
   out.Text("{\"persisted\":");
   out.Text(!pending && !write_failed_ ? "true" : "false");
   out.Text(",\"writeFailed\":");
