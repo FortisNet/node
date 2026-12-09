@@ -5,7 +5,7 @@ The reviewed [coin ID registry](../src/providers/coin_id_registry.h) maps the
 existing mobile IDs to Kraken request pairs and exact response keys. Kraken
 can use a different key in the response, such as `XXBTZUSD` for `XBTUSD`.
 
-With `FORTIS_PRICE_SNAPSHOT_ENABLED=1`, the backend samples the six snapshot
+With the price snapshot enabled (the default; see [price-snapshot.md](price-snapshot.md)), the backend samples the six snapshot
 coins every 20 seconds and a curated set of popular coins about once a minute,
 through the existing bounded Kraken lane. The legacy spot fallbacks for TRON,
 Avalanche and Toncoin also work when the snapshot is disabled. With the

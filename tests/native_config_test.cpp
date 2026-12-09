@@ -124,6 +124,20 @@ int main() try {
   const Entry snapshot[] = {{"FORTIS_PRICE_SNAPSHOT_ENABLED", "1"},
       {"FORTIS_NATIVE_PRICE_ROUTE_CANARY", "1"}, {"FORTIS_CA_BUNDLE_PATH", "/data/ca-bundle.pem"}};
   assert(load(snapshot, 3, &config, error) && config.price_snapshot_enabled);
+  // The snapshot follows price discovery when it is not set: a CA bundle
+  // alone turns both on, and 0 or an empty value turns the snapshot off.
+  const Entry snapshot_default[] = {{"FORTIS_CA_BUNDLE_PATH", "/data/ca-bundle.pem"}};
+  assert(load(snapshot_default, 1, &config, error) && config.native_price_route_canary &&
+         config.price_snapshot_enabled);
+  for (const char* off : {"", "0"}) {
+    const Entry snapshot_off[] = {{"FORTIS_PRICE_SNAPSHOT_ENABLED", off},
+        {"FORTIS_CA_BUNDLE_PATH", "/data/ca-bundle.pem"}};
+    assert(load(snapshot_off, 2, &config, error) && config.native_price_route_canary &&
+           !config.price_snapshot_enabled);
+  }
+  const Entry snapshot_without_prices[] = {{"FORTIS_NATIVE_PRICE_ROUTE_CANARY", "0"},
+      {"FORTIS_CA_BUNDLE_PATH", "/data/ca-bundle.pem"}};
+  assert(load(snapshot_without_prices, 2, &config, error) && !config.price_snapshot_enabled);
   assert(!config.price_warm_coins.configured);
   const Entry warm[] = {{"FORTIS_PRICE_WARM_COINS", "bitcoin,usd-coin"}};
   assert(load(warm, 1, &config, error));

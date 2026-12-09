@@ -570,7 +570,11 @@ bool LoadNativeConfig(NativeEnvLookup lookup, void* context,
     }
     config->network_catalog_enabled = strcmp(catalog, "1") == 0;
   }
+  // The shared price snapshot follows price discovery by default: on when the
+  // native price routes are, off with FORTIS_PRICE_SNAPSHOT_ENABLED=0 (or an
+  // empty value). An explicit 1 still refuses to start without those routes.
   const char* snapshot = lookup(context, "FORTIS_PRICE_SNAPSHOT_ENABLED");
+  if (!snapshot) config->price_snapshot_enabled = config->native_price_route_canary;
   if (snapshot && *snapshot && strcmp(snapshot, "0") != 0) {
     if (strcmp(snapshot, "1") != 0 || (!config->native_price_route_canary && !prices_disabled)) {
       set_error(error, error_capacity, "FORTIS_PRICE_SNAPSHOT_ENABLED requires 0 or 1 and the native price canary");

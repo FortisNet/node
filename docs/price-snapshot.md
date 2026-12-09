@@ -4,7 +4,7 @@ This document describes `GET /v1/prices/snapshot`, a small, shared, cached list 
 
 ## Enabling
 
-`FORTIS_PRICE_SNAPSHOT_ENABLED=1` enables the route. It requires `FORTIS_NATIVE_PRICE_ROUTE_CANARY=1` and a valid `FORTIS_CA_BUNDLE_PATH`. The default is off.
+The route is on by default whenever price discovery is: that is, with a valid `FORTIS_CA_BUNDLE_PATH` and without `FORTIS_NATIVE_PRICE_ROUTE_CANARY=0`. `FORTIS_PRICE_SNAPSHOT_ENABLED=0` turns it off. `FORTIS_PRICE_SNAPSHOT_ENABLED=1` states the default explicitly and refuses to start a node whose price discovery is unavailable.
 
 The six core coins are `bitcoin`, `ethereum`, `binancecoin`, `ripple`, `solana` and `algorand` ([src/prices/price_core_ids.h](../src/prices/price_core_ids.h)).
 
