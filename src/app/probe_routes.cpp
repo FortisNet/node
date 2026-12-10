@@ -302,9 +302,17 @@ void HandleProbe(int client, const http::HttpRequest& request, bool head, void* 
   } else if (strcmp(path, "/healthz") == 0) {
     const bool healthy = storage::kv_probe_healthy();
     const ai::AiServiceConfig* config = probes ? probes->ai : nullptr;
-    char body[1024];
-    fortis::codec::history_batch::OutBuffer out{reinterpret_cast<uint8_t*>(body), sizeof(body)};
+    const bool has_country_code = probes && probes->country_code[0];
+    constexpr size_t base_capacity = 1024;
+    constexpr size_t country_field_size = sizeof(",\"countryCode\":\"SG\"") - 1;
+    char body[base_capacity + country_field_size];
+    fortis::codec::history_batch::OutBuffer out{reinterpret_cast<uint8_t*>(body),
+                                              has_country_code ? sizeof(body) : base_capacity};
     out.Text(healthy ? "{\"ok\":true" : "{\"ok\":false");
+    if (has_country_code) {
+      out.Text(",\"countryCode\":");
+      fortis::codec::history_batch::AppendJsonString(out, probes->country_code, 2);
+    }
     if (config && config->native_ai_canary &&
         ((config->ai_model_configured && config->ai_provider_configured &&
           strcmp(config->ai_provider, "anthropic") == 0 && config->anthropic_api_key_path_configured) ||

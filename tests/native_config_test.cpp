@@ -37,6 +37,16 @@ int main() try {
   char error[256]{};
   assert(load(nullptr, 0, &config, error));
   assert(config.port == kDefaultPort);
+  assert(config.country_code[0] == '\0');
+  {
+    NativeConfig location{};
+    const Entry singapore[] = {{"FORTIS_NODE_COUNTRY_CODE", "sg"}};
+    assert(load(singapore, 1, &location, error) && strcmp(location.country_code, "SG") == 0);
+    for (const char* invalid : {"", "S", "SGP", "S1", "ZZ"}) {
+      const Entry unknown[] = {{"FORTIS_NODE_COUNTRY_CODE", invalid}};
+      assert(load(unknown, 1, &location, error) && location.country_code[0] == '\0');
+    }
+  }
   // Connection ceilings: unset keeps what every host had. The worker maximum
   // follows the machine: four per processor, from 8 to 32.
   const uint32_t automatic = AutoHttpMaxWorkers(sysconf(_SC_NPROCESSORS_ONLN));

@@ -1313,18 +1313,25 @@ paths:
       tags: [System]
       operationId: health
       summary: Check server liveness
-      description: Lightweight process health check. It does not verify every upstream provider.
+      description: Lightweight process health check. The response includes the deployment's country code when configured.
       security: []
       responses:
         '200':
           description: Server process is accepting requests.
           content:
             application/json:
-              schema:
-                type: object
-                required: [ok]
-                properties:
-                  ok: { type: boolean, example: true }
+              schema: { $ref: '#/components/schemas/NodeHealth' }
+              examples:
+                withCountry:
+                  value: { ok: true, countryCode: SG }
+                withoutCountry:
+                  value: { ok: true }
+        '503':
+          description: Server process is unhealthy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeHealth' }
+              example: { ok: false }
   /v1/media/{key}:
     get:
       tags: [System]
@@ -3129,6 +3136,16 @@ components:
                 properties:
                   provider: { type: string }
   schemas:
+    NodeHealth:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        countryCode:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: Uppercase ISO 3166-1 alpha-2 code from the node deployment configuration. Omitted when unknown.
+          example: SG
     ReleaseDeployment:
       type: object
       description: One activation and worker lifetime. Null timestamps are unknown. Serving times are first-confirmed controller observations; startup, readiness and completed draining are distinct. Rollback creates another activation and never restores stale data.

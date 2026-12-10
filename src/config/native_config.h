@@ -39,6 +39,8 @@ struct NativeConfig : ProviderRuntimeConfig {
   // explicitly to preserve the repository's published probe port.
   uint16_t port = 8788;
   uint16_t health_port = 0;
+  // FORTIS_NODE_COUNTRY_CODE: uppercase ISO 3166-1 alpha-2, or empty when unknown.
+  char country_code[3]{};
   // FORTIS_HTTPS_MAX_CONNECTIONS: how many connections the built-in HTTPS
   // listener holds at once (TLS and plain redirect connections together), an
   // integer from 64 to 4096. The queue of admitted requests has the same
