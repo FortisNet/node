@@ -610,6 +610,7 @@ ProviderExecutionSubmission ProviderExecutionAdapter::Submit(
       job.lane, &job, options.background, true, caller_wait);
   result.lane_status = admission.status;
   result.retry_after_ms = admission.retry_after_ms;
+  result.token_wait_ms = admission.token_wait_ms;
   if (admission.status == ProviderLaneAdmissionStatus::kDispatched) {
     lock.Lock();
     job.lane_job_id = admission.dispatch.job_id;

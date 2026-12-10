@@ -105,13 +105,32 @@ def post(port, spec, body, disconnect=False, timeout=40):
     return status, headers, response_body
 
 
-def start(binary, directory, env_extra):
+def get(port, target, timeout=40):
+    lines = ["GET %s HTTP/1.1" % target, "Host: localhost", "Connection: close",
+             "Accept: application/json", "Authorization: Bearer " + TOKEN]
+    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
+        sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        data = bytearray()
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data.extend(chunk)
+    header, _, response_body = bytes(data).partition(b"\r\n\r\n")
+    return int(header.split(b" ")[1]), response_body
+
+
+def start(binary, directory, env_extra, keyless=False):
     directory.mkdir(parents=True, exist_ok=True)
     kv = directory / "kv"
     kv.mkdir(exist_ok=True)
     port = free_port()
     env = os.environ.copy()
-    env.update(FIXTURE_PROVIDER)  # History semantics, not anonymous admission limits.
+    if not keyless:
+        env.update(FIXTURE_PROVIDER)  # History semantics, not anonymous admission limits.
+    else:
+        for key in FIXTURE_PROVIDER:
+            env.pop(key, None)
     for key in ("FORTIS_ENABLE_TEST_PRICE_HISTORY_ROUTE", "FORTIS_TEST_HISTORY_FAIL_SOURCE",
                 "FORTIS_TEST_HISTORY_BATCH_SEED", "FORTIS_TEST_HISTORY_NOW_MS",
                 "FORTIS_TEST_HISTORY_OTHER_IDS_SEED"):
@@ -462,6 +481,62 @@ def native_only(binary, root, provider):
         assert replies[0][0] == 503, replies[0]
 
 
+def operational_codes(port):
+    status, body = get(port, "/errorsz")
+    assert status == 200, (status, body[:200])
+    return {(item["code"], item["origin"], item["provider"]) for item in
+            json.loads(body)["operational"]["records"] if item["service"] == "prices"}
+
+
+def keyless_lane(binary, root, provider):
+    """Without a CoinGecko key the shared lane admits one request about every
+    12 s and queues none (the production keyless budget). A refused coin must
+    wait for the lane's next token inside the 25 s plan and be fetched, not be
+    answered with only its stored points; what cannot be attempted is visible
+    on /errorsz."""
+    spec = {"contentType": "application/json", "accept": "application/json"}
+
+    def batch(ids):
+        return json.dumps({"ids": ids, "from": FIRST, "to": FIRST + 6 * HOUR, "interval": "1h"},
+                          separators=(",", ":")).encode()
+
+    process, port = start(binary, root / "keyless", provider.env(), keyless=True)
+    try:
+        provider.take()
+        started = time.monotonic()
+        status, _, body = post(port, spec, batch(["keyless-a", "keyless-b"]))
+        assert status == 200, (status, body[:200])
+        series = json.loads(body)["series"]
+        for coin in ("keyless-a", "keyless-b"):
+            assert len(series[coin]["points"]) == 6, (coin, series[coin])
+            assert series[coin]["cache"]["hit"] is False, (coin, series[coin])
+        assert time.monotonic() - started >= 9, "the second coin did not wait for the lane"
+        assert len(provider.take()) == 2
+
+        # Nine more coins: eight hold every owner slot while they wait for the
+        # lane, so a GET for another coin finds the owner full meanwhile.
+        replies = []
+        waiter = threading.Thread(target=lambda: replies.append(
+            post(port, spec, batch(["keyless-busy-%d" % i for i in range(9)]))), daemon=True)
+        waiter.start()
+        time.sleep(1.5)
+        status, body = get(port, "/v1/prices/history?id=keyless-probe&from=%d&to=%d&interval=1h"
+                           % (FIRST, FIRST + 6 * HOUR))
+        assert status == 200 and json.loads(body)["points"] == [], (status, body[:200])
+        waiter.join(timeout=40)
+        assert replies and replies[0][0] == 200, replies
+        series = json.loads(replies[0][2])["series"]
+        assert all("points" in entry and "error" not in entry for entry in series.values()), series
+        fetched = sum(1 for entry in series.values() if entry["points"])
+        assert 1 <= fetched < 9, fetched  # the budget allows a token per 12 s
+        assert len(provider.take()) == fetched
+        codes = operational_codes(port)
+        for code in ("history_backfill_owner_busy", "history_backfill_lane_refused"):
+            assert (code, "node", "coingecko") in codes, (code, codes)
+    finally:
+        stop(process)
+
+
 def main(binary):
     global FIRST
     fixture = current_batch_fixture(json.loads(FIXTURE.read_text()))
@@ -473,6 +548,7 @@ def main(binary):
             replayed = replay(binary, fixture, root, provider)
             other_ids = replay_other_ids(binary, root, provider)
             native_only(binary, root, provider)
+            keyless_lane(binary, root, provider)
         finally:
             provider.server.shutdown()
             provider.server.server_close()

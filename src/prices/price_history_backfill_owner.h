@@ -8,6 +8,7 @@
 
 namespace fortis::base {
 class Clock;
+class ErrorReporter;
 }  // namespace fortis::base
 namespace fortis::prices {
 class PriceSeriesStore;
@@ -34,10 +35,19 @@ constexpr uint32_t kPriceHistoryOwnerMaxDeadlineMs = 30000;
 enum class PriceHistoryOwnerSubmitStatus : uint8_t {
   kAccepted, kBusy, kInvalidRequest, kNotRunning, kStopping,
 };
+// A lane refusal is not a result: the owner keeps the flight queued and asks
+// the lane again (see Schedule). kLaneRefused is only the answer when the
+// lane cannot admit it before every waiter's deadline, or refuses for a
+// reason waiting cannot cure.
 enum class PriceHistoryOwnerResultStatus : uint8_t {
   kComplete, kCachedComplete, kUpstreamFailure, kRateLimited,
   kInvalidResponse, kStorageFailure, kTimeout, kCancelled, kShutdown,
+  kLaneRefused,
 };
+// The shortest wait before a refused flight asks the lane again. The lane
+// reports when its next token or breaker probe is due; this floor bounds the
+// retry rate when only its concurrency refused (no token wait to report).
+constexpr uint64_t kPriceHistoryLaneRetryFloorMs = 250;
 struct PriceHistoryOwnerResult {
   uint64_t request_id = 0;
   PriceHistoryOwnerResultStatus status = PriceHistoryOwnerResultStatus::kUpstreamFailure;
@@ -80,6 +90,17 @@ void SetPriceHistoryCoverageClock(fortis::base::Clock* clock);
 // completion was committed, so a caller cancelled or timed out before commit
 // never creates coverage.
 //
+// The CoinGecko lane may refuse a flight (no token, its queue full or timed
+// out, breaker open). The flight then stays queued, its waiters attached, and
+// is offered to the lane again once the lane's reported wait has passed,
+// oldest flight first. Only when that wait would outlast every waiter's
+// deadline, or the refusal is not one waiting can cure, do the waiters get
+// kLaneRefused. Refusals that end a flight and waiters whose deadline passes
+// while their flight waits for the lane are reported to the optional
+// ErrorReporter ("prices" / history_backfill_lane_refused and
+// history_backfill_lane_wait_timeout; node origin, provider "coingecko", no
+// identifier).
+//
 // Lock order: callers may hold their own route locks when calling Submit or
 // Cancel, which take only the owner mutex. The owner thread never holds the
 // owner mutex while calling the series store, the provider coordinator or a
@@ -97,10 +118,12 @@ class PriceHistoryBackfillOwner final : public HistoryGapSource {
  public:
   // When supplied, coordinator must already be started and must outlive this
   // owner. Stop drains and unregisters only this owner's coordinator lease;
-  // it never stops the shared coordinator.
+  // it never stops the shared coordinator. errors is optional, borrowed and
+  // must outlive the owner.
   PriceHistoryBackfillOwner(fortis::prices::PriceSeriesStore& series,
                             const config::ProviderRuntimeConfig& config,
-                            providers::ProviderExecutionCoordinator* coordinator = nullptr);
+                            providers::ProviderExecutionCoordinator* coordinator = nullptr,
+                            base::ErrorReporter* errors = nullptr);
   ~PriceHistoryBackfillOwner();
   PriceHistoryBackfillOwner(const PriceHistoryBackfillOwner&) = delete;
   PriceHistoryBackfillOwner& operator=(const PriceHistoryBackfillOwner&) = delete;

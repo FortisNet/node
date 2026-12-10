@@ -669,6 +669,9 @@ bool advance(BatchSlot& slot, uint64_t now) {
       // The gaps this request could not start are treated like a failed
       // backfill: the cached points are served with cache.hit unchanged.
       item.state = ItemState::kSettled;
+      if (route->errors)
+        route->errors->Report("prices", "history_backfill_not_started", {},
+                              {base::ErrorOrigin::kNode, "coingecko", 0});
       continue;
     }
     parsed = providers::ParsedPriceId{};
@@ -835,7 +838,10 @@ void* driver_main(void*) {
 // window); each gap is one CoinGecko market_chart/range request on the shared
 // lane (burst 4, 24/min, 2 concurrent; transport/5xx/408 retried twice);
 // an answer, even empty, is stored as 1h and 1d candles and marks the gap
-// covered for 6 h; any failure leaves it uncovered. At most eight IDs of a
+// covered for 6 h; a lane refusal waits in the owner for the lane's next
+// token (see the GET route); any final failure leaves it uncovered. Gaps
+// still unstarted at the deadline are reported to /errorsz
+// (history_backfill_not_started). At most eight IDs of a
 // batch are in flight (HISTORY_BATCH_CONCURRENCY). Identical gap windows
 // share one owner flight; a request that joined another's flight is
 // TypeScript's backfill-lock loser and keeps cache.hit true.

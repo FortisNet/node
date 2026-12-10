@@ -5,6 +5,7 @@
 
 #include "bounded_json.h"
 #include "clock.h"
+#include "error_reporter.h"
 #include "outbound_https.h"
 #include "price_history_backfill.h"
 #include "price_series_store.h"
@@ -134,6 +135,9 @@ struct PriceHistoryBackfillOwner::Impl {
     // Keep a cancelled active job's slot until its adapter result is drained,
     // but never attach a new caller to that already-cancelled job.
     bool orphaned = false;
+    // The lane refused this flight at least once; it waits in the owner.
+    bool lane_refused = false;
+    uint64_t sequence = 0;  // creation order: the lane is offered oldest first
     char coin_id[101]{};
     char source_id[513]{};
     char fiat[6]{};
@@ -154,6 +158,11 @@ struct PriceHistoryBackfillOwner::Impl {
   bool started = false, stopping = false, shutdown_started = false;
   bool owner_exited = false, workers_joined = false;
   uint64_t next_id = 1;
+  // Owner thread only. After a lane refusal no flight is offered to the lane
+  // before this monotonic instant (the lane's reported wait).
+  uint64_t lane_retry_at = 0;
+  uint64_t next_flight_sequence = 1;
+  base::ErrorReporter* errors = nullptr;
   config::ProviderRuntimeConfig config{};
   fortis::prices::PriceSeriesStore& series;
   providers::ProviderExecutionCoordinator* coordinator = nullptr;
@@ -171,9 +180,10 @@ struct PriceHistoryBackfillOwner::Impl {
   http::UpstreamRedirect redirect;
 
   Impl(fortis::prices::PriceSeriesStore& store, const config::ProviderRuntimeConfig& native,
-       providers::ProviderExecutionCoordinator* shared_coordinator)
+       providers::ProviderExecutionCoordinator* shared_coordinator, base::ErrorReporter* reporter)
       : config(native), series(store), coordinator(shared_coordinator),
         lanes(&fortis::base::SystemClock()) {
+    errors = reporter;
     if (!coordinator) {
       auto made = base::MakeOwned<providers::ProviderExecutionAdapter>([&] {
       return providers::ProviderExecutionAdapter::Create(lanes, base::SystemClock(), Wake, this);
@@ -196,6 +206,12 @@ struct PriceHistoryBackfillOwner::Impl {
     return value;
   }
   static void* Entry(void* opaque) { static_cast<Impl*>(opaque)->Loop(); return nullptr; }
+
+  // A local refusal of the shared CoinGecko budget: node origin, no
+  // identifier (the coin is client input).
+  void ReportLane(const char* code) {
+    if (errors) errors->Report("prices", code, {}, {base::ErrorOrigin::kNode, "coingecko", 0});
+  }
 
   size_t ProviderLiveJobCount() const {
     return coordinator ? coordinator->live_job_count(coordinator_owner_id)
@@ -443,6 +459,10 @@ struct PriceHistoryBackfillOwner::Impl {
       }
       lock.Unlock();
       if (!deliver) continue;
+      if (fi < kPriceHistoryOwnerMaxFlights &&
+          status == PriceHistoryOwnerResultStatus::kTimeout &&
+          flights[fi].state == FlightState::kQueued && flights[fi].lane_refused)
+        ReportLane("history_backfill_lane_wait_timeout");
       if (fi < kPriceHistoryOwnerMaxFlights) {
         Flight& flight = flights[fi]; RemoveWaiter(flight, i);
         if (flight.waiter_count == 0) {
@@ -478,6 +498,7 @@ struct PriceHistoryBackfillOwner::Impl {
           if (flights[i].state == FlightState::kFree) { fi = i; break; }
         if (fi < kPriceHistoryOwnerMaxFlights) {
           Flight& f = flights[fi]; f = Flight{}; f.state = FlightState::kQueued;
+          f.sequence = next_flight_sequence++;
           memcpy(f.coin_id, request.coin_id, sizeof(f.coin_id));
           memcpy(f.source_id, request.source_id, sizeof(f.source_id));
           memcpy(f.fiat, request.fiat, sizeof(f.fiat));
@@ -539,10 +560,53 @@ struct PriceHistoryBackfillOwner::Impl {
   }
 #endif
 
+  // Refusals that pass once the lane has a token, queue room or a breaker
+  // probe. Closed, unknown or misconfigured lanes never recover by waiting.
+  static bool LaneRefusalRetryable(providers::ProviderLaneAdmissionStatus status) {
+    return status == providers::ProviderLaneAdmissionStatus::kQueueFull ||
+           status == providers::ProviderLaneAdmissionStatus::kQueueTimeout ||
+           status == providers::ProviderLaneAdmissionStatus::kBreakerOpen ||
+           status == providers::ProviderLaneAdmissionStatus::kBackgroundBusy;
+  }
+
+  void FinishLaneRefused(size_t flight_index, uint64_t retry_after) {
+    ReportLane("history_backfill_lane_refused");
+    FinishFlight(flight_index, PriceHistoryOwnerResultStatus::kLaneRefused, 0, 0,
+                 retry_after > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(retry_after));
+  }
+
+  // Moves the lane gate to `wait` ms from now (never earlier than it is).
+  void DeferLane(uint64_t wait) {
+    if (wait < kPriceHistoryLaneRetryFloorMs) wait = kPriceHistoryLaneRetryFloorMs;
+    const uint64_t now = monotonic_ms();
+    const uint64_t at = UINT64_MAX - now < wait ? UINT64_MAX : now + wait;
+    if (at > lane_retry_at) lane_retry_at = at;
+  }
+
   void Schedule() {
+    // Queued flights oldest first, so a flight the lane refused keeps its
+    // place ahead of later ones (at most 16: insertion sort).
+    size_t order[kPriceHistoryOwnerMaxFlights]{};
+    size_t queued = 0;
     for (size_t i = 0; i < kPriceHistoryOwnerMaxFlights; ++i) {
+      if (flights[i].state != FlightState::kQueued || !flights[i].waiter_count) continue;
+      size_t at = queued++;
+      while (at && flights[order[at - 1]].sequence > flights[i].sequence) {
+        order[at] = order[at - 1]; --at;
+      }
+      order[at] = i;
+    }
+    for (size_t n = 0; n < queued; ++n) {
+      const size_t i = order[n];
       Flight& f = flights[i];
       if (f.state != FlightState::kQueued || !f.waiter_count) continue;
+      const uint64_t now = monotonic_ms();
+      if (now < lane_retry_at) {
+        // Waiting for the lane. Answer now only if no waiter can outlast the
+        // wait; ProcessClientCancellations times out the others as usual.
+        if (lane_retry_at >= EffectiveDeadline(f)) FinishLaneRefused(i, lane_retry_at - now);
+        continue;
+      }
       if (CoveredForWaiters(f)) {
         FinishFlight(i, PriceHistoryOwnerResultStatus::kCachedComplete);
         continue;
@@ -571,6 +635,21 @@ struct PriceHistoryBackfillOwner::Impl {
       if (submitted.status != providers::ProviderExecutionSubmitStatus::kAccepted) {
         if (submitted.status == providers::ProviderExecutionSubmitStatus::kBusy)
           continue; // Shared coordinator capacity is temporary; retain queue state.
+        if (submitted.status == providers::ProviderExecutionSubmitStatus::kLaneRejected) {
+          if (!LaneRefusalRetryable(submitted.lane_status)) {
+            FinishLaneRefused(i, submitted.retry_after_ms);
+            continue;
+          }
+          // The shared budget is spent for now. Keep the flight and ask again
+          // when the lane says a token (or breaker probe) is due; later
+          // flights wait behind it rather than be refused one by one.
+          f.lane_refused = true;
+          DeferLane(submitted.retry_after_ms > submitted.token_wait_ms
+                        ? submitted.retry_after_ms : submitted.token_wait_ms);
+          if (lane_retry_at >= EffectiveDeadline(f))
+            FinishLaneRefused(i, lane_retry_at - monotonic_ms());
+          continue;
+        }
         FinishFlight(i, submitted.status == providers::ProviderExecutionSubmitStatus::kDeadline
             ? PriceHistoryOwnerResultStatus::kTimeout
             : PriceHistoryOwnerResultStatus::kUpstreamFailure);
@@ -589,6 +668,22 @@ struct PriceHistoryBackfillOwner::Impl {
     const int status = response_result.response.status;
     const uint32_t attempts = response_result.attempts;
     const uint32_t retry_after = response_result.retry_after_ms;
+    if (response_result.lane_rejected) {
+      // The lane dropped the queued job (its queue wait ran out or its
+      // breaker opened) before any request was sent. That is the same
+      // refusal as at admission: keep the flight and ask the lane again.
+      const size_t index = static_cast<size_t>(f - flights);
+      const bool stopping_now = IsStopping() ||
+          response_result.lane_cancel_reason == providers::ProviderLaneCancelReason::kRegistryClosed;
+      if (stopping_now || !f->waiter_count) {
+        FinishFlight(index, stopping_now ? PriceHistoryOwnerResultStatus::kShutdown
+                                         : PriceHistoryOwnerResultStatus::kCancelled);
+        return;
+      }
+      f->state = FlightState::kQueued; f->job_id = 0; f->lane_refused = true;
+      DeferLane(retry_after);
+      return;
+    }
     if (response_result.cancelled || response_result.deadline_exceeded) {
       FinishFlight(static_cast<size_t>(f - flights),
           response_result.deadline_exceeded ? PriceHistoryOwnerResultStatus::kTimeout
@@ -759,7 +854,8 @@ struct PriceHistoryBackfillOwner::Impl {
 
 PriceHistoryBackfillOwner::PriceHistoryBackfillOwner(
     fortis::prices::PriceSeriesStore& series, const config::ProviderRuntimeConfig& config,
-    providers::ProviderExecutionCoordinator* coordinator) : impl_(fortis::base::New<Impl>(series, config, coordinator)) {}
+    providers::ProviderExecutionCoordinator* coordinator, base::ErrorReporter* errors)
+    : impl_(fortis::base::New<Impl>(series, config, coordinator, errors)) {}
 PriceHistoryBackfillOwner::~PriceHistoryBackfillOwner() {
   Stop();
   if (!impl_) return;

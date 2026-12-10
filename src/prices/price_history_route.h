@@ -7,6 +7,7 @@
 #include "ohlc_provider_owner.h"
 #include "kv_store.h"
 #include "seams.h"
+#include "error_reporter.h"
 
 namespace fortis::prices {
 
@@ -32,6 +33,10 @@ struct PriceHistoryRouteContext {
   // NativeConfig::attestation_required, applied by the shared device policy.
   bool attestation_required = false;
   const PriceHistoryRouteSeams* seams = nullptr;
+  // Optional, borrowed: gaps a reply could not attempt (owner full, deadline)
+  // are reported as "prices" / history_backfill_owner_busy and
+  // history_backfill_not_started (node origin, no identifier).
+  base::ErrorReporter* errors = nullptr;
 };
 
 // The POST /v1/prices/history driver thread (price_history_batch_route.cpp).

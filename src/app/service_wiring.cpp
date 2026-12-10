@@ -131,7 +131,7 @@ bool start_market_planes(const config::NativeConfig& config, const config::Provi
   }
   if (options.history) {
     const auto status = detail::EmplaceService(planes.history, [&] {
-      return fortis::prices::PriceHistoryService::Create(provider_config, {prices, coordinator},
+      return fortis::prices::PriceHistoryService::Create(provider_config, {prices, coordinator, options.errors},
                                                         {options.history_owners, options.history_seams});
     });
     if (!status.ok()) {

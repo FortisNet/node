@@ -100,6 +100,12 @@ def run(binary: str, fixture_path: str, daily_fixture_path: str) -> None:
                                 "shared-slow-shutdown") or coin.startswith("slow-queue-"):
                         (root / coin).touch()
                         time.sleep(1.5)
+                    elif coin in ("lane-slow-a", "lane-slow-b"):
+                        # The marker name is one of two fixed names, never
+                        # text taken from the request.
+                        marker = "lane-slow-a" if coin == "lane-slow-a" else "lane-slow-b"
+                        (root / marker).touch()
+                        time.sleep(4)  # holds one of the lane's two slots
                     status = 200
                     if coin in ("large", "partial-large"):
                         first_ms = start * 1000
@@ -142,7 +148,7 @@ def run(binary: str, fixture_path: str, daily_fixture_path: str) -> None:
         thread.start()
         try:
             subprocess.run([str(Path(binary).resolve()), str(port), str(ca), str(root)],
-                           check=True, timeout=150)
+                           check=True, timeout=210)
             by_coin = Counter(item[0] for item in requested)
             assert by_coin["ethereum"] == 1, by_coin
             assert by_coin["commit-deadline"] == 1, by_coin
@@ -163,6 +169,11 @@ def run(binary: str, fixture_path: str, daily_fixture_path: str) -> None:
             assert by_coin["shared-success"] == 1, by_coin
             assert by_coin["shared-slow-cancel"] == 1, by_coin
             assert by_coin["shared-slow-shutdown"] == 1, by_coin
+            # Lane refusals wait in the owner: each refused coin is fetched
+            # exactly once; a caller that cannot outwait the lane sends nothing.
+            for coin in ("lane-first", "lane-second", "lane-slow-a", "lane-slow-b", "lane-queued"):
+                assert by_coin[coin] == 1, (coin, by_coin)
+            assert by_coin["lane-hopeless"] == 0, by_coin
             # Coverage: 1h then 1d fetch, then a covered sub-window (no call).
             assert by_coin["interval-split"] == 2, by_coin
             assert by_coin["mixed-interval"] == 1, by_coin
