@@ -100,8 +100,11 @@ def run(binary: str, fixture_path: str, daily_fixture_path: str) -> None:
                                 "shared-slow-shutdown") or coin.startswith("slow-queue-"):
                         (root / coin).touch()
                         time.sleep(1.5)
-                    elif coin.startswith("lane-slow-"):
-                        (root / coin).touch()
+                    elif coin in ("lane-slow-a", "lane-slow-b"):
+                        # The marker name is one of two fixed names, never
+                        # text taken from the request.
+                        marker = "lane-slow-a" if coin == "lane-slow-a" else "lane-slow-b"
+                        (root / marker).touch()
                         time.sleep(4)  # holds one of the lane's two slots
                     status = 200
                     if coin in ("large", "partial-large"):
