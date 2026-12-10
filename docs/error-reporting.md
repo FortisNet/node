@@ -44,6 +44,29 @@ contents or AI messages. Fields are length/character validated. The price path
 publishes catalogued native market IDs, while contract or unknown IDs become an
 aggregate `quote_unavailable` incident without copying their text.
 
+## Price history backfills that were not done
+
+A price history reply is the stored candles plus whatever the CoinGecko
+backfill could add before the 25-second plan deadline. When the shared
+CoinGecko lane has no token, a full queue or an open breaker, the history
+owner keeps the work and asks the lane again when the lane says the next
+token or probe is due; it does not drop the request. What still cannot be done
+is recorded under service `prices`, origin `node`, provider `coingecko`, with
+no identifier (the requested coin is client input):
+
+| Code | Meaning |
+| --- | --- |
+| `history_backfill_lane_refused` | The lane's wait would outlast every waiting request's deadline, or it refused for a reason waiting cannot cure. |
+| `history_backfill_lane_wait_timeout` | A request's deadline passed while its fetch was still waiting for the lane. |
+| `history_backfill_owner_busy` | A GET found all eight backfill owner slots in use and answered stored points only. |
+| `history_backfill_not_started` | A GET or batch reached its deadline with gaps it never submitted. |
+
+Upstream failures of fetches that were sent (HTTP 429, 5xx, 401) keep their
+existing `providers` records. A steady count of these codes means the
+CoinGecko budget is too small for the demand. A node without a CoinGecko key
+gets about five requests a minute, shared with the spot sampler, discovery and
+token search.
+
 ## Missing client price identifiers
 
 The server catalog and a mobile symbol map solve different problems. If a client

@@ -341,16 +341,21 @@ ProviderLaneAdmission ProviderLaneRegistry::TryAdmit(const char* lane_name, void
     result.has_dispatch = true;
     return result;
   }
+  // A queued lane skips CanDispatch, so refill before reading the tokens.
+  Refill(lane, now);
+  const uint64_t token_wait = refill_delay_ms(lane->config, lane->tokens);
   if (deadline <= now) {
     ++lane->rejected_queue_timeout;
     result.status = ProviderLaneAdmissionStatus::kQueueTimeout;
     result.job_id = 0;
+    result.token_wait_ms = token_wait;
     return result;
   }
   if (lane->queued >= lane->config.max_queued) {
     ++lane->rejected_queue_full;
     result.status = ProviderLaneAdmissionStatus::kQueueFull;
     result.job_id = 0;
+    result.token_wait_ms = token_wait;
     return result;
   }
   int free_slot = -1;

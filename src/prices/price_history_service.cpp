@@ -18,8 +18,10 @@ namespace fortis::prices {
 
 struct PriceHistoryService::Impl {
   Impl(const config::ProviderRuntimeConfig& config, fortis::storage::KvStore& kv,
-       providers::ProviderExecutionCoordinator& coordinator, const PriceHistoryRouteSeams* seams)
-      : series(kv), repository(series), backfill(series, config, &coordinator), ohlc(config, &coordinator), query(repository, backfill, seams) {
+       providers::ProviderExecutionCoordinator& coordinator, const PriceHistoryRouteSeams* seams,
+       base::ErrorReporter* errors)
+      : series(kv), repository(series), backfill(series, config, &coordinator, errors), ohlc(config, &coordinator), query(repository, backfill, seams) {
+    route.errors = errors;
     route.series = &series;
     route.owner = &backfill;
     route.kv = &kv;
@@ -68,7 +70,7 @@ base::Result<PriceHistoryService> PriceHistoryService::Create(
   using fortis::base::Status;
   using fortis::base::StatusCode;
   if (!coordinator.valid()) return Status(StatusCode::kFailedPrecondition, "composition");
-  Impl* impl = fortis::base::New<Impl>(config, kv, coordinator, seams);
+  Impl* impl = fortis::base::New<Impl>(config, kv, coordinator, seams, deps.errors);
   if (!impl) return Status(StatusCode::kResourceExhausted, "composition allocation");
   PriceHistoryService service(impl);
   Status status;

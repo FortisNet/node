@@ -1,6 +1,7 @@
 #include <algorithm>
 #include "native_config.h"
 #include "env_clock.h"
+#include "error_reporter.h"
 #include "kv_store.h"
 #include "price_history_backfill_owner.h"
 #include "price_series_store.h"
@@ -96,6 +97,25 @@ bool covered(const fortis::prices::PriceSeriesStore& series, const char* source,
              fortis::prices::PriceSeriesReadStatus::kFound &&
          fortis::prices::HistoryCoverageContains(coverage, from, to);
 }
+// Counts the owner's diagnostics by code; checks they carry no identifier.
+struct RecordingReporter final : fortis::base::ErrorReporter {
+  pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+  size_t refused = 0, wait_timeout = 0, other = 0;
+  void Report(std::string_view service, std::string_view code, std::string_view identifier,
+              fortis::base::ErrorDetails details) noexcept override {
+    pthread_mutex_lock(&mutex);
+    assert(service == "prices" && identifier.empty() && details.provider == "coingecko" &&
+           details.origin == fortis::base::ErrorOrigin::kNode && details.http_status == 0);
+    if (code == "history_backfill_lane_refused") ++refused;
+    else if (code == "history_backfill_lane_wait_timeout") ++wait_timeout;
+    else ++other;
+    pthread_mutex_unlock(&mutex);
+  }
+  size_t Count(size_t RecordingReporter::*field) {
+    pthread_mutex_lock(&mutex); const size_t value = this->*field;
+    pthread_mutex_unlock(&mutex); return value;
+  }
+};
 void put_le(uint8_t* output, uint64_t value, size_t bytes) {
   for (size_t i = 0; i < bytes; ++i) output[i] = static_cast<uint8_t>(value >> (8 * i));
 }
@@ -527,6 +547,72 @@ int main(int argc, char** argv) {
     assert(shutdown.value.status == PriceHistoryOwnerResultStatus::kShutdown);
     assert(coordinator.in_flight_count() == 0);
     assert(coordinator.Stop());
+  }
+  {
+    // Keyless CoinGecko (5 per minute, burst 1, no lane queue): two coins at
+    // once. The lane refuses the second; it must wait in the owner for the
+    // next token (about 12 s) and then be fetched, not fail at once.
+    fortis::storage::KvStore disk; assert(disk.Open(directory)); fortis::prices::PriceSeriesStore series(disk);
+    RecordingReporter reporter;
+    ProviderExecutionCoordinator coordinator(true);
+    assert(coordinator.valid() && coordinator.Start());
+    PriceHistoryBackfillOwner owner(series, config, &coordinator, &reporter);
+    assert(owner.StartRedirected("localhost", argv[1], argv[2], allow_loopback, nullptr));
+    Completion first{}, second{}, second_short{}, hopeless{};
+    const uint64_t started = now_ms();
+    submit(owner, "lane-first", "lane-first", from, fixture_to, first);
+    submit(owner, "lane-second", "lane-second", from, fixture_to, second);
+    // Joins the waiting flight; its own 5 s deadline passes while it waits.
+    submit(owner, "lane-second", "lane-second", from, fixture_to, second_short, 5000);
+    wait(first);
+    assert(first.value.status == PriceHistoryOwnerResultStatus::kComplete);
+    // While the lane's next token is ~12 s away, a 2 s caller cannot be
+    // served: it is answered at once with the refusal, not at its deadline.
+    const uint64_t hopeless_at = now_ms();
+    submit(owner, "lane-hopeless", "lane-hopeless", from, fixture_to, hopeless, 2000);
+    wait(hopeless);
+    assert(hopeless.value.status == PriceHistoryOwnerResultStatus::kLaneRefused);
+    assert(hopeless.value.retry_after_ms > 2000 && now_ms() - hopeless_at < 1500);
+    wait(second_short);
+    assert(second_short.value.status == PriceHistoryOwnerResultStatus::kTimeout);
+    wait(second);
+    assert(second.value.status == PriceHistoryOwnerResultStatus::kComplete &&
+           second.value.coverage_committed && !second.value.joined);
+    assert(now_ms() - started >= 9000);  // it waited for the lane's next token
+    assert(covered(series, "lane-second", from, fixture_to, now));
+    assert(!covered(series, "lane-hopeless", from, fixture_to, now));
+    assert(reporter.Count(&RecordingReporter::refused) == 1);
+    assert(reporter.Count(&RecordingReporter::wait_timeout) == 1);
+    assert(reporter.Count(&RecordingReporter::other) == 0);
+    owner.Stop();
+    assert(coordinator.in_flight_count() == 0 && coordinator.Stop());
+  }
+  {
+    // Authenticated lane (2 concurrent, 3 s lane queue): two slow fetches
+    // hold both slots for 4 s, so a third waits in the lane queue past its
+    // 3 s limit. The lane drops it unsent; the owner must offer it again and
+    // fetch it once a slot frees, not report a timeout.
+    fortis::storage::KvStore disk; assert(disk.Open(directory)); fortis::prices::PriceSeriesStore series(disk);
+    RecordingReporter reporter;
+    PriceHistoryBackfillOwner owner(series, config, nullptr, &reporter);
+    assert(owner.StartRedirected("localhost", argv[1], argv[2], allow_loopback, nullptr));
+    Completion slow_a{}, slow_b{}, queued_c{};
+    submit(owner, "lane-slow-a", "lane-slow-a", from, fixture_to, slow_a);
+    submit(owner, "lane-slow-b", "lane-slow-b", from, fixture_to, slow_b);
+    char slow_marker[512];
+    snprintf(slow_marker, sizeof(slow_marker), "%s/lane-slow-a", argv[3]); wait_file(slow_marker);
+    snprintf(slow_marker, sizeof(slow_marker), "%s/lane-slow-b", argv[3]); wait_file(slow_marker);
+    submit(owner, "lane-queued", "lane-queued", from, fixture_to, queued_c);
+    wait(slow_a); wait(slow_b); wait(queued_c);
+    assert(slow_a.value.status == PriceHistoryOwnerResultStatus::kComplete &&
+           slow_b.value.status == PriceHistoryOwnerResultStatus::kComplete);
+    assert(queued_c.value.status == PriceHistoryOwnerResultStatus::kComplete &&
+           queued_c.value.coverage_committed);
+    assert(covered(series, "lane-queued", from, fixture_to, now));
+    assert(reporter.Count(&RecordingReporter::refused) == 0 &&
+           reporter.Count(&RecordingReporter::wait_timeout) == 0 &&
+           reporter.Count(&RecordingReporter::other) == 0);
+    owner.Stop();
   }
   remove_store(directory);
   puts("native asynchronous CoinGecko history owner, single-flight, failures, chunks, cancellation, interval coverage, restart and ten-year daily bounds passed");

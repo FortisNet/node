@@ -438,6 +438,13 @@ void read_history_availability(const PriceHistoryRouteContext* route, const char
       now, &view->availability));
 }
 
+// A gap this reply could not attempt; the shared CoinGecko budget is local,
+// so the origin is the node. No identifier: the coin is client input.
+void report_skipped(const PriceHistoryRouteContext* route, const char* code) {
+  if (route && route->errors)
+    route->errors->Report("prices", code, {}, {base::ErrorOrigin::kNode, "coingecko", 0});
+}
+
 void handoff_terminal(void* opaque, bool cancelled) {
   auto* slot = static_cast<RequestSlot*>(opaque);
   uint64_t request_id = 0; HistoryGapSource* owner = nullptr;
@@ -514,7 +521,10 @@ enum class GapSubmit : uint8_t { kAccepted, kDone, kShutdown };
 GapSubmit submit_next_gap(RequestSlot* slot) {
   HistoryGapSource* owner = slot->route->owner;
   while (slot->next_gap < slot->gap_count) {
-    if (monotonic_ms() >= slot->owner_deadline_ms) return GapSubmit::kDone;
+    if (monotonic_ms() >= slot->owner_deadline_ms) {
+      report_skipped(slot->route, "history_backfill_not_started");
+      return GapSubmit::kDone;
+    }
     fortis::base::UniqueLock request_slots_lock(request_slots_mutex);
     assert(slot->references > 0 && slot->references < UINT32_MAX);  // caller retains a reference
     ++slot->references;  // owner completion callback
@@ -534,7 +544,10 @@ GapSubmit submit_next_gap(RequestSlot* slot) {
     release_slot(slot);  // no owner callback
     if (status == PriceHistoryOwnerSubmitStatus::kNotRunning ||
         status == PriceHistoryOwnerSubmitStatus::kStopping) return GapSubmit::kShutdown;
-    if (status == PriceHistoryOwnerSubmitStatus::kBusy) return GapSubmit::kDone;
+    if (status == PriceHistoryOwnerSubmitStatus::kBusy) {
+      report_skipped(slot->route, "history_backfill_owner_busy");
+      return GapSubmit::kDone;
+    }
     ++slot->next_gap;  // kInvalidRequest
   }
   return GapSubmit::kDone;
@@ -642,9 +655,16 @@ void history_owner_complete(void* opaque, const PriceHistoryOwnerResult& result)
 // ms; 429 not retried and opens the lane breaker for 30 s). An answer, even
 // an empty one, is bucketed into both 1h and 1d candles (open first, close
 // last, high/low, volume the last sample in the bucket) and the gap is marked
-// covered for 6 h; any failure (error, 401, 429, breaker, invalid body,
-// timeout) is swallowed: the gap stays uncovered for the next request and
-// the reply is the stored points with cache.hit unchanged. After any
+// covered for 6 h. When the shared lane refuses the request (no token, its
+// queue full or timed out, breaker open) the owner keeps it and asks the lane
+// again once the lane's reported wait has passed, oldest first, within the
+// 25 s plan; keyless CoinGecko (5/min, burst 1, no lane queue) makes that
+// wait about 12 s per request. Any final failure (error, 401, 429, a refusal
+// that cannot be retried before the deadline, invalid body, timeout) is
+// swallowed: the gap stays uncovered for the next request and the reply is
+// the stored points with cache.hit unchanged. Gaps not attempted because the
+// owner was full or the plan's deadline passed are reported to /errorsz
+// (history_backfill_owner_busy, history_backfill_not_started). After any
 // attempted gap the window is read again.
 //
 // Persistence. Candles are written durably (KV frames, survive SIGKILL):
