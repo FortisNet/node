@@ -84,6 +84,9 @@ class PriceHistoryOwnersStarter {
 struct PriceHistoryServiceDeps {
   storage::KvStore& kv;
   providers::ProviderExecutionCoordinator& coordinator;
+  // Optional, borrowed; must outlive the service. Receives skipped and
+  // refused backfills (see PriceHistoryBackfillOwner and the routes).
+  base::ErrorReporter* errors = nullptr;
 };
 struct PriceHistoryServiceOptions {
   PriceHistoryOwnersStarter* start_owners = nullptr;

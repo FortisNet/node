@@ -76,6 +76,10 @@ struct ProviderLaneAdmission {
   ProviderLaneAdmissionStatus status = ProviderLaneAdmissionStatus::kInvalidConfig;
   uint64_t job_id = 0;
   uint64_t retry_after_ms = 0;
+  // kQueueFull and kQueueTimeout only: milliseconds until the lane's next
+  // token (0 when a token is available and only concurrency refused). A
+  // caller that keeps the work may retry then; it changes no lane state.
+  uint64_t token_wait_ms = 0;
   bool has_dispatch = false;
   ProviderLaneDispatch dispatch{};
 };

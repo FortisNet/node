@@ -59,6 +59,8 @@ struct ProviderExecutionSubmission {
   ProviderExecutionSubmitStatus status = ProviderExecutionSubmitStatus::kInvalidRequest;
   uint64_t job_id = 0;
   uint64_t retry_after_ms = 0;
+  // ProviderLaneAdmission::token_wait_ms of a kLaneRejected queue refusal.
+  uint64_t token_wait_ms = 0;
   ProviderLaneAdmissionStatus lane_status = ProviderLaneAdmissionStatus::kInvalidConfig;
 };
 

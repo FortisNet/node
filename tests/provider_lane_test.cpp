@@ -323,7 +323,43 @@ static void test_keyless_coingecko_pacing_and_background_recovery() {
   complete(registry, "coingecko", next_probe, ProviderLaneOutcome::kAnswered);
 }
 
+// A refusal says how long until the next token, so a caller that keeps the
+// work (the history backfill owner) can ask again then instead of failing.
+static void test_queue_refusal_reports_token_wait() {
+  FakeClock clock;
+  ProviderLaneRegistry keyless(&clock, true);  // 5/min, burst 1, no queue
+  const auto first = keyless.TryAdmit("coingecko", nullptr);
+  assert(first.has_dispatch);
+  clock.now_ms = 3000;  // a quarter token refilled; one in flight
+  const auto busy = keyless.TryAdmit("coingecko", nullptr);
+  assert(busy.status == ProviderLaneAdmissionStatus::kQueueFull);
+  assert(busy.token_wait_ms == 9000 && busy.retry_after_ms == 0);
+  complete(keyless, "coingecko", first, ProviderLaneOutcome::kAnswered);
+  const auto empty = keyless.TryAdmit("coingecko", nullptr);
+  assert(empty.status == ProviderLaneAdmissionStatus::kQueueFull && empty.token_wait_ms == 9000);
+  clock.now_ms = 12000;
+  const auto refilled = keyless.TryAdmit("coingecko", nullptr);
+  assert(refilled.has_dispatch);
+  clock.now_ms = 24000;  // a token again, but the one slot is in flight
+  const auto concurrency = keyless.TryAdmit("coingecko", nullptr);
+  assert(concurrency.status == ProviderLaneAdmissionStatus::kQueueFull);
+  assert(concurrency.token_wait_ms == 0);
+  complete(keyless, "coingecko", refilled, ProviderLaneOutcome::kAnswered);
+  // Authenticated: a queue timeout shorter than the next token's wait.
+  FakeClock auth_clock;
+  ProviderLaneRegistry authenticated(&auth_clock);  // 24/min, burst 4, 2 concurrent
+  ProviderLaneAdmission admitted[4]{};
+  for (auto& item : admitted) {
+    item = authenticated.TryAdmit("coingecko", nullptr, false, true, 60000);
+    if (item.has_dispatch) complete(authenticated, "coingecko", item, ProviderLaneOutcome::kAnswered);
+  }
+  const auto no_wait = authenticated.TryAdmit("coingecko", nullptr, false, true, 0);
+  assert(no_wait.status == ProviderLaneAdmissionStatus::kQueueTimeout);
+  assert(no_wait.token_wait_ms == 2500);
+}
+
 int main() {
+  test_queue_refusal_reports_token_wait();
   test_budgets_and_status_mapping();
   test_token_pacing_concurrency_and_fifo();
   test_background_queue_full_timeout_and_cancel_ownership();
