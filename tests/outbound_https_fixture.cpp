@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 using namespace fortis::http;
 
@@ -72,6 +73,7 @@ int main(int argc, char** argv) {
   if (getenv("DENY_ALL")) request.allow_address = deny_all;
   if (getenv("REQUIRE_ALL")) request.require_all_addresses_allowed = true;
   if (getenv("CONNECT_LOOPBACK")) request.connect_ipv4 = 0x7f000001;
+  if (getenv("NO_REUSE")) request.reuse_connection = false;
   if (getenv("PLAINTEXT")) {
     request.plaintext = true;
     if (strcmp(request.ca_file, "-") == 0) request.ca_file = nullptr;
@@ -95,6 +97,33 @@ int main(int argc, char** argv) {
     request.path = second_path;
     const OutboundResponse second = OutboundHttpsRequest(request, body, sizeof(body));
     print_response(second, body);
+  }
+  // MORE_PATHS: further requests in this process, comma-separated, PAUSE_MS
+  // apart, to exercise connection reuse. PRINT_POOL adds a last line with the
+  // reuse counters.
+  const char* more = getenv("MORE_PATHS");
+  const char* pause = getenv("PAUSE_MS");
+  char paths[1024];
+  snprintf(paths, sizeof(paths), "%s", more ? more : "");
+  char* cursor = paths;
+  while (more && *cursor) {
+    char* comma = strchr(cursor, ',');
+    if (comma) *comma = '\0';
+    if (pause) {
+      const long milliseconds = strtol(pause, nullptr, 10);
+      const timespec delay{milliseconds / 1000, (milliseconds % 1000) * 1000000};
+      nanosleep(&delay, nullptr);
+    }
+    request.path = cursor;
+    const OutboundResponse next = OutboundHttpsRequest(request, body, sizeof(body));
+    print_response(next, body);
+    if (!comma) break;
+    cursor = comma + 1;
+  }
+  if (getenv("PRINT_POOL")) {
+    const OutboundPoolStats stats = OutboundHttpsPoolStats();
+    printf("pool %llu %llu %llu\n", static_cast<unsigned long long>(stats.handshakes),
+           static_cast<unsigned long long>(stats.reused), static_cast<unsigned long long>(stats.retried));
   }
   return 0;
 }

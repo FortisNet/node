@@ -458,7 +458,13 @@ bool wait_fd(int fd, bool writable, int64_t deadline) {
   }
 }
 
-struct BioContext { int fd; int64_t deadline; };
+// `probe` set: a receive that would block reports WANT_READ at once instead of
+// waiting, so a pooled connection can be checked without stalling.
+struct BioContext {
+  int fd;
+  int64_t deadline;
+  bool probe = false;
+};
 
 int tls_send(void* context, const unsigned char* data, size_t length) {
   BioContext* bio = static_cast<BioContext*>(context);
@@ -480,6 +486,7 @@ int tls_receive(void* context, unsigned char* data, size_t length) {
     if (received >= 0) return static_cast<int>(received);
     if (errno == EINTR) continue;
     if (errno != EAGAIN && errno != EWOULDBLOCK) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    if (bio->probe) return MBEDTLS_ERR_SSL_WANT_READ;
     if (!wait_fd(bio->fd, false, bio->deadline)) return MBEDTLS_ERR_SSL_TIMEOUT;
   }
   return MBEDTLS_ERR_SSL_WANT_READ;
@@ -488,6 +495,14 @@ int tls_receive(void* context, unsigned char* data, size_t length) {
 int connect_one(const sockaddr_in& address, int64_t deadline) {
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) return -1;
+#ifndef FORTIS_UNIKRAFT
+  // A pooled connection outlives the call: keep it out of any program a
+  // caller later executes.
+  if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+    close(fd);
+    return -1;
+  }
+#endif
   const int flags = fcntl(fd, F_GETFL, 0);
   if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
     close(fd);
@@ -505,11 +520,30 @@ int connect_one(const sockaddr_in& address, int64_t deadline) {
   return fd;
 }
 
+// What a TLS connection was opened for. A pooled connection serves only a
+// request with the same key: the same name (SNI and certificate check), port,
+// trust chain, dial address and address policy, so the checks made when it
+// was opened hold for every request it carries.
+struct PoolKey {
+  char host[kMaxHost + 1];
+  char port[6];
+  const mbedtls_x509_crt* ca;
+  uint32_t connect_ipv4;
+  bool (*allow_address)(void*, uint32_t);
+  void* policy_context;
+  bool require_all;
+};
+
 struct TlsSession {
   mbedtls_ssl_config config;
   mbedtls_ssl_context ssl;
   int fd;
   BioContext bio;
+  PoolKey key{};
+  int64_t created_ms = 0;
+  int64_t idle_since_ms = 0;
+  unsigned requests = 0;  // completed on this connection
+  pid_t owner = 0;        // the process that opened it
   TlsSession() : fd(-1), bio{-1, 0} {
     mbedtls_ssl_config_init(&config);
     mbedtls_ssl_init(&ssl);
@@ -519,7 +553,147 @@ struct TlsSession {
     mbedtls_ssl_free(&ssl);
     mbedtls_ssl_config_free(&config);
   }
+  TlsSession(const TlsSession&) = delete;
+  TlsSession& operator=(const TlsSession&) = delete;
 };
+using SessionOwner = std::unique_ptr<TlsSession, base::ObjectDeleter<TlsSession>>;
+
+// Connection reuse. A TLS connection whose response ended on a framing
+// boundary (Content-Length or the last chunk) with nothing left unread, and
+// that the server did not ask to close, waits here for the next request with
+// the same key. That request skips DNS, the TCP connect and the TLS handshake.
+// Memory is bounded: each idle connection holds one Mbed TLS context with its
+// record buffers, at most kPoolSlots of them.
+constexpr size_t kPoolSlots = 16;
+constexpr size_t kPoolPerKey = 4;
+// Shorter than common server keep-alive timeouts (60 to 75 seconds), so most
+// pooled connections are still open when they are taken. A connection the
+// server closed anyway is noticed before use; see session_still_open.
+constexpr int64_t kPoolIdleMs = 30000;
+// Bounds how long a resolved address is trusted: a DNS change takes effect
+// within this time even for a host that is called continuously.
+constexpr int64_t kPoolLifetimeMs = 300000;
+constexpr unsigned kPoolMaxRequests = 1000;
+
+fortis::base::Mutex g_pool_mutex;
+// Owning pointers, freed with base::Delete. A plain array keeps the pool out
+// of static destruction: detached resolver and provider threads may still run
+// while the process exits.
+TlsSession* g_pool[kPoolSlots]{};
+std::atomic<uint64_t> g_pool_handshakes{0};
+std::atomic<uint64_t> g_pool_reused{0};
+std::atomic<uint64_t> g_pool_retried{0};
+
+bool same_key(const PoolKey& left, const PoolKey& right) {
+  return left.ca == right.ca && left.connect_ipv4 == right.connect_ipv4 &&
+         left.allow_address == right.allow_address && left.policy_context == right.policy_context &&
+         left.require_all == right.require_all && strcmp(left.port, right.port) == 0 &&
+         strcasecmp(left.host, right.host) == 0;
+}
+
+PoolKey make_key(const OutboundRequest& request, const mbedtls_x509_crt* ca) {
+  PoolKey key{};
+  snprintf(key.host, sizeof(key.host), "%s", request.host);
+  snprintf(key.port, sizeof(key.port), "%s", request.port);
+  key.ca = ca;
+  key.connect_ipv4 = request.connect_ipv4;
+  key.allow_address = request.allow_address;
+  key.policy_context = request.policy_context;
+  key.require_all = request.require_all_addresses_allowed;
+  return key;
+}
+
+// Another process's entry is one inherited through fork(): its TLS state is
+// a copy that the parent may go on using, so the child never writes to it.
+bool pool_entry_usable(const TlsSession& session, int64_t now, pid_t pid) {
+  return session.owner == pid && now - session.idle_since_ms < kPoolIdleMs &&
+         now - session.created_ms < kPoolLifetimeMs && session.requests < kPoolMaxRequests;
+}
+
+// An idle connection has nothing to read. Readable means the server closed it
+// (close_notify or FIN) or sent bytes nobody asked for; either way it is not
+// reused. TLS 1.3 session tickets that arrive late are consumed by Mbed TLS
+// and do not count.
+bool session_still_open(TlsSession* session) {
+  session->bio = {session->fd, 0, true};
+  unsigned char byte = 0;
+  for (int record = 0; record < 4; ++record) {
+    const int result = mbedtls_ssl_read(&session->ssl, &byte, 1);
+    if (result == MBEDTLS_ERR_SSL_WANT_READ) {
+      session->bio.probe = false;
+      return true;
+    }
+#ifdef MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET
+    if (result == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) continue;
+#endif
+    return false;
+  }
+  return false;
+}
+
+// The most recently used open connection for `key`, or none. Expired entries
+// found on the way are freed.
+SessionOwner pool_take(const PoolKey& key) {
+  for (;;) {
+    TlsSession* expired[kPoolSlots]{};
+    size_t expired_count = 0;
+    TlsSession* chosen = nullptr;
+    {
+      fortis::base::LockGuard lock(g_pool_mutex);
+      const int64_t now = monotonic_ms();
+      const pid_t pid = getpid();
+      size_t best = kPoolSlots;
+      for (size_t i = 0; i < kPoolSlots; ++i) {
+        TlsSession* entry = g_pool[i];
+        if (!entry) continue;
+        if (!pool_entry_usable(*entry, now, pid)) {
+          expired[expired_count++] = entry;
+          g_pool[i] = nullptr;
+          continue;
+        }
+        if (same_key(entry->key, key) &&
+            (best == kPoolSlots || entry->idle_since_ms > g_pool[best]->idle_since_ms))
+          best = i;
+      }
+      if (best != kPoolSlots) {
+        chosen = g_pool[best];
+        g_pool[best] = nullptr;
+      }
+    }
+    for (size_t i = 0; i < expired_count; ++i) base::Delete(expired[i]);
+    if (!chosen) return SessionOwner();
+    SessionOwner session(chosen);
+    if (session_still_open(session.get())) return session;
+  }
+}
+
+// Keeps a connection for later. When the pool is full the least recently used
+// entry makes room; a key that already has kPoolPerKey idle connections
+// keeps no more.
+void pool_put(SessionOwner session) {
+  session->idle_since_ms = monotonic_ms();
+  TlsSession* evicted = nullptr;
+  {
+    fortis::base::LockGuard lock(g_pool_mutex);
+    size_t free_slot = kPoolSlots;
+    size_t oldest = kPoolSlots;
+    size_t same = 0;
+    for (size_t i = 0; i < kPoolSlots; ++i) {
+      const TlsSession* entry = g_pool[i];
+      if (!entry) {
+        if (free_slot == kPoolSlots) free_slot = i;
+        continue;
+      }
+      if (same_key(entry->key, session->key)) ++same;
+      if (oldest == kPoolSlots || entry->idle_since_ms < g_pool[oldest]->idle_since_ms) oldest = i;
+    }
+    if (same >= kPoolPerKey) return;
+    const size_t slot = free_slot != kPoolSlots ? free_slot : oldest;
+    evicted = g_pool[slot];
+    g_pool[slot] = session.release();
+  }
+  base::Delete(evicted);
+}
 
 // `plain` set: a plaintext (http:) connection written straight to the socket.
 bool send_all(mbedtls_ssl_context* ssl, BioContext* plain, const unsigned char* data,
@@ -557,6 +731,7 @@ struct TlsReader {
   bool eof;
   int failure;
   BioContext* plain;  // non-null for a plaintext connection
+  bool* started;      // optional: set once any response byte has arrived
 };
 
 int reader_read(TlsReader* reader, unsigned char* output, size_t capacity) {
@@ -569,6 +744,7 @@ int reader_read(TlsReader* reader, unsigned char* output, size_t capacity) {
     if (received == 0) { reader->eof = true; return 0; }
     if (received < 0) { reader->failure = received; return -1; }
     reader->length = static_cast<size_t>(received);
+    if (reader->started) *reader->started = true;
   }
   const size_t available = reader->length - reader->offset;
   const size_t count = available < capacity ? available : capacity;
@@ -1015,6 +1191,233 @@ bool request_allowed(const OutboundRequest& request, const sockaddr_in& address)
   return request.allow_address ? request.allow_address(request.policy_context, ip) :
                                  is_public_ipv4(ip);
 }
+// Resolves the host (or takes the given address), applies the address
+// policy, connects and, unless plaintext, completes the TLS handshake.
+SessionOwner open_session(const OutboundRequest& request, const mbedtls_x509_crt* ca, int64_t deadline,
+                          OutboundResponse* response) {
+  sockaddr_in addresses[kMaxAddresses]{};
+  size_t address_count = 0;
+  if (request.connect_ipv4) {
+    addresses[0].sin_family = AF_INET;
+    addresses[0].sin_port = htons(static_cast<uint16_t>(strtoul(request.port, nullptr, 10)));
+    addresses[0].sin_addr.s_addr = htonl(request.connect_ipv4);
+    address_count = 1;
+  } else if (!resolve_bounded(request.host, request.port, deadline, addresses,
+                              &address_count, &response->error)) return SessionOwner();
+
+  if (request.require_all_addresses_allowed) {
+    for (size_t i = 0; i < address_count; ++i) {
+      if (!request_allowed(request, addresses[i])) {
+        response->error = OutboundError::kPrivateAddress;
+        return SessionOwner();
+      }
+    }
+  }
+  SessionOwner session(base::New<TlsSession>());
+  if (!session) {
+    response->error = OutboundError::kBusy;
+    return session;
+  }
+  for (size_t i = 0; i < address_count; ++i) {
+    if (!request_allowed(request, addresses[i])) {
+      response->error = OutboundError::kPrivateAddress;
+      return SessionOwner();
+    }
+    if (remaining_ms(deadline)) session->fd = connect_one(addresses[i], deadline);
+    if (session->fd >= 0) break;
+  }
+  if (session->fd < 0) {
+    response->error = remaining_ms(deadline) ? OutboundError::kConnect : OutboundError::kTimeout;
+    return SessionOwner();
+  }
+
+  if (request.plaintext) {
+    session->bio = {session->fd, deadline};
+    return session;
+  }
+  if (!perform_tls_handshake(session.get(), request, ca, deadline, &response->error)) return SessionOwner();
+  g_pool_handshakes.fetch_add(1, std::memory_order_relaxed);
+  session->key = make_key(request, ca);
+  session->created_ms = monotonic_ms();
+  session->owner = getpid();
+  return session;
+}
+
+struct ExchangeOutcome {
+  bool reusable = false;          // the connection may carry another request
+  bool response_started = false;  // at least one response byte arrived
+};
+
+// Sends one request on an open connection and reads its response into
+// `response`. Without `keep_alive` it asks the server to close.
+ExchangeOutcome exchange(TlsSession* session, const OutboundRequest& request, bool keep_alive,
+                         int64_t deadline, unsigned char* response_body, size_t response_capacity,
+                         OutboundResponse& response) {
+  ExchangeOutcome outcome;
+  const bool binary = request.method == OutboundMethod::kPostBinary;
+  session->bio = {session->fd, deadline};
+  BioContext* plain = request.plaintext ? &session->bio : nullptr;
+  // HTTP/1.1 connections stay open unless a side says otherwise.
+  const char* connection = keep_alive ? "" : "Connection: close\r\n";
+  const char* user_agent = request.user_agent ? request.user_agent : "FortisNetWallet/1.0";
+  char host_header[260];
+  // The URL host: the port only when it is not the scheme's default.
+  if (strcmp(request.port, request.plaintext ? "80" : "443") == 0)
+    snprintf(host_header, sizeof(host_header), "%s", request.host);
+  else
+    snprintf(host_header, sizeof(host_header), "%s:%s", request.host, request.port);
+  // 2 KiB path + host and generated fields + 8 x (63 name + 255 value)
+  // plus delimiters fits comfortably in this fixed request-header buffer. A
+  // bearer is not copied into it: it is sent from the caller's pointer.
+  char headers[8192];
+  int header_length;
+  if (request.method == OutboundMethod::kGet) {
+    header_length = snprintf(headers, sizeof(headers),
+        "GET %s HTTP/1.1\r\nHost: %s\r\n%s"
+        "User-Agent: %s\r\nAccept-Encoding: identity\r\n",
+        request.path, host_header, connection, user_agent);
+  } else {
+    header_length = snprintf(headers, sizeof(headers),
+        "POST %s HTTP/1.1\r\nHost: %s\r\n%s"
+        "User-Agent: %s\r\nAccept-Encoding: identity\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Length: %zu\r\n", request.path, host_header, connection, user_agent,
+        binary ? request.content_type : "application/json", request.body_length);
+  }
+  if (header_length <= 0 || static_cast<size_t>(header_length) >= sizeof(headers)) {
+    mbedtls_platform_zeroize(headers, sizeof(headers));
+    response.error = OutboundError::kInvalidRequest;
+    return outcome;
+  }
+  size_t serialized_length = static_cast<size_t>(header_length);
+  for (size_t i = 0; i < request.header_count; ++i) {
+    const OutboundHeader& header = request.headers[i];
+    const int count = snprintf(headers + serialized_length,
+                               sizeof(headers) - serialized_length,
+                               "%s: %s\r\n", header.name, header.value);
+    if (count <= 0 || static_cast<size_t>(count) >=
+                          sizeof(headers) - serialized_length) {
+      mbedtls_platform_zeroize(headers, sizeof(headers));
+      response.error = OutboundError::kInvalidRequest;
+      return outcome;
+    }
+    serialized_length += static_cast<size_t>(count);
+  }
+  if (serialized_length + 2 > sizeof(headers)) {
+    mbedtls_platform_zeroize(headers, sizeof(headers));
+    response.error = OutboundError::kInvalidRequest;
+    return outcome;
+  }
+  // With a bearer, the block ends at the last field and the validated
+  // token is written from the caller's buffer, then the blank line.
+  if (!request.authorization_bearer) {
+    headers[serialized_length++] = '\r';
+    headers[serialized_length++] = '\n';
+  }
+  bool headers_sent = send_all(&session->ssl, plain,
+                               reinterpret_cast<unsigned char*>(headers),
+                               serialized_length, deadline);
+  // The header block may hold a provider key: wipe the stack copy as soon
+  // as it is on the wire.
+  mbedtls_platform_zeroize(headers, sizeof(headers));
+  if (headers_sent && request.authorization_bearer) {
+    static const char kBearerPrefix[] = "Authorization: Bearer ";
+    static const char kEnd[] = "\r\n\r\n";
+    headers_sent =
+        send_all(&session->ssl, plain, reinterpret_cast<const unsigned char*>(kBearerPrefix),
+                 sizeof(kBearerPrefix) - 1, deadline) &&
+        send_all(&session->ssl, plain,
+                 reinterpret_cast<const unsigned char*>(request.authorization_bearer),
+                 strlen(request.authorization_bearer), deadline) &&
+        send_all(&session->ssl, plain, reinterpret_cast<const unsigned char*>(kEnd),
+                 sizeof(kEnd) - 1, deadline);
+  }
+  if (!headers_sent ||
+      (request.method != OutboundMethod::kGet && request.body_length &&
+       !send_all(&session->ssl, plain, request.body, request.body_length, deadline))) {
+    response.error = remaining_ms(deadline) ? OutboundError::kTls : OutboundError::kTimeout;
+    return outcome;
+  }
+
+  TlsReader reader{&session->ssl, deadline, {}, 0, 0, false, 0, plain, &outcome.response_started};
+  unsigned char raw_headers[kMaxHeaderBytes];
+  size_t raw_header_length = 0;
+  if (!read_header_block(&reader, raw_headers, sizeof(raw_headers),
+                         &raw_header_length, &response.error)) return outcome;
+  for (size_t i = 0; i < raw_header_length; ++i) {
+    if ((raw_headers[i] == '\r' &&
+         (i + 1 >= raw_header_length || raw_headers[i + 1] != '\n')) ||
+        (raw_headers[i] == '\n' && (i == 0 || raw_headers[i - 1] != '\r'))) {
+      response.error = OutboundError::kHttp;
+      return outcome;
+    }
+  }
+
+  bool http_10 = false;
+  size_t fields_offset = 0;
+  if (!parse_status_line(raw_headers, raw_header_length, &fields_offset,
+                         &http_10, &response, &response.error)) return outcome;
+  HeaderState header_state{};
+  if (!parse_header_block(raw_headers + fields_offset,
+                          raw_header_length - fields_offset, false,
+                          &header_state, &response, &response.error)) return outcome;
+
+  if (request.skip_non_2xx_body && (response.status < 200 || response.status >= 300)) {
+    if (header_state.have_content_length &&
+        header_state.content_length > request.max_response_bytes) {
+      response.error = OutboundError::kTooLarge;
+      response.declared_too_large = true;
+    }
+    return outcome;
+  }
+
+  if (header_state.have_content_length && header_state.have_transfer_encoding) {
+    response.error = OutboundError::kUnsupportedFraming;
+    return outcome;
+  }
+  const bool no_body_status = response.status == 204 || response.status == 205 ||
+                              response.status == 304;
+  bool framed = true;
+  if (no_body_status) {
+    if (header_state.chunked ||
+        (header_state.have_content_length && header_state.content_length != 0)) {
+      response.error = OutboundError::kHttp;
+      return outcome;
+    }
+  } else if (header_state.chunked) {
+    if (!read_chunked_body(&reader, response_body, response_capacity,
+                           request.max_response_bytes, &response.body_length,
+                           &response, &response.error)) return outcome;
+  } else if (header_state.have_content_length) {
+    if (header_state.content_length > request.max_response_bytes) {
+      response.error = OutboundError::kTooLarge;
+      response.declared_too_large = true;
+      return outcome;
+    }
+    if (!read_content_length_body(&reader, response_body, response_capacity,
+                                  header_state.content_length, &response.body_length,
+                                  &response.error)) return outcome;
+  } else {
+    const bool close_delimited = header_state.connection_close ||
+                                 (http_10 && !header_state.connection_keep_alive);
+    if (!close_delimited) {
+      response.error = OutboundError::kUnsupportedFraming;
+      return outcome;
+    }
+    if (!read_close_delimited_body(&reader, response_body, response_capacity,
+                                   request.max_response_bytes, &response.body_length,
+                                   &response.error)) return outcome;
+    framed = false;
+  }
+
+  response.error = OutboundError::kNone;
+  // Reusable only when the next byte on the connection belongs to the next
+  // response: the body ended on its framing, nothing past it was read, and
+  // the server did not say it will close.
+  outcome.reusable = keep_alive && framed && !http_10 && !header_state.connection_close &&
+                     reader.offset == reader.length && mbedtls_ssl_get_bytes_avail(&session->ssl) == 0;
+  return outcome;
+}
 }  // namespace
 
 bool OutboundHttpsValidateCaBundle(const char* path) {
@@ -1092,199 +1495,46 @@ OutboundResponse OutboundHttpsRequest(const OutboundRequest& request,
   }
   if (!remaining_ms(deadline)) { response.error = OutboundError::kTimeout; return response; }
 
-  sockaddr_in addresses[kMaxAddresses]{};
-  size_t address_count = 0;
-  if (request.connect_ipv4) {
-    addresses[0].sin_family = AF_INET;
-    addresses[0].sin_port = htons(static_cast<uint16_t>(strtoul(request.port, nullptr, 10)));
-    addresses[0].sin_addr.s_addr = htonl(request.connect_ipv4);
-    address_count = 1;
-  } else if (!resolve_bounded(request.host, request.port, deadline, addresses,
-                              &address_count, &response.error)) return response;
-
-  if (request.require_all_addresses_allowed) {
-    for (size_t i = 0; i < address_count; ++i) {
-      if (!request_allowed(request, addresses[i])) {
-        response.error = OutboundError::kPrivateAddress;
-        return response;
-      }
+  const bool poolable = !request.plaintext && request.reuse_connection;
+  const PoolKey key = poolable ? make_key(request, ca) : PoolKey{};
+  for (int attempt = 0;; ++attempt) {
+    SessionOwner session = poolable && attempt == 0 ? pool_take(key) : SessionOwner();
+    const bool reused = static_cast<bool>(session);
+    if (reused) {
+      g_pool_reused.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      session = open_session(request, ca, deadline, &response);
+      if (!session) return response;
     }
-  }
-  TlsSession session;
-  for (size_t i = 0; i < address_count; ++i) {
-    if (!request_allowed(request, addresses[i])) {
-      response.error = OutboundError::kPrivateAddress;
+    const bool keep_alive = poolable && session->requests + 1 < kPoolMaxRequests &&
+                            monotonic_ms() - session->created_ms < kPoolLifetimeMs;
+    response = OutboundResponse{};
+    const ExchangeOutcome outcome =
+        exchange(session.get(), request, keep_alive, deadline, response_body, response_capacity, response);
+    if (outcome.reusable) {
+      ++session->requests;
+      pool_put(std::move(session));
       return response;
     }
-    if (remaining_ms(deadline)) session.fd = connect_one(addresses[i], deadline);
-    if (session.fd >= 0) break;
-  }
-  if (session.fd < 0) {
-    response.error = remaining_ms(deadline) ? OutboundError::kConnect : OutboundError::kTimeout;
-    return response;
-  }
-
-  BioContext* plain = nullptr;
-  if (request.plaintext) {
-    session.bio = {session.fd, deadline};
-    plain = &session.bio;
-  } else if (!perform_tls_handshake(&session, request, ca, deadline, &response.error)) {
-    response.error = error == OutboundError::kNone ? response.error : error;
-    return response;
-  }
-
-  const char* user_agent = request.user_agent ? request.user_agent : "FortisNetWallet/1.0";
-  char host_header[260];
-  // The URL host: the port only when it is not the scheme's default.
-  if (strcmp(request.port, request.plaintext ? "80" : "443") == 0)
-    snprintf(host_header, sizeof(host_header), "%s", request.host);
-  else
-    snprintf(host_header, sizeof(host_header), "%s:%s", request.host, request.port);
-  // 2 KiB path + host and generated fields + 8 x (63 name + 255 value)
-  // plus delimiters fits comfortably in this fixed request-header buffer. A
-  // bearer is not copied into it: it is sent from the caller's pointer.
-  char headers[8192];
-  int header_length;
-  if (request.method == OutboundMethod::kGet) {
-    header_length = snprintf(headers, sizeof(headers),
-        "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n"
-        "User-Agent: %s\r\nAccept-Encoding: identity\r\n",
-        request.path, host_header, user_agent);
-  } else {
-    header_length = snprintf(headers, sizeof(headers),
-        "POST %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n"
-        "User-Agent: %s\r\nAccept-Encoding: identity\r\n"
-        "Content-Type: %s\r\n"
-        "Content-Length: %zu\r\n", request.path, host_header, user_agent,
-        binary ? request.content_type : "application/json", request.body_length);
-  }
-  if (header_length <= 0 || static_cast<size_t>(header_length) >= sizeof(headers)) {
-    mbedtls_platform_zeroize(headers, sizeof(headers));
-    response.error = OutboundError::kInvalidRequest;
-    return response;
-  }
-  size_t serialized_length = static_cast<size_t>(header_length);
-  for (size_t i = 0; i < request.header_count; ++i) {
-    const OutboundHeader& header = request.headers[i];
-    const int count = snprintf(headers + serialized_length,
-                               sizeof(headers) - serialized_length,
-                               "%s: %s\r\n", header.name, header.value);
-    if (count <= 0 || static_cast<size_t>(count) >=
-                          sizeof(headers) - serialized_length) {
-      mbedtls_platform_zeroize(headers, sizeof(headers));
-      response.error = OutboundError::kInvalidRequest;
-      return response;
-    }
-    serialized_length += static_cast<size_t>(count);
-  }
-  if (serialized_length + 2 > sizeof(headers)) {
-    mbedtls_platform_zeroize(headers, sizeof(headers));
-    response.error = OutboundError::kInvalidRequest;
-    return response;
-  }
-  // With a bearer, the block ends at the last field and the validated
-  // token is written from the caller's buffer, then the blank line.
-  if (!request.authorization_bearer) {
-    headers[serialized_length++] = '\r';
-    headers[serialized_length++] = '\n';
-  }
-  bool headers_sent = send_all(&session.ssl, plain,
-                               reinterpret_cast<unsigned char*>(headers),
-                               serialized_length, deadline);
-  // The header block may hold a provider key: wipe the stack copy as soon
-  // as it is on the wire.
-  mbedtls_platform_zeroize(headers, sizeof(headers));
-  if (headers_sent && request.authorization_bearer) {
-    static const char kBearerPrefix[] = "Authorization: Bearer ";
-    static const char kEnd[] = "\r\n\r\n";
-    headers_sent =
-        send_all(&session.ssl, plain, reinterpret_cast<const unsigned char*>(kBearerPrefix),
-                 sizeof(kBearerPrefix) - 1, deadline) &&
-        send_all(&session.ssl, plain,
-                 reinterpret_cast<const unsigned char*>(request.authorization_bearer),
-                 strlen(request.authorization_bearer), deadline) &&
-        send_all(&session.ssl, plain, reinterpret_cast<const unsigned char*>(kEnd),
-                 sizeof(kEnd) - 1, deadline);
-  }
-  if (!headers_sent ||
-      (request.method != OutboundMethod::kGet && request.body_length &&
-       !send_all(&session.ssl, plain, request.body, request.body_length, deadline))) {
-    response.error = remaining_ms(deadline) ? OutboundError::kTls : OutboundError::kTimeout;
-    return response;
-  }
-
-  TlsReader reader{&session.ssl, deadline, {}, 0, 0, false, 0, plain};
-  unsigned char raw_headers[kMaxHeaderBytes];
-  size_t raw_header_length = 0;
-  if (!read_header_block(&reader, raw_headers, sizeof(raw_headers),
-                         &raw_header_length, &response.error)) return response;
-  for (size_t i = 0; i < raw_header_length; ++i) {
-    if ((raw_headers[i] == '\r' &&
-         (i + 1 >= raw_header_length || raw_headers[i + 1] != '\n')) ||
-        (raw_headers[i] == '\n' && (i == 0 || raw_headers[i - 1] != '\r'))) {
-      response.error = OutboundError::kHttp;
-      return response;
-    }
-  }
-
-  bool http_10 = false;
-  size_t fields_offset = 0;
-  if (!parse_status_line(raw_headers, raw_header_length, &fields_offset,
-                         &http_10, &response, &response.error)) return response;
-  HeaderState header_state{};
-  if (!parse_header_block(raw_headers + fields_offset,
-                          raw_header_length - fields_offset, false,
-                          &header_state, &response, &response.error)) return response;
-
-  if (request.skip_non_2xx_body && (response.status < 200 || response.status >= 300)) {
-    if (header_state.have_content_length &&
-        header_state.content_length > request.max_response_bytes) {
-      response.error = OutboundError::kTooLarge;
-      response.declared_too_large = true;
+    // A pooled connection the server closed just as it was taken fails
+    // before any answer arrives. A GET is safe to send again, once, on a new
+    // connection; a POST is not, since the server may have acted on it.
+    if (reused && !outcome.response_started && request.method == OutboundMethod::kGet &&
+        (response.error == OutboundError::kTls || response.error == OutboundError::kHttp) &&
+        remaining_ms(deadline)) {
+      g_pool_retried.fetch_add(1, std::memory_order_relaxed);
+      continue;
     }
     return response;
   }
+}
 
-  if (header_state.have_content_length && header_state.have_transfer_encoding) {
-    response.error = OutboundError::kUnsupportedFraming;
-    return response;
-  }
-  const bool no_body_status = response.status == 204 || response.status == 205 ||
-                              response.status == 304;
-  if (no_body_status) {
-    if (header_state.chunked ||
-        (header_state.have_content_length && header_state.content_length != 0))
-      response.error = OutboundError::kHttp;
-    return response;
-  }
-
-  if (header_state.chunked) {
-    if (!read_chunked_body(&reader, response_body, response_capacity,
-                           request.max_response_bytes, &response.body_length,
-                           &response, &response.error)) return response;
-  } else if (header_state.have_content_length) {
-    if (header_state.content_length > request.max_response_bytes) {
-      response.error = OutboundError::kTooLarge;
-      response.declared_too_large = true;
-      return response;
-    }
-    if (!read_content_length_body(&reader, response_body, response_capacity,
-                                  header_state.content_length, &response.body_length,
-                                  &response.error)) return response;
-  } else {
-    const bool close_delimited = header_state.connection_close ||
-                                 (http_10 && !header_state.connection_keep_alive);
-    if (!close_delimited) {
-      response.error = OutboundError::kUnsupportedFraming;
-      return response;
-    }
-    if (!read_close_delimited_body(&reader, response_body, response_capacity,
-                                   request.max_response_bytes, &response.body_length,
-                                   &response.error)) return response;
-  }
-
-  response.error = OutboundError::kNone;
-  return response;
+OutboundPoolStats OutboundHttpsPoolStats() {
+  OutboundPoolStats stats;
+  stats.handshakes = g_pool_handshakes.load(std::memory_order_relaxed);
+  stats.reused = g_pool_reused.load(std::memory_order_relaxed);
+  stats.retried = g_pool_retried.load(std::memory_order_relaxed);
+  return stats;
 }
 
 }  // namespace fortis::http

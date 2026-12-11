@@ -242,7 +242,7 @@ Invariants that changes must keep:
 
 ## 6. External providers
 
-All outbound traffic is HTTPS through one client ([src/http/outbound_https.cpp](../src/http/outbound_https.cpp)). It verifies certificates against the bundle named by `FORTIS_CA_BUNDLE_PATH`, connects only to public addresses, bounds request and response sizes (2 MiB and 4 MiB at most, lower per operation) and does not follow redirects.
+All outbound traffic is HTTPS through one client ([src/http/outbound_https.cpp](../src/http/outbound_https.cpp)). It verifies certificates against the bundle named by `FORTIS_CA_BUNDLE_PATH`, connects only to public addresses, bounds request and response sizes (2 MiB and 4 MiB at most, lower per operation) and does not follow redirects. It keeps TLS connections open (HTTP/1.1 keep-alive) and reuses them for later requests to the same host, so repeated provider calls skip the DNS lookup, the connect and the TLS handshake. A pooled connection is checked to be still open before use, and a `GET` that fails on one before any answer is sent again on a new connection; a `POST` never is.
 
 Provider work goes through three layers ([src/providers](../src/providers)):
 
