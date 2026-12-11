@@ -53,12 +53,45 @@ def validate_elf(binary, architecture='x86_64'):
         raise ValueError('native thread stack budget is missing')
 
 
-def manifest(directory, version, source=None, inputs=None, architecture='x86_64', host_interface='1'):
+NODE_OS_VERSION = re.compile(r'(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}')
+
+
+def node_os_bounds(minimum, maximum):
+    """Validate stable numeric versions. Both bounds, when present, are inclusive."""
+    if minimum is None and maximum is None:
+        return None, None
+    if minimum is None or not NODE_OS_VERSION.fullmatch(minimum):
+        raise ValueError('invalid minimum Node OS version')
+    if maximum is not None:
+        if not NODE_OS_VERSION.fullmatch(maximum) or tuple(map(int, maximum.split('.'))) < tuple(map(int, minimum.split('.'))):
+            raise ValueError('invalid maximum Node OS version')
+    return minimum, maximum
+
+
+def release_node_os_bounds(path):
+    fields = {}
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, sep, value = line.partition('=')
+        if not sep or key not in ('min_node_os_version', 'max_node_os_version') or key in fields:
+            raise ValueError(f'invalid Node OS version setting in {path}: {line}')
+        fields[key] = value
+    return node_os_bounds(fields.get('min_node_os_version'), fields.get('max_node_os_version'))
+
+
+def manifest(directory, version, source=None, inputs=None, architecture='x86_64', host_interface='1',
+             min_node_os_version=None, max_node_os_version=None):
     if not re.fullmatch(r'[A-Za-z0-9._-]{1,64}', version) or version in ('.', '..'):
         raise ValueError('invalid release version')
     binary = (directory / 'fortis-node').read_bytes()
     validate_elf(binary, architecture)
-    text = (f'format={2 if source is not None else 1}\nversion={version}\narchitecture={architecture}\n'
+    minimum, maximum = node_os_bounds(min_node_os_version, max_node_os_version)
+    if minimum is not None and source is None:
+        raise ValueError('Node OS version bounds require release source provenance')
+    manifest_format = 3 if minimum is not None else 2 if source is not None else 1
+    text = (f'format={manifest_format}\nversion={version}\narchitecture={architecture}\n'
             f'runtime=linux-musl-static-v1\nstorage_epoch=1\n'
             f'sha256={hashlib.sha256(binary).hexdigest()}\nbytes={len(binary)}\n')
     if source is not None:
@@ -71,6 +104,10 @@ def manifest(directory, version, source=None, inputs=None, architecture='x86_64'
         raise ValueError('release host interface must be 1 or 2')
     if host_interface == '2':
         text += 'host_interface=2\n'
+    if minimum is not None:
+        text += f'min_node_os_version={minimum}\n'
+    if maximum is not None:
+        text += f'max_node_os_version={maximum}\n'
     (directory / 'manifest').write_text(text)
     return text
 
@@ -115,9 +152,10 @@ def verified_inputs():
 
 if __name__ == '__main__':
     source_commit, input_digest = verified_inputs()
+    minimum, maximum = release_node_os_bounds(pathlib.Path(__file__).resolve().parents[1] / 'config/node-os-compatibility')
     if sys.argv[1:] == ['--check-inputs']:
         print('Verified immutable release inputs: ' + input_digest)
     else:
         manifest(pathlib.Path(sys.argv[1]), sys.argv[2], source_commit, input_digest,
                  sys.argv[3] if len(sys.argv) > 3 else 'x86_64',
-                 os.environ.get('FORTIS_RELEASE_HOST_INTERFACE', '2'))
+                 os.environ.get('FORTIS_RELEASE_HOST_INTERFACE', '2'), minimum, maximum)

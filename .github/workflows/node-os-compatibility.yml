@@ -11,6 +11,7 @@ on:
       - 'src/operations/**'
       - 'scripts/*native-release.sh'
       - 'scripts/native_release.py'
+      - 'config/node-os-compatibility'
       - 'scripts/verify.py'
       - 'Dockerfile.native-build'
       - 'Dockerfile.verify'

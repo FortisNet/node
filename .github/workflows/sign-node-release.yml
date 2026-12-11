@@ -38,6 +38,13 @@ jobs:
       manifest_x86_64: ${{ steps.check.outputs.manifest_x86_64 }}
       manifest_aarch64: ${{ steps.check.outputs.manifest_aarch64 }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/native_release.py
+            scripts/prepare_release_channel.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Download and check the unsigned release
         id: check
         run: |
@@ -64,6 +71,28 @@ jobs:
             { echo "$tag is not a draft: a published node release is never signed again." >&2; exit 1; }
           mkdir draft
           gh release download "$tag" --repo "$REPOSITORY" --dir draft
+          settings="$commit:config/node-os-compatibility"
+          if git --git-dir="$source" cat-file -e "$settings" 2>/dev/null; then
+            git --git-dir="$source" show "$settings" > node-os-compatibility
+          else
+            # A source commit from before version bounds has no range.
+            : > node-os-compatibility
+          fi
+          PYTHONPATH=scripts python3 - "$VERSION" <<'PY'
+          from pathlib import Path
+          import os
+          import sys
+          from native_release import release_node_os_bounds
+          from prepare_release_channel import release_entries
+
+          minimum, maximum = release_node_os_bounds(Path('node-os-compatibility'))
+          entries = release_entries(Path('draft'), sys.argv[1])
+          if any(entry[5:] != [minimum or '-', maximum or '-'] for entry in entries.values()):
+              raise SystemExit('Manifest Node OS version bounds do not match the source commit.')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              if minimum:
+                  summary.write(f'Node OS version bounds: {minimum} through {maximum or "unbounded"}.\n\n')
+          PY
           has_provenance=false
           if [[ -e draft/fortis-node-x86_64.intoto.jsonl || -e draft/fortis-node-aarch64.intoto.jsonl ]]; then
             [[ "$source_ref" == refs/tags/* ]] ||
