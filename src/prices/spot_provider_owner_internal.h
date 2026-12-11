@@ -121,6 +121,9 @@ struct SpotTypes {
     base::FixedString<providers::kPriceIdMaxSourceIdBytes + 1> id;
     base::FixedString<64> platform;
     uint64_t window_deadline_ms = 0;
+    // Original collection window. DefiLlama pages from this cohort can
+    // recombine unresolved IDs into larger CoinGecko batches.
+    uint64_t defillama_cohort_ms = 0;
     size_t waiter_count = 0;
     // Waiters from foreground requests. Background requests (the scheduled
     // active refresh) wait without making the flight foreground work.
@@ -131,10 +134,11 @@ struct SpotTypes {
     // behind the one background batch.
     bool stale_refresh = false;
     bool source_only = false;
-    bool primary_omitted = false;
+    bool defillama_omitted = false;
+    bool defillama_tried = false;
     bool discovery = false;
     bool kraken_fallback = false;
-    bool defillama_fallback = false;
+    bool defillama = false;
     bool mexc_fallback = false;
     double usdt_usd = 0;
     int64_t fx_observed_at_ms = 0;
@@ -178,7 +182,7 @@ struct SpotTypes {
     bool discovery = false;
     bool tronscan_anonymous_retry = false;
     bool kraken_fallback = false;
-    bool defillama_fallback = false;
+    bool defillama = false;
     bool mexc_fallback = false;
     double usdt_usd = 0;
     int64_t fx_observed_at_ms = 0;

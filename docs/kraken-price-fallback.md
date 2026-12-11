@@ -19,7 +19,7 @@ its freshness. [Kraken recent trades](https://docs.kraken.com/api-reference/mark
 
 ## Execution
 
-- A flight (the shared provider work for one set of IDs) moves from CoinGecko to Kraken at most once. It keeps its waiting callers, cancellation, admission limits and original deadline.
+- After DefiLlama and CoinGecko, a flight (the shared provider work for one set of IDs) can try Kraken once. It keeps its waiting callers, cancellation, admission limits and original deadline.
 - Quotes that CoinGecko did supply are kept. Kraken is asked for eligible IDs that are missing from the current spot request. The independent sampler has its own schedule.
 - An ID that is eligible for fallback is not written to the cache as missing before the fallback has finished.
 - A refusal by the CoinGecko lane or its circuit breaker also starts the fallback.

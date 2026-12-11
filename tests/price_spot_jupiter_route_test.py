@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import tls_ca
+from price_fallback_fixture_support import empty_fallback_reply
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/corpus/price_spot_jupiter_route.json"
 TOKEN = "fintel_dev_" + "P" * 43
@@ -85,6 +86,7 @@ class Upstream:
     def __init__(self, root, fixture):
         self.observed = []
         self.lock = threading.Lock()
+        self.defillama_hits = []
         self.fail_second_batch = False
         self.first_failed_batch_page = threading.Event()
         mints = fixture["mints"]
@@ -108,6 +110,8 @@ class Upstream:
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                if empty_fallback_reply(self, self.path, upstream.defillama_hits, upstream.lock):
+                    return
                 parsed = urlsplit(self.path)
                 query = parse_qs(parsed.query)
                 ids = query.get("ids", [""])[0].split(",")
