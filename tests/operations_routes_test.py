@@ -618,8 +618,9 @@ def main(binary):
             assert status == 200 and document["spot"]["price"] == 120 and len(document["points"]) == 3
         finally:
             stop(process)
-        # In-memory telemetry, like TypeScript: a restart starts empty.
-        process, port = start(binary, root / "telemetry", {"FORTIS_ENABLE_TEST_OPERATIONS": "1"})
+        # Reopen the same store without reseeding fixtures. The public
+        # telemetry starts empty even when the process reuses its data.
+        process, port = start(normal, root / "telemetry", {"FORTIS_CA_BUNDLE_PATH": str(ca_bundle)})
         try:
             assert errorsz(port)["totalRequests"] == 0
         finally:
