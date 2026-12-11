@@ -103,6 +103,19 @@ int main() try {
     }
     assert(load(nullptr, 0, &limits, error));
   }
+  assert(config.https_keep_alive_idle_seconds == 15);
+  {
+    NativeConfig limits{};
+    const Entry keep_alive[] = {{"FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS", "75"}};
+    assert(load(keep_alive, 1, &limits, error) && limits.https_keep_alive_idle_seconds == 75);
+    const Entry blank[] = {{"FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS", ""}};
+    assert(load(blank, 1, &limits, error) && limits.https_keep_alive_idle_seconds == 15);
+    for (const char* refused : {"0", "121", "1.5"}) {
+      const Entry invalid[] = {{"FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS", refused}};
+      assert(!load(invalid, 1, &limits, error));
+      assert(strstr(error, "FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS must be an integer from 1 to 120"));
+    }
+  }
   assert(strcmp(config.kv_dir, kDefaultKvDirectory) == 0);
   assert(!config.attestation_required);
   assert(config.device_token_ttl_seconds == kDefaultDeviceTokenTtlSeconds);

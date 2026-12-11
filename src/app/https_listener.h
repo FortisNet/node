@@ -6,19 +6,21 @@ namespace fortis::app {
 namespace https_detail {
 struct Ingress;
 }
-/** Connection ceilings of the built-in HTTPS listener. The defaults are the
- * values every host had before they became settings. FORTIS_HTTPS_MAX_CONNECTIONS
- * and FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS (config/native_config.h) change
- * them. One connection slot costs memory only while a client uses it; see
- * docs/native-https.md, "Memory".
+/** Connection limits of the built-in HTTPS listener. See config/native_config.h
+ * for the corresponding environment settings and docs/native-https.md for
+ * resource costs.
  */
 struct HttpsLimits {
   static constexpr size_t kMinConnections = 64;
   static constexpr size_t kMaxConnections = 4096;
+  static constexpr uint32_t kMinKeepAliveIdleSeconds = 1;
+  static constexpr uint32_t kMaxKeepAliveIdleSeconds = 120;
   // Both listeners together: TLS connections and plain redirect connections.
   size_t max_connections = 256;
   // At most max_connections. Connections from one client address.
   size_t max_connections_per_address = 224;
+  // Time to hold a reusable connection between requests.
+  uint32_t keep_alive_idle_seconds = 15;
 };
 /** Direct public ingress. One bounded nonblocking reactor owns handshakes and
  * uploads; complete requests borrow the existing pool/router. No route worker
