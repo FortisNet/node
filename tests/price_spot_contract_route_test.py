@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import tls_ca
 from quote_contract_expectations import retarget
-from price_fallback_fixture_support import empty_fallback_reply, assert_fallback_for_case
+from price_fallback_fixture_support import empty_fallback_reply, assert_defillama_for_case
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/corpus/price_spot_contract_addresses_route.json"
 TOKEN = "fintel_dev_" + "P" * 43
@@ -26,6 +26,17 @@ B = "0x" + "b" * 40
 C = "0x" + "c" * 40
 TRON = "TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj"
 APTOS = "0x1::coin::Coin"
+
+
+def contract_rows_by_address(requests):
+    rows = []
+    for path, demo_key, pro_key in requests:
+        parsed = urlsplit(path)
+        query = parse_qs(parsed.query)
+        addresses = query.pop("contract_addresses")[0].split(",")
+        options = sorted((name, tuple(values)) for name, values in query.items())
+        rows.extend((parsed.path, address, options, demo_key, pro_key) for address in addresses)
+    return sorted(rows)
 
 
 def port():
@@ -229,18 +240,22 @@ def main(binary):
                 else:
                     actual = json.loads(body)
                     assert actual == case["body"], (name, json.dumps(actual)[:500], json.dumps(case["body"])[:500])
-                fallback_index = assert_fallback_for_case(upstream, case, fallback_index, name)
+                fallback_index = assert_defillama_for_case(
+                    upstream, case, fallback_index, name,
+                    fixture["providerRequests"][fixture_call_index:case["providerCalls"]])
                 with upstream.lock:
                     calls = list(upstream.observed)
                 fixture_total = case["providerCalls"]
-                expected_total = fixture_total
-                assert len(calls) == expected_total, (name, len(calls), expected_total)
                 expected_slice = fixture["providerRequests"][fixture_call_index:fixture_total]
                 actual_slice = calls[observed_index:]
                 actual_rows = sorted((path, demo or "", pro or "") for path, demo, pro in actual_slice)
                 expected_rows = sorted((urlsplit(entry["url"]).path + ("?" + urlsplit(entry["url"]).query if urlsplit(entry["url"]).query else ""),
                     entry["demoKey"] or "", entry["proKey"] or "") for entry in expected_slice)
-                assert actual_rows == expected_rows, (name, actual_rows, expected_rows)
+                if name == "sixtyIds":
+                    # Fallback batches follow the smaller DefiLlama batches.
+                    assert contract_rows_by_address(actual_rows) == contract_rows_by_address(expected_rows), name
+                else:
+                    assert actual_rows == expected_rows, (name, actual_rows, expected_rows)
                 actual_expected_index += len(expected_slice)
                 fixture_call_index = fixture_total
                 observed_index = len(calls)

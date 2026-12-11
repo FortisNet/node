@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlsplit
 
 import tls_ca
+from price_fallback_fixture_support import empty_fallback_reply
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/corpus/price_spot_trc10_tronscan_route.json"
 TOKEN = "fintel_dev_" + "P" * 43
@@ -37,6 +38,7 @@ class Upstream:
     def __init__(self, root):
         self.observed = []
         self.lock = threading.Lock()
+        self.defillama_hits = []
         self.mode = "normal"
         ca, cert, key, _ = tls_ca.create_certificates(root, "DNS:localhost")
         self.ca = ca
@@ -46,6 +48,8 @@ class Upstream:
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                if empty_fallback_reply(self, self.path, upstream.defillama_hits, upstream.lock):
+                    return
                 parsed = urlsplit(self.path)
                 key = self.headers.get("TRON-PRO-API-KEY")
                 status = 200

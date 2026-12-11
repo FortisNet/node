@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 import tls_ca
+from price_fallback_fixture_support import empty_fallback_reply
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/corpus/price_spot_asa_vestige_route.json"
 TOKEN = "fintel_dev_" + "P" * 43
@@ -33,6 +34,7 @@ class Upstream:
     def __init__(self, root):
         self.observed = []
         self.lock = threading.Lock()
+        self.defillama_hits = []
         self.fail_vestige = 0
         self.mode = "normal"
         ca, cert, key, _ = tls_ca.create_certificates(root, "DNS:localhost")
@@ -43,6 +45,8 @@ class Upstream:
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                if empty_fallback_reply(self, self.path, upstream.defillama_hits, upstream.lock):
+                    return
                 parsed = urlsplit(self.path)
                 query = parse_qs(parsed.query)
                 with upstream.lock:

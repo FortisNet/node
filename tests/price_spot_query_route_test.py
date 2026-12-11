@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import compat_expectations
 import tls_ca
+from price_fallback_fixture_support import empty_fallback_reply
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/corpus/price_spot_query_route.json"
@@ -50,6 +51,7 @@ class Upstream:
         self.version = 1
         self.hang_s = 0.0
         self.lock = threading.Lock()
+        self.defillama_hits = []
         self.calls = []
 
     def take_calls(self):
@@ -64,6 +66,8 @@ class Upstream:
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                if empty_fallback_reply(self, self.path, upstream.defillama_hits, upstream.lock):
+                    return
                 with upstream.lock:
                     upstream.calls.append(self.path)
                     mode, version, hang = upstream.mode, upstream.version, upstream.hang_s
@@ -329,8 +333,19 @@ def replay_group(group, server, upstream, fixture_ms, failures, allow):
                 break
         calls = upstream.take_calls()
         label = f"{group['name']}/{case['name']}"
-        if calls != case["upstreamCalls"] and label not in allow:
-            failures.append((label, [f"upstream {calls} != {case['upstreamCalls']}"]))
+        expected_calls = case["upstreamCalls"]
+        known_batch = {"cache/cold miss with a negative": "ethereum%2Cbitcoin",
+                       "cache/protobuf stale floor mix": "kaspa%2Clitecoin"}.get(label)
+        if known_batch:
+            # The discovery lane keeps the unverified ID apart from known coins.
+            expected_calls = [
+                call.replace(known_batch + "%2Cunlisted", ids)
+                for call in expected_calls for ids in (known_batch, "unlisted")
+            ]
+            calls.sort()
+            expected_calls.sort()
+        if calls != expected_calls and label not in allow:
+            failures.append((label, [f"upstream {calls} != {expected_calls}"]))
 
 
 # Documented, bounded differences (see the contract comment in
@@ -355,6 +370,10 @@ def edge_blocks(binary, root, upstream, upstream_port, ca, fixture_ms, token):
             raise AssertionError(message)
         checks.append(message)
 
+    def requested_ids(calls):
+        return sorted(coin for call in calls
+                      for coin in parse_qs(urlsplit(call).query)["ids"][0].split(","))
+
     upstream.mode, upstream.version, upstream.hang_s = "ok", 1, 0.0
     server = Server(binary, root, upstream_port, ca, "edges")
     t0 = fixture_ms + 5 * 3_600_000
@@ -362,21 +381,22 @@ def edge_blocks(binary, root, upstream, upstream_port, ca, fixture_ms, token):
     server.start()
     try:
         upstream.take_calls()
-        # Restart: positive envelopes, negatives and the durable floor are KV
-        # rows; a SIGKILL after the reply loses none of them.
+        # Positive envelopes and the durable floor survive a SIGKILL. The
+        # discovery cooldown is process-local, so the missing ID can retry.
         cold = server.request("/v1/prices?ids=ethereum,unlisted", headers=auth)
         cold_body = body_json(cold)
         check(cold_body and cold_body["prices"]["ethereum"]["cache"]["hit"] is False
               and cold_body["missing"] == ["unlisted"], "cold read before restart")
-        check(len(upstream.take_calls()) == 1, "one provider call before restart")
+        check(requested_ids(upstream.take_calls()) == ["ethereum", "unlisted"],
+              "CoinGecko fetched each unresolved ID once before restart")
         server.stop(hard=True)
         server.set_clock(t0 + 10_000)
         server.start()
         warm = body_json(server.request("/v1/prices?ids=ethereum,unlisted", headers=auth))
         check(warm["prices"]["ethereum"]["cache"] == {"hit": True, "timestamp": cold_body["prices"]["ethereum"]["asOf"]}
               and warm["prices"]["ethereum"]["stale"] is False and warm["missing"] == ["unlisted"],
-              "envelope and negative survive SIGKILL")
-        check(upstream.take_calls() == [], "no provider call after restart")
+              "positive envelope survives SIGKILL and the unresolved ID stays missing")
+        check(requested_ids(upstream.take_calls()) == ["unlisted"], "only the unresolved ID is retried after restart")
         server.stop(hard=True)
         upstream.mode = "fail"
         server.set_clock(t0 + 1_000_000)
