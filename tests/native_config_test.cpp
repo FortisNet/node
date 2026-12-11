@@ -37,6 +37,16 @@ int main() try {
   char error[256]{};
   assert(load(nullptr, 0, &config, error));
   assert(config.port == kDefaultPort);
+  assert(config.country_code[0] == '\0');
+  {
+    NativeConfig location{};
+    const Entry singapore[] = {{"FORTIS_NODE_COUNTRY_CODE", "sg"}};
+    assert(load(singapore, 1, &location, error) && strcmp(location.country_code, "SG") == 0);
+    for (const char* invalid : {"", "S", "SGP", "S1", "ZZ"}) {
+      const Entry unknown[] = {{"FORTIS_NODE_COUNTRY_CODE", invalid}};
+      assert(load(unknown, 1, &location, error) && location.country_code[0] == '\0');
+    }
+  }
   // Connection ceilings: unset keeps what every host had. The worker maximum
   // follows the machine: four per processor, from 8 to 32.
   const uint32_t automatic = AutoHttpMaxWorkers(sysconf(_SC_NPROCESSORS_ONLN));
@@ -92,6 +102,19 @@ int main() try {
       assert(strstr(error, "FORTIS_HTTP_MAX_WORKERS must be an integer from 4 to 32"));
     }
     assert(load(nullptr, 0, &limits, error));
+  }
+  assert(config.https_keep_alive_idle_seconds == 15);
+  {
+    NativeConfig limits{};
+    const Entry keep_alive[] = {{"FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS", "75"}};
+    assert(load(keep_alive, 1, &limits, error) && limits.https_keep_alive_idle_seconds == 75);
+    const Entry blank[] = {{"FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS", ""}};
+    assert(load(blank, 1, &limits, error) && limits.https_keep_alive_idle_seconds == 15);
+    for (const char* refused : {"0", "121", "1.5"}) {
+      const Entry invalid[] = {{"FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS", refused}};
+      assert(!load(invalid, 1, &limits, error));
+      assert(strstr(error, "FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS must be an integer from 1 to 120"));
+    }
   }
   assert(strcmp(config.kv_dir, kDefaultKvDirectory) == 0);
   assert(!config.attestation_required);

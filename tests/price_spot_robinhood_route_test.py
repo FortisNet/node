@@ -15,7 +15,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import tls_ca
 from quote_contract_expectations import retarget
-from price_fallback_fixture_support import empty_fallback_reply, assert_fallback_for_case
+from price_fallback_fixture_support import empty_fallback_reply, assert_defillama_for_case
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/corpus/price_spot_robinhood_route.json"
 TOKEN = "fintel_dev_" + "P" * 43
@@ -222,7 +222,9 @@ def main(binary):
                     actual_body = json.loads(body)
                     expected_body = case["body"]
                     assert actual_body == expected_body, (name, json.dumps(actual_body)[:500], json.dumps(expected_body)[:500])
-                fallback_index = assert_fallback_for_case(upstream, case, fallback_index, name)
+                fallback_index = assert_defillama_for_case(
+                    upstream, case, fallback_index, name,
+                    fixture["providerRequests"][fixture_call_index:case["providerCalls"]])
                 with upstream.lock:
                     calls = list(upstream.observed)
                 fixture_total = case["providerCalls"]

@@ -91,6 +91,7 @@ void BuildSandboxConfig(const config::NativeConfig& config, operations::SandboxS
 }
 
 void BuildProbeRoutesConfig(const config::NativeConfig& config, ProbeRoutesConfig* out) {
+  copy_array(out->country_code, config.country_code);
   out->diagnostic_probes_enabled = config.diagnostic_probes_enabled;
   out->tls_probe_configured = config.tls_probe_configured;
   copy_array(out->tls_probe_host, config.tls_probe_host);

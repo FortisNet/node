@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 import tls_ca
 from quote_contract_expectations import retarget
-from price_fallback_fixture_support import empty_fallback_reply, assert_fallback_for_case
+from price_fallback_fixture_support import empty_fallback_reply, assert_defillama_for_case
 FIXTURE = Path(__file__).resolve().parents[1] / 'tests/corpus/price_spot_mixed_integration_route.json'
 TOKEN = 'fintel_dev_' + 'P' * 43
 NOW_MS = 1767323045000
@@ -154,6 +154,8 @@ def main(binary):
                     total=c['providerCalls']; expected=[(urlsplit(x['url']).path+('?' +urlsplit(x['url']).query if urlsplit(x['url']).query else ''),x['status']) for x in fixture['providerRequests'][fixture_i:total]]
                     assert len(observed)==total,(name,len(observed),total)
                     assert sorted(observed[obs_i:])==sorted(expected),(name,observed[obs_i:],expected)
+                    fallback_index = assert_defillama_for_case(
+                        u, c, fallback_index, name, fixture['providerRequests'][fixture_i:total])
                     fixture_i=total;obs_i=len(observed); continue
                 if name=='clientDisconnectedDuringProvider':
                     u.mode='cancelHold'; u.held.clear(); u.release.clear()
@@ -181,6 +183,8 @@ def main(binary):
                     expected=[(urlsplit(x['url']).path+('?' +urlsplit(x['url']).query if urlsplit(x['url']).query else ''),x['status']) for x in fixture['providerRequests'][fixture_i:c['providerCalls']]]
                     assert len(observed)==c['providerCalls'],(name,len(observed),c['providerCalls'])
                     assert sorted(observed[obs_i:])==sorted(expected),(name,observed[obs_i:],expected)
+                    fallback_index = assert_defillama_for_case(
+                        u, c, fallback_index, name, fixture['providerRequests'][fixture_i:c['providerCalls']])
                     fixture_i=c['providerCalls']; obs_i=len(observed); continue
                 r=c['request']; path='/v1/prices?ids='+quote(','.join(r['ids']),safe='')
                 headers={'Accept':r.get('accept','application/json')}
@@ -199,7 +203,8 @@ def main(binary):
                     # An already confirmed miss is cooling down. Keep the frozen wire response.
                     with u.lock: assert len(u.fallback_observed)==fallback_index,u.fallback_observed[fallback_index:]
                 else:
-                    fallback_index=assert_fallback_for_case(u,c,fallback_index,name)
+                    fallback_index = assert_defillama_for_case(
+                        u, c, fallback_index, name, fixture['providerRequests'][fixture_i:c['providerCalls']])
                 with u.lock: observed=list(u.observed)
                 total=c['providerCalls']; expected=[(urlsplit(x['url']).path+('?' +urlsplit(x['url']).query if urlsplit(x['url']).query else ''),x['status']) for x in fixture['providerRequests'][fixture_i:total]]
                 actual=observed[obs_i:]

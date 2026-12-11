@@ -9,7 +9,7 @@
 
 namespace fortis::config {
 
-// Bounds of the connection and worker settings below. src/app checks at
+// Bounds of the HTTPS listener and worker settings below. src/app checks at
 // compile time that they agree with the listener's own constants.
 constexpr uint32_t kHttpsMaxConnectionsDefault = 256;
 constexpr uint32_t kHttpsMaxConnectionsMin = 64;
@@ -18,6 +18,9 @@ constexpr uint32_t kHttpsMaxConnectionsPerAddressDefault = 224;
 // Connection slots that one client address cannot take unless the operator
 // sets the per-address limit explicitly.
 constexpr uint32_t kHttpsConnectionReserve = 32;
+constexpr uint32_t kHttpsKeepAliveIdleSecondsDefault = 15;
+constexpr uint32_t kHttpsKeepAliveIdleSecondsMin = 1;
+constexpr uint32_t kHttpsKeepAliveIdleSecondsMax = 120;
 constexpr uint32_t kHttpWorkersMin = 4;
 constexpr uint32_t kHttpWorkersHardMax = 32;
 // The worker maximum of a host that does not set one: four per processor,
@@ -39,6 +42,8 @@ struct NativeConfig : ProviderRuntimeConfig {
   // explicitly to preserve the repository's published probe port.
   uint16_t port = 8788;
   uint16_t health_port = 0;
+  // FORTIS_NODE_COUNTRY_CODE: uppercase ISO 3166-1 alpha-2, or empty when unknown.
+  char country_code[3]{};
   // FORTIS_HTTPS_MAX_CONNECTIONS: how many connections the built-in HTTPS
   // listener holds at once (TLS and plain redirect connections together), an
   // integer from 64 to 4096. The queue of admitted requests has the same
@@ -51,6 +56,9 @@ struct NativeConfig : ProviderRuntimeConfig {
   // 224, or the total less 32 when that is smaller: a larger total alone does
   // not let one address take more than before.
   uint32_t https_max_connections_per_address = kHttpsMaxConnectionsPerAddressDefault;
+  // FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS: seconds between requests on an idle
+  // HTTPS connection, an integer from 1 to 120. Unset or blank keeps 15.
+  uint32_t https_keep_alive_idle_seconds = kHttpsKeepAliveIdleSecondsDefault;
   // FORTIS_HTTP_MAX_WORKERS: the most HTTP workers the pool may run, an
   // integer from 4 to 32. Four always run; more start while accepted requests
   // wait and every worker is busy, and retire when unused. Unset or blank

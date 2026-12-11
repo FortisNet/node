@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import tls_ca
+from price_fallback_fixture_support import empty_fallback_reply
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/corpus/price_spot_route.json"
 TOKEN = "fintel_dev_" + "P" * 43
@@ -102,11 +103,15 @@ def run(binary):
         test_runtime_gate(binary, root)
         ca, cert, key, _ = tls_ca.create_certificates(root, "DNS:localhost")
         upstream_hits = []
+        defillama_hits = []
+        upstream_lock = threading.Lock()
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                if empty_fallback_reply(self, self.path, defillama_hits, upstream_lock):
+                    return
                 parsed = urlsplit(self.path)
                 values = parse_qs(parsed.query)
                 ids = values.get("ids", [""])[0].split(",")

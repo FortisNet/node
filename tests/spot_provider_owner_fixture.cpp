@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
     assert(!cache.UnknownCoolingDown("eur", "cooldown-unknown", cooldown_now));
     assert(!cache.UnknownCoolingDown("usd", "cooldown-unknown", cooldown_now + 60000));
     assert(cache.Lookup("usd", "cooldown-unknown", cooldown_now).state == fortis::prices::PriceSpotLookupState::kMissing);
-    // A failed primary is transient even when the fallback has no quote.
+    // A failed CoinGecko request stays transient after an empty DefiLlama reply.
     expect_missing("cooldown-provider-error");
     expect_missing("cooldown-provider-error");
     assert(!cache.UnknownCoolingDown("usd", "cooldown-provider-error", PriceOwnerEnvClock().NowMs()));
@@ -564,7 +564,29 @@ int main(int argc, char** argv) {
     wait_completion();
     assert(completion.status == SpotProviderOwnerResultStatus::kComplete &&
            completion.callback_count == 1 && completion.body_length > 0);
-    // A partial primary reply retains its good quote and falls back only for
+    const std::string_view first_source_ids[] = {"defi-first", "defi-stale", "defi-missing"};
+    reset_completion();
+    (void)AcceptedId(owner.Submit(first_source_ids, 3, "usd", SpotProviderOwnerFormat::kJson,
+        monotonic_ms() + 10000, on_completion, &completion));
+    wait_completion();
+    assert(completion.status == SpotProviderOwnerResultStatus::kComplete);
+    const int64_t source_now = PriceOwnerEnvClock().NowMs();
+    const auto defi_first = cache.Lookup("usd", "defi-first", source_now);
+    assert(defi_first.value.price == 17 && strcmp(defi_first.value.provider, "defillama") == 0);
+    for (const char* id : {"defi-stale", "defi-missing"}) {
+      const auto quote = cache.Lookup("usd", id, source_now);
+      assert(quote.value.price == 23 && strcmp(quote.value.provider, "coingecko") == 0);
+    }
+    reset_completion();
+    const std::string_view timeout_id = "defi-timed-out";
+    (void)AcceptedId(owner.Submit(&timeout_id, 1, "usd", SpotProviderOwnerFormat::kJson,
+        monotonic_ms() + 6000, on_completion, &completion));
+    wait_completion();
+    const auto after_timeout = cache.Lookup("usd", timeout_id.data(), PriceOwnerEnvClock().NowMs());
+    assert(completion.status == SpotProviderOwnerResultStatus::kComplete &&
+           after_timeout.value.price == 23 && strcmp(after_timeout.value.provider, "coingecko") == 0);
+
+    // A partial CoinGecko reply retains its good quote and falls back only for
     // mapped USD misses. Concurrent callers share flights; an HTTP-200 provider
     // error must not write a negative cache entry or suppress a later retry.
     const std::string_view native_ids[] = {"tron", "avalanche-2", "the-open-network"};
@@ -594,7 +616,7 @@ int main(int argc, char** argv) {
     wait_completion();
     assert(cache.Lookup("usd", "the-open-network", static_cast<int64_t>(time(nullptr)) * 1000).state ==
            PriceSpotLookupState::kFresh);
-    // Expire TRX completely, then prove a primary 429 produces a fresh, correctly
+    // Expire TRX completely, then prove a CoinGecko 429 produces a fresh, correctly
     // attributed fallback instead of relabeling the old durable floor.
     const int64_t expired = fallback_now - kPriceSpotStaleMs - 60000;
     const PriceSpotQuoteInput old_trx{"tron", 0.1, 0, 0, false, false, expired, 0};
@@ -612,7 +634,7 @@ int main(int argc, char** argv) {
         monotonic_ms() + 5000, on_completion, &completion));
     wait_completion();
     assert(completion.status == SpotProviderOwnerResultStatus::kComplete && completion.body_length > 0);
-    // There are no USD-as-EUR conversions: unsupported fiat uses the primary
+    // There are no USD-as-EUR conversions: EUR uses the CoinGecko
     // policy and cannot reuse USD fallback prices.
     reset_completion();
     (void)AcceptedId(owner.Submit(native_ids, 3, "eur", SpotProviderOwnerFormat::kJson,

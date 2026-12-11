@@ -62,7 +62,6 @@ constexpr size_t kUploads = 32;
 constexpr size_t kPerClientUploads = 8;
 constexpr uint64_t kHandshakeMs = 3000;
 constexpr uint64_t kRequestMs = 5000;
-constexpr uint64_t kIdleMs = 15000;
 constexpr unsigned kMaxRequests = 100;
 constexpr size_t kMaxCertificateGenerations = 4;
 
@@ -158,7 +157,7 @@ struct Connection final : http::HttpTransport {
   void Written(bool success) override;
   void DisallowReuse() override;
   void Finish() override;
-  void Reset(uint64_t now);
+  void Reset(uint64_t now, uint64_t keep_alive_idle_ms);
   bool HasBufferedInput() const;  // Reactor-only; complete framing or decrypted bytes.
 };
 
@@ -181,6 +180,7 @@ struct Ingress {
   size_t per_client_connections = kPerClientConnections;
   size_t application_requests = kApplicationRequests;
   size_t handshakes = kHandshakes;
+  uint64_t keep_alive_idle_ms = HttpsLimits{}.keep_alive_idle_seconds * 1000ULL;
   std::vector<std::unique_ptr<Connection>> connections = std::vector<std::unique_ptr<Connection>>(kConnections);
   struct Rate {
     std::string peer;

@@ -49,6 +49,12 @@ def run(binary: str) -> None:
                               for key in keys if key in {"coingecko:bitcoin", "coingecko:ethereum", "coingecko:binancecoin",
                               "coingecko:ripple", "coingecko:solana", "coingecko:algorand", "coingecko:llama-cancel",
                               "ethereum:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"}}
+                    if "coingecko:defi-first" in keys:
+                        quotes["coingecko:defi-first"] = {"price": 17, "timestamp": time.time(), "confidence": .99}
+                    if "coingecko:defi-stale" in keys:
+                        quotes["coingecko:defi-stale"] = {"price": 18, "timestamp": time.time() - 600, "confidence": .99}
+                    if "coingecko:defi-timed-out" in keys:
+                        time.sleep(3.5)
                     if "coingecko:tether" in keys:
                         slow_counts["wiki-cat-fx"] += "coingecko:wiki-cat" in keys
                         fx_age = 3600 if "coingecko:wiki-cat" in keys and slow_counts["wiki-cat-fx"] == 1 else 2
@@ -86,6 +92,8 @@ def run(binary: str) -> None:
                         status, body = 429, b'{"status":{"error_code":10006}}'
                 elif any(value in ("bitcoin", "ethereum", "binancecoin", "ripple", "solana", "algorand") for value in ids):
                     status, body = 429, b'{"status":{"error_code":10006}}'
+                elif any(coin.startswith("defi-") for coin in ids):
+                    status, body = 200, json.dumps({coin: {"usd": 23} for coin in ids}).encode()
                 elif "cooldown-provider-error" in ids:
                     status, body = 503, b'{"error":"fixture unavailable"}'
                 elif "shared-slow" in ids:
@@ -193,6 +201,11 @@ def run(binary: str) -> None:
             assert all(len(path.encode()) <= 2048 for path in requests)
             parsed = [parse_qs(urlsplit(path).query).get("ids", [""])[0].split(",")
                       for path in requests]
+            assert not any("defi-first" in coins for coins in parsed), parsed
+            for coin in ("defi-stale", "defi-missing", "defi-timed-out"):
+                llama = next(i for i, path in enumerate(requests) if f"coingecko:{coin}" in path)
+                coingecko = next(i for i, coins in enumerate(parsed) if coin in coins)
+                assert llama < coingecko, requests
             assert sum("cooldown-unknown" in ids for ids in parsed) == 1, parsed
             assert sum("coingecko:cooldown-unknown" in path for path in requests) == 1, requests
             assert sum("coingecko:cooldown-provider-error" in path for path in requests) == 2, requests

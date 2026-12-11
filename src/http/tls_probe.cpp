@@ -22,6 +22,7 @@ TlsProbeResult tls_probe_https(const char* host, const char* port, const char* c
   request.host=host; request.port=port; request.path="/"; request.ca_file=ca_file;
   request.timeout_ms=5000; request.max_response_bytes=2048;
   request.allow_address=tls_probe_test_endpoint;
+  request.reuse_connection=false;  // it reports on a handshake made now
   OutboundResponse response_result=OutboundHttpsRequest(request,response,sizeof(response));
   result.error=static_cast<int>(response_result.error);
   result.connected=response_result.error!=OutboundError::kResolve &&

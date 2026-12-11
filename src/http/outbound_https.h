@@ -65,6 +65,11 @@ struct OutboundRequest {
   // names): no TLS, no CA file. The address policy, framing and size bounds
   // are unchanged.
   bool plaintext = false;
+  // False: a new connection for this request, closed after it. A caller that
+  // tests the server's endpoint itself (that it accepts connections and
+  // presents a valid certificate now) sets it, since a pooled connection
+  // would answer for a handshake made earlier.
+  bool reuse_connection = true;
   // MediaFacet only: its bytes() caller decides redirects and non-2xx
   // responses from headers, without downloading their bodies. Preserve the
   // declared size signal for its 5xx failure classification.
@@ -121,9 +126,31 @@ bool OutboundHttpsHeadersValid(const OutboundRequest& request);
 // response_capacity and request.max_response_bytes (at most
 // kOutboundMaxResponseBytes). No redirects are followed; a 3xx answer is
 // returned with its Location.
+//
+// TLS connections are reused (HTTP/1.1 keep-alive). A connection whose
+// response ended cleanly is kept, idle, in a process-wide pool of at most 16
+// (4 per key) and carries a later request with the same host, port, CA
+// file, connect_ipv4 and address policy (allow_address, policy_context and
+// require_all_addresses_allowed), which then skips DNS, the connect and the
+// TLS handshake. A pooled connection is dropped after 30 seconds idle, 5
+// minutes of age or 1,000 requests, and is checked to be still open before
+// use. A GET that fails on a pooled connection before any response byte is
+// sent again, once, on a new connection; a POST is never sent twice.
+// Plaintext requests, and requests with reuse_connection false, always use a
+// new connection.
 OutboundResponse OutboundHttpsRequest(const OutboundRequest& request,
                                       unsigned char* response_body,
                                       size_t response_capacity);
+
+// Process-wide counts since start: TLS handshakes completed, requests sent on
+// a pooled connection, and GETs sent again after a pooled connection turned
+// out to be closed.
+struct OutboundPoolStats {
+  uint64_t handshakes = 0;
+  uint64_t reused = 0;
+  uint64_t retried = 0;
+};
+OutboundPoolStats OutboundHttpsPoolStats();
 const char* OutboundErrorName(OutboundError error);
 
 }  // namespace fortis::http

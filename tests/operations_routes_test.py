@@ -345,9 +345,17 @@ def check_public_pages(port, pages):
                                                 "coingeckoHttp429": 0, "coingeckoLaneRejected": 0, "coingeckoSubmitted": 0}
     actual = outline(document)
     assert document.get("sockets") is None  # guest-only
-    assert [key for key in document if key not in ("database", "databaseActivity", "httpTiming", "snapshotAuth", "resources")] == list(expected)
+    extensions = ("database", "databaseActivity", "httpTiming", "snapshotAuth", "priceSnapshot", "priceStore",
+                  "resources")
+    assert [key for key in document if key not in extensions] == list(expected)
     actual.pop("database", None)  # optional until KV is opened
     actual.pop("databaseActivity", None)
+    if "priceSnapshot" in actual:
+        assert actual.pop("priceSnapshot") == {"ready": "boolean", "sequence": "number", "ageMs": "number",
+                                              "unavailable": "number"}
+    if "priceStore" in actual:
+        assert actual.pop("priceStore") == {"memoryHits": "number", "contractMemoryHits": "number",
+                                          "writeFrames": "number", "fileSyncs": "number"}
     resource_outline = actual.pop("resources")
     assert resource_outline["diskScope"] == "string"
     assert document["resources"]["diskScope"] in ("filesystem", "data-tree", "unavailable")
@@ -610,8 +618,9 @@ def main(binary):
             assert status == 200 and document["spot"]["price"] == 120 and len(document["points"]) == 3
         finally:
             stop(process)
-        # In-memory telemetry, like TypeScript: a restart starts empty.
-        process, port = start(binary, root / "telemetry", {"FORTIS_ENABLE_TEST_OPERATIONS": "1"})
+        # Reopen the same store without reseeding fixtures. The public
+        # telemetry starts empty even when the process reuses its data.
+        process, port = start(normal, root / "telemetry", {"FORTIS_CA_BUNDLE_PATH": str(ca_bundle)})
         try:
             assert errorsz(port)["totalRequests"] == 0
         finally:

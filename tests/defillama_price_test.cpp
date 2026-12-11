@@ -96,6 +96,18 @@ int main() try {
   assert(request.max_response_bytes == kDefiLlamaMaxResponseBytes && request.timeout_ms == 5000);
   assert(!BuildDefiLlamaPriceRequest(config, ids, 3, path, 3, &request));
   assert(!path[0] && request.host == nullptr);
+  const char* aliases[] = {"eth-mainnet:erc20:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                           "eip155:1:erc20:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
+  assert(BuildDefiLlamaPriceRequest(config, aliases, 2, path, sizeof(path), &request));
+  assert(std::string(path) == "/prices/current/ethereum:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  auto contract_body = body();
+  contract_body.replace(contract_body.find("coingecko:bitcoin"), sizeof("coingecko:bitcoin") - 1,
+                        "ethereum:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  const auto aliased = ExtractDefiLlamaPrices(reinterpret_cast<const unsigned char*>(contract_body.data()),
+                                              contract_body.size(), aliases, 2, kNow, tokens, std::size(tokens));
+  assert(aliased.error == CoinGeckoSpotError::kNone && aliased.count == 2);
+  for (size_t i = 0; i < 2; ++i)
+    assert(strcmp(aliased.quotes[i].id, aliases[i]) == 0 && aliased.quotes[i].price == 12.5);
   const char* duplicate[] = {"bitcoin", "bitcoin"};
   assert(!BuildDefiLlamaPriceRequest(config, duplicate, 2, path, sizeof(path), &request));
   assert(!BuildDefiLlamaPriceRequest(config, nullptr, 1, path, sizeof(path), &request));

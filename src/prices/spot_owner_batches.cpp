@@ -22,7 +22,7 @@ void SpotBatchScheduler::ResetBatch(SharedBatch& batch) {
   batch.discovery = false;
   batch.tronscan_anonymous_retry = false;
   batch.kraken_fallback = false;
-  batch.defillama_fallback = false;
+  batch.defillama = false;
   batch.mexc_fallback = false;
   batch.usdt_usd = 0;
   batch.fx_observed_at_ms = 0;
@@ -137,7 +137,17 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
           (active_robinhood && flight.kind == providers::PriceIdKind::kRobinhood) ||
           (flight.discovery && !can_discover)) continue;
       const bool foreground = flight.foreground_waiters || flight.stale_refresh;
-      if (!foreground && (!flight.background || !can_background)) continue;
+      if (!foreground && !flight.background) continue;
+      if (!flight.foreground_waiters && (!flight.stale_refresh || flight.defillama || flight.defillama_tried) &&
+          !can_background) continue;
+      if (flight.foreground_waiters && flight.defillama_tried && !flight.defillama &&
+          !flight.kraken_fallback && !flight.mexc_fallback &&
+          std::any_of(std::begin(flights), std::end(flights), [&](const SharedFlight& other) {
+            return other.defillama && other.foreground_waiters &&
+                other.defillama_cohort_ms == flight.defillama_cohort_ms &&
+                other.discovery == flight.discovery && other.kind == flight.kind &&
+                other.platform.view() == flight.platform.view();
+          })) continue;
       // Known refreshes retain capacity while requests for new identities wait.
       const unsigned rank = (flight.discovery ? 2 : 0) + (foreground ? 0 : 1);
       if (rank >= priority) continue;
@@ -153,7 +163,7 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
     const providers::PriceIdKind kind = flights[first].kind;
     const uint64_t cohort_deadline = flights[first].window_deadline_ms;
     // A cohort is one fiat, one provider kind, one collection window.
-    const size_t cohort_limit = flights[first].defillama_fallback ? providers::kDefiLlamaMaxBatch : (flights[first].kraken_fallback || flights[first].mexc_fallback) ? 1 : kind == providers::PriceIdKind::kSpl ? kJupiterGroupMaxMints :
+    const size_t cohort_limit = flights[first].defillama ? providers::kDefiLlamaMaxBatch : (flights[first].kraken_fallback || flights[first].mexc_fallback) ? 1 : kind == providers::PriceIdKind::kSpl ? kJupiterGroupMaxMints :
         kind == providers::PriceIdKind::kRobinhood ? 50 :
         kind == providers::PriceIdKind::kContract && !config.coingecko_api_key_configured &&
             anonymous_contract_singletons ? 1 : providers::kCoinGeckoSpotMaxBatchCount;
@@ -166,7 +176,7 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
           (!grouped && flights[f].discovery != flights[first].discovery) ||
           flights[f].window_deadline_ms != cohort_deadline ||
           flights[f].kraken_fallback != flights[first].kraken_fallback ||
-          flights[f].defillama_fallback != flights[first].defillama_fallback ||
+          flights[f].defillama != flights[first].defillama ||
           flights[f].mexc_fallback != flights[first].mexc_fallback ||
           flights[f].kind != kind || strcmp(flights[f].fiat.data(), fiat) != 0 ||
           strcmp(flights[f].platform.data(), flights[first].platform.data()) != 0)
@@ -185,12 +195,14 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       shared.fx_observed_at_ms = flights[first].fx_observed_at_ms;
       shared.flight_count = 1;
       shared.flights[0] = static_cast<uint16_t>(first);
-    } else if (flights[first].defillama_fallback) {
+    } else if (flights[first].defillama) {
       if (!providers::BuildDefiLlamaPriceRequest(config, ids, count, shared.path, sizeof(shared.path), &scratch_request)) {
-        for (size_t i = 0; i < count; ++i) runtime_.flight_table.CompleteFlightFailure(selected[i], false);
+        for (size_t i = 0; i < count; ++i)
+          if (!runtime_.flight_table.TryPriceFallback(selected[i]))
+            runtime_.flight_table.CompleteFlightFailure(selected[i], false);
         continue;
       }
-      shared.defillama_fallback = true;
+      shared.defillama = true;
       shared.flight_count = count;
       for (size_t i = 0; i < count; ++i) shared.flights[i] = static_cast<uint16_t>(selected[i]);
     } else if (flights[first].kraken_fallback) {
@@ -307,7 +319,7 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
         shared.flights[i] = static_cast<uint16_t>(selected[match]);
       }
     }
-    if (!shared.kraken_fallback && !shared.defillama_fallback && !shared.mexc_fallback) scratch_request.timeout_ms = kAttemptTimeoutMs;
+    if (!shared.kraken_fallback && !shared.defillama && !shared.mexc_fallback) scratch_request.timeout_ms = kAttemptTimeoutMs;
     redirect.Apply(scratch_request);
     if (!shared.flight_count) {
       runtime_.flight_table.CompleteFlightFailure(first, true);
@@ -334,14 +346,18 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       continue;
     }
     providers::ProviderExecutionOptions options{};
-    options.max_attempts = (shared.kraken_fallback || shared.defillama_fallback || shared.mexc_fallback) ? 1 : 3;
+    options.max_attempts = (shared.kraken_fallback || shared.defillama || shared.mexc_fallback) ? 1 : 3;
     options.deadline_ms = 0;
     bool background_only = true;
     bool stale_refresh = false;
+    bool has_foreground_waiter = false;
+    bool uses_defillama_chain = false;
     for (size_t i = 0; i < shared.flight_count; ++i) {
       const SharedFlight& flight = flights[shared.flights[i]];
       background_only &= flight.background && flight.foreground_waiters == 0 && !flight.stale_refresh;
       stale_refresh |= flight.stale_refresh;
+      has_foreground_waiter |= flight.foreground_waiters != 0;
+      uses_defillama_chain |= flight.defillama || flight.defillama_tried;
       for (size_t w = 0; w < flight.waiter_count; ++w) {
         const FlightWaiter& waiter = flight.waiters[w];
         if (waiter.slot_index < kSpotProviderOwnerMaxRequests &&
@@ -350,7 +366,9 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
           options.deadline_ms = slots[waiter.slot_index].deadline_ms;
       }
     }
-    options.background = background_only;
+    // A stale refresh with no caller can use a free CoinGecko slot, but it
+    // must not queue behind foreground work after trying DefiLlama.
+    options.background = background_only || (uses_defillama_chain && !has_foreground_waiter && !shared.defillama);
     if (background_only)
       options.deadline_ms = now + kAttemptTimeoutMs * 3ULL;
     // A stale refresh has no waiter deadline of its own.
@@ -362,13 +380,23 @@ void SpotBatchScheduler::ScheduleSharedBatches() {
       shared.flight_count = 0;
       continue;
     }
+    // Bound the first provider's queue and transport time so a slow
+    // DefiLlama request can leave time for CoinGecko under the same deadline.
+    if (shared.defillama) {
+      const uint64_t opened = flights[shared.flights[0]].defillama_cohort_ms;
+      if (options.deadline_ms > opened)
+        options.deadline_ms = opened +
+            std::min<uint64_t>(scratch_request.timeout_ms, (options.deadline_ms - opened) / 2);
+    }
     shared.used = true;
-    shared.background = background_only;
+    // Unobserved refreshes use the maintenance allowance on both legs, so
+    // a stale cache burst cannot fill either provider queue ahead of a caller.
+    shared.background = background_only || (uses_defillama_chain && !has_foreground_waiter);
     shared.kind = kind;
     uint32_t generation = shared.generation + 1;
     if (!generation) ++generation;
     shared.generation = generation;
-    const auto submitted = runtime_.ProviderSubmit(shared.mexc_fallback ? "mexc" : shared.defillama_fallback ? "defillama" : shared.kraken_fallback ? "kraken" : lane_for_kind(kind), scratch_request,
+    const auto submitted = runtime_.ProviderSubmit(shared.mexc_fallback ? "mexc" : shared.defillama ? "defillama" : shared.kraken_fallback ? "kraken" : lane_for_kind(kind), scratch_request,
                                           &shared, options);
     if (submitted.status != providers::ProviderExecutionSubmitStatus::kAccepted) {
       const size_t rejected_count = shared.flight_count;
@@ -453,21 +481,23 @@ bool FlightTable::TryPriceFallback(size_t flight_index) {
       (!flight.waiter_count && !flight.background && !flight.stale_refresh) ||
       flight.fiat.view() != "usd") return false;
   const auto* coin = providers::FindCoinIdentity(flight.id.view());
-  if (flight.defillama_fallback) {
-    const int64_t now = runtime_.wall_ms();
-    if (!providers::MexcUsdSupported(flight.id.view()) || flight.usdt_usd <= 0 || now < 300000 ||
-        flight.fx_observed_at_ms > now || flight.fx_observed_at_ms < now - 300000) return false;
-    flight.defillama_fallback = false;
-    flight.mexc_fallback = true;
+  if (flight.defillama) {
+    // DefiLlama only starts flights with a CoinGecko spot path.
+    flight.defillama = false;
+    flight.defillama_tried = true;
+    flight.state = FlightState::kWindow;
+    flight.window_deadline_ms = flight.defillama_cohort_ms;
+    return true;
   } else if (!flight.kraken_fallback && flight.kind == providers::PriceIdKind::kCoinGecko &&
              coin && (coin->legacy_kraken_fallback ||
                  (runtime_.config.price_snapshot_enabled && (flight.foreground_waiters || flight.stale_refresh)))) {
     flight.kraken_fallback = true;
   } else {
-    char key[providers::kDefiLlamaKeyCapacity]{};
-    if (!providers::DefiLlamaPriceKey(flight.id.view(), key, sizeof(key))) return false;
+    const int64_t now = runtime_.wall_ms();
+    if (!providers::MexcUsdSupported(flight.id.view()) || flight.usdt_usd <= 0 || now < 300000 ||
+        flight.fx_observed_at_ms > now || flight.fx_observed_at_ms < now - 300000) return false;
     flight.kraken_fallback = false;
-    flight.defillama_fallback = true;
+    flight.mexc_fallback = true;
   }
   flight.state = FlightState::kWindow;
   flight.window_deadline_ms = runtime_.MonotonicMs();
@@ -579,7 +609,7 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
   if (!batch || batch < &shared_batches[0] ||
       batch >= shared_batches + std::size(shared_batches) ||
       !batch->used || batch->job_id != result.job_id) return;
-  if (!batch->defillama_fallback && !batch->mexc_fallback && batch->kind == providers::PriceIdKind::kContract &&
+  if (!batch->defillama && !batch->mexc_fallback && batch->kind == providers::PriceIdKind::kContract &&
       !config.coingecko_api_key_configured && batch->flight_count > 1 &&
       !result.cancelled && !result.deadline_exceeded &&
       result.response.error == http::OutboundError::kNone &&
@@ -661,7 +691,7 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
                       body_length, transport_ok);
     return;
   }
-  const char* provider = batch->mexc_fallback ? "mexc-defillama" : batch->defillama_fallback ? "defillama" : batch->kraken_fallback ? "kraken" : SpotResolutionProviderName(batch->kind);
+  const char* provider = batch->mexc_fallback ? "mexc-defillama" : batch->defillama ? "defillama" : batch->kraken_fallback ? "kraken" : SpotResolutionProviderName(batch->kind);
   const char* requested[providers::kCoinGeckoSpotMaxBatchCount]{};
   for (size_t i = 0; i < batch->flight_count; ++i)
     requested[i] = flights[batch->flights[i]].id.data();
@@ -672,7 +702,7 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
     if (batch->mexc_fallback)
       return providers::ExtractMexcPrice(response_body, body_length, requested[0], runtime_.wall_ms(),
           batch->usdt_usd, batch->fx_observed_at_ms, json_tokens, codec::kBoundedJsonMaxTokens);
-    if (batch->defillama_fallback)
+    if (batch->defillama)
       return providers::ExtractDefiLlamaPrices(response_body, body_length, requested, batch->flight_count,
           runtime_.wall_ms(), json_tokens, codec::kBoundedJsonMaxTokens);
     if (batch->kraken_fallback)
@@ -695,7 +725,7 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
   const bool parse_ok = transport_ok && extracted.error == providers::CoinGeckoSpotError::kNone &&
       provider != nullptr;
   const int64_t answered_at = runtime_.wall_ms();
-  if (parse_ok && batch->defillama_fallback) {
+  if (parse_ok && batch->defillama) {
     double rate = 0;
     int64_t observed = 0;
     if (providers::ExtractDefiLlamaTetherUsd(response_body, body_length, answered_at, json_tokens,
@@ -720,7 +750,7 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
       while (q < extracted.count && strcmp(extracted.quotes[q].id, id) != 0) ++q;
       if (q == extracted.count) {
         char key[providers::kDefiLlamaKeyCapacity]{};
-        if (!batch->defillama_fallback && !batch->kraken_fallback && !batch->mexc_fallback &&
+        if (!batch->defillama && !batch->kraken_fallback && !batch->mexc_fallback &&
             (strcmp(flights[batch->flights[i]].fiat.data(), "usd") != 0 ||
              !providers::DefiLlamaPriceKey(id, key, sizeof(key)))) unknown[unknown_count++] = id;
         continue;
@@ -761,19 +791,19 @@ void SpotBatchScheduler::CompleteBatch(const providers::ProviderExecutionResult&
     for (size_t q = 0; parse_ok && q < extracted.count; ++q)
       has_quote |= strcmp(extracted.quotes[q].id, flights[flight_index].id.data()) == 0;
     auto& flight = flights[flight_index];
-    if (parse_ok && !has_quote && !batch->kraken_fallback && !batch->defillama_fallback &&
-        !batch->mexc_fallback)
-      flight.primary_omitted = true;
-    if (!has_quote && !result.cancelled && !result.deadline_exceeded &&
+    if (parse_ok && !has_quote) {
+      if (batch->defillama) {
+        flight.defillama_omitted = true;
+      } else if (!batch->kraken_fallback && !batch->mexc_fallback && flight.defillama_omitted &&
+                 !providers::FindCoinIdentity(flight.id.view()) && !providers::MexcUsdSupported(flight.id.view())) {
+        // Both providers answered without a usable quote. Registered markets
+        // can recover via independent exchange quotes and skip this cooldown.
+        cache.CoolDownUnknown(flight.fiat.data(), flight.id.data(), answered_at);
+      }
+    }
+    if (!has_quote && !result.cancelled && (!result.deadline_exceeded || batch->defillama) &&
         runtime_.flight_table.TryPriceFallback(flight_index)) continue;
-    // Cache only a healthy primary omission followed by a healthy fallback
-    // without a usable quote. Registered Kraken/MEXC markets can recover with
-    // fresh trades independently, and must not inherit a discovery cooldown.
-    if (parse_ok && !has_quote && batch->defillama_fallback && flight.primary_omitted &&
-        !providers::FindCoinIdentity(flight.id.view()) && !providers::MexcUsdSupported(flight.id.view()) &&
-        !result.cancelled && !result.deadline_exceeded)
-      cache.CoolDownUnknown(flight.fiat.data(), flight.id.data(), answered_at);
-    if (parse_ok && ((!batch->defillama_fallback && !batch->mexc_fallback) || has_quote)) runtime_.flight_table.CompleteFlight(flight_index, true, &extracted, answered_at);
+    if (parse_ok && ((!batch->defillama && !batch->mexc_fallback) || has_quote)) runtime_.flight_table.CompleteFlight(flight_index, true, &extracted, answered_at);
     else runtime_.flight_table.CompleteFlightFailure(flight_index, !transport_ok);
   }
   ResetBatch(*batch);

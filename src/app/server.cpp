@@ -69,6 +69,9 @@ static_assert(config::kHttpsMaxConnectionsDefault == HttpsLimits{}.max_connectio
                   config::kHttpsMaxConnectionsMin == HttpsLimits::kMinConnections &&
                   config::kHttpsMaxConnectionsHardMax == HttpsLimits::kMaxConnections &&
                   config::kHttpsMaxConnectionsHardMax == kPendingConnectionHardMax &&
+                  config::kHttpsKeepAliveIdleSecondsDefault == HttpsLimits{}.keep_alive_idle_seconds &&
+                  config::kHttpsKeepAliveIdleSecondsMin == HttpsLimits::kMinKeepAliveIdleSeconds &&
+                  config::kHttpsKeepAliveIdleSecondsMax == HttpsLimits::kMaxKeepAliveIdleSeconds &&
                   config::kHttpWorkersMin == kHttpWorkerCount && config::kHttpWorkersHardMax == kHttpWorkerHardMax,
               "The configuration bounds must match the listener's");
 
@@ -482,6 +485,7 @@ int Application::Run(int argc, char** argv) {
     app::HttpsLimits limits;
     limits.max_connections = config.https_max_connections;
     limits.max_connections_per_address = config.https_max_connections_per_address;
+    limits.keep_alive_idle_seconds = config.https_keep_alive_idle_seconds;
     if (!https->Start(server, worker_pool, health.router, limits)) {
       fortis::base::LogError("https", "Native HTTPS configuration refused");
       data_backup.Stop();

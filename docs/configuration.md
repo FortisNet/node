@@ -17,6 +17,7 @@ Configure and test the Ethereum balance pilot with the
 | Setting | Purpose |
 | --- | --- |
 | `FORTIS_KV_DIR` | Directory of the persistent store |
+| `FORTIS_NODE_COUNTRY_CODE` | Optional ISO 3166-1 alpha-2 code for this deployment. `GET /healthz` reports it in uppercase as `countryCode`. Unset, empty, or invalid values leave the field absent. |
 | `NODE_ENV`, `ATTESTATION_MODE` | Deployment mode and the device attestation policy |
 | `FORTIS_ANDROID_ATTESTATION_REQUIRED`, `FORTIS_APPLE_ATTESTATION_REQUIRED`, `FORTIS_DESKTOP_ATTESTATION_REQUIRED` | Set verification requirements per platform. Review these alongside `NODE_ENV` and `ATTESTATION_MODE` |
 | `FORTIS_NATIVE_PRICE_ROUTE_CANARY` | Set `0` to disable price discovery |

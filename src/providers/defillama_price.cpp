@@ -2,6 +2,7 @@
 #include "price_id_parser.h"
 #include "mexc_price.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -101,17 +102,24 @@ bool BuildDefiLlamaPriceRequest(const config::ProviderRuntimeConfig& config, con
   for (size_t i = 0; i < ca_length; ++i)
     if (static_cast<unsigned char>(config.ca_bundle_path[i]) <= 0x20 || config.ca_bundle_path[i] == 0x7f) return false;
   size_t used = 0;
+  std::string_view keys[kDefiLlamaMaxBatch]{};
+  size_t key_count = 0;
   for (size_t i = 0; i < count; ++i) {
     char key[kDefiLlamaKeyCapacity]{};
     if (!DefiLlamaPriceKey(ids[i], key, sizeof(key))) {
       path[0] = '\0';
       return false;
     }
-    const int written = snprintf(path + used, capacity - used, "%s%s", i ? "," : "/prices/current/", key);
+    // Multiple canonical network aliases can address the same provider key.
+    // ExtractDefiLlamaPrices still maps that row to each requested ID.
+    if (std::find(keys, keys + key_count, key) != keys + key_count) continue;
+    const char* prefix = key_count ? "," : "/prices/current/";
+    const int written = snprintf(path + used, capacity - used, "%s%s", prefix, key);
     if (written < 0 || static_cast<size_t>(written) >= capacity - used) {
       path[0] = '\0';
       return false;
     }
+    keys[key_count++] = {path + used + strlen(prefix), strlen(key)};
     used += static_cast<size_t>(written);
   }
   bool needs_fx = false, has_fx = false;

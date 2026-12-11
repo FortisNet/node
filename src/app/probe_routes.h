@@ -18,6 +18,7 @@ class CompositionHooks;
 // The probes' slice of the startup configuration (NativeConfig fields of the
 // same names), built once by the composition root.
 struct ProbeRoutesConfig {
+  char country_code[3]{};
   // FORTIS_ENABLE_DIAGNOSTIC_PROBES=1 registers the diagnostic probes.
   bool diagnostic_probes_enabled = false;
   // GET /probe/tls's target (FORTIS_TLS_PROBE_HOST, _PORT and _CA).

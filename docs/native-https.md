@@ -25,7 +25,7 @@ On shutdown the node interrupts the sockets, then joins the workers, the service
 
 ## Behavior and limits
 
-The constants are in [src/app/https_listener_internal.h](../src/app/https_listener_internal.h). Three limits are settings; their defaults are the values every host had before they became settings. See [Connection and worker ceilings](#connection-and-worker-ceilings).
+The constants are in [src/app/https_listener_internal.h](../src/app/https_listener_internal.h). Configurable limits retain the previous behavior by default. See [Connection and worker ceilings](#connection-and-worker-ceilings).
 
 | Subject | Policy |
 | --- | --- |
@@ -39,7 +39,7 @@ The constants are in [src/app/https_listener_internal.h](../src/app/https_listen
 | Uploads | 32 requests with a body at a time, 8 per client address, admitted before body memory is allocated. Over the limit: `503` |
 | Request rate | 100 requests a second per client address with a burst of 400. Over the limit: `429`. `/healthz` is exempt |
 | Rate state | Two client entries per connection of the total: 512 by default. An entry idle for 60 seconds can be reused. A request from an address that finds no entry is refused with `429` |
-| Keep-alive | 15 seconds idle, at most 100 requests per connection |
+| Keep-alive | 15 seconds idle by default, adjustable with `FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS`. At most 100 requests per connection |
 | Application requests | At most the connection total less 32 admitted at a time (224 by default), then a queue as large as the connection total (256 by default) and the HTTP workers: four, or up to `FORTIS_HTTP_MAX_WORKERS` under load |
 | Framing | `Content-Length` only. `Transfer-Encoding` is refused. `Expect` is refused with `417`. A body on `GET`, `HEAD` or `OPTIONS` is refused with `405` |
 | Host | The configured domain or address, optionally with a numeric port. Anything else: `421` |
@@ -69,17 +69,23 @@ during update and rollback handovers. Qualify both together. See the
 
 ### Connection and worker ceilings
 
-Three settings let an operator size the listener for a host. All three are read once at startup; a value outside its range stops startup with a message that names the variable and the range.
+These settings are read once at startup. A value outside its range stops startup with a message that names the variable and the range.
 
 | Variable | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `FORTIS_HTTPS_MAX_CONNECTIONS` | 256 | 64 to 4,096 | Connections the listener holds at once. The queue of admitted requests has the same size, never less than 256, in plain HTTP mode too |
 | `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` | 224, or the total less 32 if that is smaller | 1 to the total | Connections one client address may hold |
+| `FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS` | 15 | 1 to 120 | Seconds a reusable HTTPS connection can remain idle between requests |
 | `FORTIS_HTTP_MAX_WORKERS` | Four per processor, at least 8 and at most 32 | 4 to 32 | The most HTTP workers the pool may run. `4` keeps the pool fixed |
 
 Raising the total does not raise the limit per address: one address still gets 224 connections unless the second variable is set. Raise the limit per address only when many users reach the node from one address, for example behind one translating gateway. The number of handshakes at a time follows the total ([Handshakes after a restart](#handshakes-after-a-restart)). The handshake deadline, the upload limits and the request-rate limit do not change with these settings.
 
 A total above 256 needs one file descriptor per connection. The node then raises its own soft limit on open files to the total plus 256 when the hard limit allows, and refuses to start when it does not. Give the node a hard limit of at least that value (`LimitNOFILE` in a systemd unit, `--ulimit nofile` for a container).
+
+**Keep-alive.** A monitor that polls every 60 seconds can reuse one HTTP
+client with an idle timeout of 75 seconds on both the node and client.
+Allow for scheduling jitter. Each idle connection still occupies a connection
+slot and retains its socket and TLS state.
 
 **Workers.** Four workers always run. Without `FORTIS_HTTP_MAX_WORKERS` the maximum follows the machine: four per processor, at least 8 and at most 32, so a host with one or two processors may run 8 and one with four may run 16. With a maximum above 4, the pool starts one more worker each time a request is queued and no worker is idle, up to the maximum. A worker that was not needed at any moment of a 30-second window retires at the end of the window, so an unused worker leaves 30 to 60 seconds after its last use, and the pool returns to four. Each worker has a 256 KiB stack. The rule is in [src/app/http_worker_scaling.h](../src/app/http_worker_scaling.h). With a maximum of 4 the pool never starts or retires a thread. More workers help when workers wait: for a slow client to take a response, or for a route that calls the host. Most routes run one at a time under the route lock, so more workers do not make those routes faster. A request still waits at most one second in the queue before it is refused with `503`.
 
@@ -109,7 +115,7 @@ The connection and handshake limits bound how many sockets and TLS sessions
 can hold memory. Clients waiting for a handshake slot have no TLS session
 yet. Active connections can also hold up to 16 KiB of request headers and,
 within the upload admission limit, a 512 KiB request body. An idle connection
-is closed after 15 seconds. Include kernel socket buffers when sizing a host.
+is closed after the configured keep-alive interval. Include kernel socket buffers when sizing a host.
 
 Error bodies and logs contain no credentials and no request payloads. Once a minute the reactor logs totals of accepted and rejected connections, failed handshakes, expired connections and protocol refusals. It records no client addresses.
 

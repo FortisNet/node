@@ -205,6 +205,10 @@ size_t FlightTable::FindOrCreateFlight(const char* fiat, const char* id, provide
   flight.discovery = discovery;
   flight.kraken_fallback = source_only;
   flight.kind = kind;
+  char defillama_key[providers::kDefiLlamaKeyCapacity]{};
+  flight.defillama = !source_only && std::string_view(fiat) == "usd" &&
+      (kind == providers::PriceIdKind::kCoinGecko || kind == providers::PriceIdKind::kContract) &&
+      providers::DefiLlamaPriceKey(id, defillama_key, sizeof(defillama_key));
   memcpy(flight.fiat.data(), fiat, strlen(fiat) + 1);
   memcpy(flight.id.data(), id, strlen(id) + 1);
   const char* platform = flight_platform(kind, id);
@@ -218,6 +222,7 @@ size_t FlightTable::FindOrCreateFlight(const char* fiat, const char* id, provide
       break;
     }
   }
+  if (flight.defillama) flight.defillama_cohort_ms = flight.window_deadline_ms;
   return index;
 }
 

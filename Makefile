@@ -1206,6 +1206,7 @@ test: test-prereqs test-current-contracts
 	./build/query_string_test
 	./build/network_registry_catalog_test
 	python3 tests/kv_backup_test.py
+	python3 tests/healthz_test.py build/fortis_node
 	python3 tests/smoke.py build/fortis_node build/fortis_node_probe_test
 	python3 tests/device_challenge_race_test.py build/fortis_node
 	python3 tests/device_rotation_race_test.py build/fortis_node build/fortis_node_rotation_test

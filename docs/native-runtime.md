@@ -59,16 +59,34 @@ These checks cover code compiled by this build. The prebuilt C and C++ runtime l
 
 | Key | Meaning |
 | --- | --- |
-| `format` | `2` |
+| `format` | `2` for interface-only releases, or `3` for releases that set Node OS version bounds |
 | `version` | The version given to the build |
 | `architecture` | `x86_64` or `aarch64` |
 | `runtime` | `linux-musl-static-v1` |
 | `storage_epoch` | The on-disk storage format the release reads and writes. Currently `1` |
+| `min_node_os_version` | Required in format 3. The oldest supported Node OS version, inclusive |
+| `max_node_os_version` | Optional in format 3. The newest supported Node OS version, inclusive |
 | `sha256`, `bytes` | Hash and size of `fortis-node` |
 | `source_commit` | The Git commit, or `unknown` when the checkout had uncommitted changes to verified inputs |
 | `build_inputs_sha256` | Digest of the verified input hashes |
 
 Two releases with the same `storage_epoch` can open each other's stores. A release that changes the storage format must change the epoch, and a host must not switch between epochs without a migration procedure.
+
+To pin the host version for a release, commit the bounds in
+[`config/node-os-compatibility`](../config/node-os-compatibility) with the
+change that requires them. For example:
+
+```ini
+min_node_os_version=1.2.3
+max_node_os_version=1.5.0
+```
+
+Use numeric `MAJOR.MINOR.PATCH` values without a `v` prefix. Omit the
+maximum to allow newer versions that meet the host interface requirement.
+The build applies the same policy to both architectures automatically. The
+signing workflow checks that the manifest bounds match the tagged source.
+Leave the file unset for releases whose host interface fully describes
+compatibility.
 
 ## Sign and verify
 
@@ -101,7 +119,7 @@ The node is one process. It needs no root privileges, no Linux capabilities and 
 | CA bundle | `FORTIS_CA_BUNDLE_PATH`: PEM file used to verify providers. The executable can use the system bundle when this is unset. Restart the node after replacing the file |
 | Service controls | All eight services default to on. Use the startup settings or `--disable-service ID` before the port. See [service IDs and routes](node-home.md#service-list) |
 | HTTPS | `FORTIS_HTTPS_CERT_DIR` and related variables ([native-https.md](native-https.md#configuration)) |
-| Capacity | `FORTIS_HTTPS_MAX_CONNECTIONS`, `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` and `FORTIS_HTTP_MAX_WORKERS`: optional ceilings for a host that serves many clients at once, with the memory each connection costs ([native-https.md](native-https.md#connection-and-worker-ceilings)) |
+| Capacity | `FORTIS_HTTPS_MAX_CONNECTIONS`, `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS`, `FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS` and `FORTIS_HTTP_MAX_WORKERS`: optional limits for a host that serves many clients at once, with the memory each connection costs ([native-https.md](native-https.md#connection-and-worker-ceilings)) |
 | Secrets | Provider keys as environment variables or as private key files, for example `FORTIS_COINGECKO_API_KEY_FILE` and `ANTHROPIC_API_KEY_PATH`. Never build them into an image |
 | Release and health reports | `FORTIS_RELEASE_STATUS_DIR` (default `/deployment`): optional read-only directory written by the host ([node-updates.md](node-updates.md)) |
 | Mode | `NODE_ENV` and `ATTESTATION_MODE` select development or production policy |

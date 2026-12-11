@@ -173,16 +173,24 @@ def main() -> None:
     kv_dir = tempfile.TemporaryDirectory(prefix="fortis-kv-http-")
     server_env = {**os.environ, "FORTIS_KV_DIR": kv_dir.name}
     for name in ("FORTIS_ENABLE_PROVIDER_TEST_ROUTE", "FORTIS_TEST_UPSTREAM_PORT",
-                 "FORTIS_TEST_TLS_FAILURE_PORT", "FORTIS_TEST_UPSTREAM_CA",
-                 "FORTIS_NATIVE_PRICE_ROUTE_CANARY"):
+                 "FORTIS_TEST_TLS_FAILURE_PORT", "FORTIS_TEST_UPSTREAM_CA"):
         server_env.pop(name, None)
     server_env["METRICS_TOKEN"] = " \t "
     server_env["FORTIS_ENABLE_ASYNC_TEST_PROBE"] = "1"
+    # The enrollment cases exercise the development challenge and its one-time use.
+    server_env["NODE_ENV"] = "development"
+    server_env["ATTESTATION_MODE"] = "development"
+    server_env["FORTIS_ANDROID_ATTESTATION_REQUIRED"] = "true"
+    # The connection saturation check uses a fixed pool and queue size.
+    server_env["FORTIS_HTTP_MAX_WORKERS"] = "4"
+    server_env["FORTIS_HTTPS_MAX_CONNECTIONS"] = "256"
+    server_env.pop("FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS", None)
     # This instance exercises the diagnostic probes, so it opts in; the
     # required-mode instance below checks the default restriction.
     server_env["FORTIS_ENABLE_DIAGNOSTIC_PROBES"] = "1"
     server = subprocess.Popen(
-        [sys.argv[1], str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        [sys.argv[1], "--disable-service", "prices", str(port)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env=server_env,
     )
     try:
@@ -210,7 +218,7 @@ def main() -> None:
             port, b"HEAD /ai HTTP/1.1\r\nHost: localhost\r\n\r\n")
         assert ai_head_status == 200 and ai_head_body == b""
         assert ai_head_headers["content-length"] == str(len(ai_body))
-        # The spot endpoint stays unregistered without its canary opt-in
+        # The spot and history endpoints are unregistered when prices is disabled
         # (tests/price_spot_canary_test.py covers both states).
         assert exchange(port, b"GET /v1/prices?ids=ethereum HTTP/1.1\r\nHost: localhost\r\n\r\n")[0] == 404
         assert exchange(port, b"GET /v1/prices/history HTTP/1.1\r\nHost: localhost\r\n\r\n")[0] == 404
@@ -548,7 +556,12 @@ def main() -> None:
         stderr=subprocess.PIPE,
         env={name: value for name, value in os.environ.items()
              if name != "FORTIS_ENABLE_DIAGNOSTIC_PROBES"}
-            | {"FORTIS_KV_DIR": os.path.join(kv_dir.name, "absent")},
+            | {
+                "FORTIS_KV_DIR": os.path.join(kv_dir.name, "absent"),
+                # Serve the health and error routes without starting services that require KV.
+                "FORTIS_NODE_SERVICE_OVERRIDES":
+                    "prices=0,news=0,ai=0,wallet=0,cross-chain=0,stocks=0,dash-payments=0,sandbox=0",
+            },
     )
     try:
         for _ in range(100):
@@ -585,7 +598,8 @@ def main() -> None:
         stderr=subprocess.PIPE,
         env={name: value for name, value in os.environ.items()
              if name != "FORTIS_ENABLE_DIAGNOSTIC_PROBES"}
-            | {"FORTIS_KV_DIR": required_kv.name, "ATTESTATION_MODE": "required"},
+            | {"FORTIS_KV_DIR": required_kv.name, "ATTESTATION_MODE": "required",
+               "FORTIS_ANDROID_ATTESTATION_REQUIRED": "true"},
     )
     try:
         for _ in range(100):

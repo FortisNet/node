@@ -35,6 +35,8 @@ jobs:
       existing: ${{ steps.index.outputs.existing }}
       digest_x86_64: ${{ steps.index.outputs.digest_x86_64 }}
       digest_aarch64: ${{ steps.index.outputs.digest_aarch64 }}
+      digest_v3_x86_64: ${{ steps.index.outputs.digest_v3_x86_64 }}
+      digest_v3_aarch64: ${{ steps.index.outputs.digest_v3_aarch64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,12 +71,16 @@ jobs:
               echo "Existing channel is incomplete for $arch." >&2
               exit 1
             fi
+            if [ -f previous/index-v3-"$arch" ] || [ -f previous/index-v3-"$arch".sig ]; then
+              openssl dgst -sha256 -verify release/release-public.pem -signature "previous/index-v3-$arch.sig" "previous/index-v3-$arch"
+            fi
           done
           python3 scripts/prepare_release_channel.py "$VERSION" "$CHANNEL" release-assets previous indexes
           for arch in x86_64 aarch64; do
             echo "digest_$arch=$(sha256sum "indexes/index-$arch" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            echo "digest_v3_$arch=$(sha256sum "indexes/index-v3-$arch" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
             printf '### %s\n\n```text\n' "$arch" >> "$GITHUB_STEP_SUMMARY"
-            cat "indexes/index-$arch" >> "$GITHUB_STEP_SUMMARY"
+            cat "indexes/index-v3-$arch" >> "$GITHUB_STEP_SUMMARY"
             printf '```\n' >> "$GITHUB_STEP_SUMMARY"
           done
       - name: Attest the channel indexes
@@ -84,6 +90,8 @@ jobs:
           subject-path: |
             indexes/index-x86_64
             indexes/index-aarch64
+            indexes/index-v3-x86_64
+            indexes/index-v3-aarch64
       - name: Save the provenance bundle
         env:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
@@ -105,6 +113,8 @@ jobs:
       EXISTING: ${{ needs.prepare.outputs.existing }}
       DIGEST_X86_64: ${{ needs.prepare.outputs.digest_x86_64 }}
       DIGEST_AARCH64: ${{ needs.prepare.outputs.digest_aarch64 }}
+      DIGEST_V3_X86_64: ${{ needs.prepare.outputs.digest_v3_x86_64 }}
+      DIGEST_V3_AARCH64: ${{ needs.prepare.outputs.digest_v3_aarch64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,8 +129,10 @@ jobs:
         run: |
           [ "$(sha256sum indexes/index-x86_64 | cut -d ' ' -f 1)" = "$DIGEST_X86_64" ]
           [ "$(sha256sum indexes/index-aarch64 | cut -d ' ' -f 1)" = "$DIGEST_AARCH64" ]
-          for arch in x86_64 aarch64; do
-            gh attestation verify "indexes/index-$arch" --repo "$REPOSITORY" \
+          [ "$(sha256sum indexes/index-v3-x86_64 | cut -d ' ' -f 1)" = "$DIGEST_V3_X86_64" ]
+          [ "$(sha256sum indexes/index-v3-aarch64 | cut -d ' ' -f 1)" = "$DIGEST_V3_AARCH64" ]
+          for index in index-x86_64 index-aarch64 index-v3-x86_64 index-v3-aarch64; do
+            gh attestation verify "indexes/$index" --repo "$REPOSITORY" \
               --bundle indexes/index-provenance.intoto.jsonl --deny-self-hosted-runners \
               --signer-workflow "$REPOSITORY/.github/workflows/publish-node-channel.yml" \
               --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
@@ -135,8 +147,7 @@ jobs:
           trap 'shred -u "$key" 2>/dev/null || rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
           [ "$(openssl pkey -in "$key" -pubout -outform DER | sha256sum)" = "$(openssl pkey -pubin -in release/release-public.pem -outform DER | sha256sum)" ]
-          for arch in x86_64 aarch64; do
-            index=indexes/index-$arch
+          for index in indexes/index-x86_64 indexes/index-aarch64 indexes/index-v3-x86_64 indexes/index-v3-aarch64; do
             openssl dgst -sha256 -sign "$key" -out "$index.sig" "$index"
             openssl dgst -sha256 -verify release/release-public.pem -signature "$index.sig" "$index"
           done
@@ -144,7 +155,10 @@ jobs:
         run: |
           tag=node-channel-$CHANNEL
           if [ "$EXISTING" = true ]; then
-            gh release upload "$tag" --repo "$REPOSITORY" --clobber indexes/index-*
+            # Publish the authoritative v3 indexes before their legacy projections.
+            gh release upload "$tag" --repo "$REPOSITORY" --clobber indexes/index-v3-*
+            gh release upload "$tag" --repo "$REPOSITORY" --clobber \
+              indexes/index-x86_64* indexes/index-aarch64* indexes/index-provenance.intoto.jsonl
           else
             gh release create "$tag" --repo "$REPOSITORY" --draft --latest=false --prerelease \
               --title "FortisNet Node $CHANNEL channel" --notes "Signed update indexes for Node OS." indexes/index-*

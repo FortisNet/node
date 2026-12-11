@@ -405,7 +405,7 @@ def check_shutdown_with_inflight_request(test_binary: str, root: Path) -> None:
         status, _, body = outcome["response"]
         assert status == 503 and json.loads(body) == {"error": "SHUTDOWN"}, (status, body)
         assert len(upstream_paths) == 1, upstream_paths
-        assert upstream_paths[0].startswith("/api/v3/simple/price?"), upstream_paths
+        assert upstream_paths[0] == "/prices/current/coingecko:stallcoin", upstream_paths
         assert "stallcoin" in upstream_paths[0], upstream_paths
     finally:
         release.set()
