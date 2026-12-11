@@ -789,7 +789,7 @@ std::string cold_path(int index) { return "/v1/prices?ids=cold-" + std::to_strin
 void hot_burst_under_held_lock(PriceSpotCache& cache) {
   constexpr size_t count = 12;
   constexpr char path[] = "/v1/prices?ids=solana";
-  SetPriceSpotRouteDeadlinesForTest(5000, 2300);
+  SetPriceSpotRouteDeadlinesForTest(7000, 5000);
   const int connections = g.hole->accepted.load();
   Pending pending[count];
   for (size_t i = 0; i < count; ++i)
@@ -801,7 +801,7 @@ void hot_burst_under_held_lock(PriceSpotCache& cache) {
   require(g.owner->active_request_count() == 1 && slots_are(0, count),
           "twelve HTTP callers share one owner slot");
   require(eventually([&] { return g.hole->accepted.load() == connections + 1; }, 1500),
-          "the entire burst starts one provider connection");
+          "the entire burst starts one DefiLlama connection");
   const Reply refused = spot_within("GET", "/v1/prices?ids=isolated-cold",
       read_headers(kTokenB, "application/json"), "spot wait budget refuses immediately");
   require_refusal(refused, 503, "{\"error\":\"UNAVAILABLE\"}", false, kAnyRemaining);
@@ -834,7 +834,7 @@ void hot_burst_under_held_lock(PriceSpotCache& cache) {
   std::string body;
   std::set<std::string> quotas;
   for (size_t i = 1; i < count; ++i) {
-    const Reply reply = finish_within(&pending[i], 3500, "hot caller gets the backup");
+    const Reply reply = finish_within(&pending[i], 6500, "hot caller gets the backup");
     if (i == 1) body = reply.body;
     require_prices(reply, i == count - 1, false, body);
     require(quotas.insert(reply.header("x-rate-limit-remaining")).second, "each caller retains its own quota headers");
@@ -847,9 +847,10 @@ void hot_burst_under_held_lock(PriceSpotCache& cache) {
           "the group releases every reference");
   const Reply cached = spot_within("GET", path, read_headers(kTokenB, "application/json"), "cached Kraken spot");
   require_prices(cached, false, false, body);
-  require(g.hole->accepted.load() == connections + 1, "hot followers and the later cached read start no other fetch");
+  require(g.hole->accepted.load() == connections + 2,
+          "the burst tries DefiLlama and CoinGecko once each, and the cached read does not fetch");
   SetPriceSpotRouteDeadlinesForTest(kSpotProviderOwnerMaxDeadlineMs, kSpotProviderOwnerMaxDeadlineMs - 1000);
-  puts("hot burst: one owner slot and one provider call; four handoffs stayed available to other routes; "
+  puts("hot burst: one owner slot and one call per provider; four handoffs stayed available to other routes; "
        "cached reads and surviving callers received fresh prices");
 }
 

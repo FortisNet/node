@@ -345,9 +345,17 @@ def check_public_pages(port, pages):
                                                 "coingeckoHttp429": 0, "coingeckoLaneRejected": 0, "coingeckoSubmitted": 0}
     actual = outline(document)
     assert document.get("sockets") is None  # guest-only
-    assert [key for key in document if key not in ("database", "databaseActivity", "httpTiming", "snapshotAuth", "resources")] == list(expected)
+    extensions = ("database", "databaseActivity", "httpTiming", "snapshotAuth", "priceSnapshot", "priceStore",
+                  "resources")
+    assert [key for key in document if key not in extensions] == list(expected)
     actual.pop("database", None)  # optional until KV is opened
     actual.pop("databaseActivity", None)
+    if "priceSnapshot" in actual:
+        assert actual.pop("priceSnapshot") == {"ready": "boolean", "sequence": "number", "ageMs": "number",
+                                              "unavailable": "number"}
+    if "priceStore" in actual:
+        assert actual.pop("priceStore") == {"memoryHits": "number", "contractMemoryHits": "number",
+                                          "writeFrames": "number", "fileSyncs": "number"}
     resource_outline = actual.pop("resources")
     assert resource_outline["diskScope"] == "string"
     assert document["resources"]["diskScope"] in ("filesystem", "data-tree", "unavailable")
