@@ -1,0 +1,3 @@
+# Node releases can pin inclusive Node OS version bounds here.
+# Use bare MAJOR.MINOR.PATCH versions. Set a minimum before setting a maximum.
+# Leave both unset when the host interface alone describes compatibility.

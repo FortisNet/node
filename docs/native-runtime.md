@@ -59,16 +59,34 @@ These checks cover code compiled by this build. The prebuilt C and C++ runtime l
 
 | Key | Meaning |
 | --- | --- |
-| `format` | `2` |
+| `format` | `2` for interface-only releases, or `3` for releases that set Node OS version bounds |
 | `version` | The version given to the build |
 | `architecture` | `x86_64` or `aarch64` |
 | `runtime` | `linux-musl-static-v1` |
 | `storage_epoch` | The on-disk storage format the release reads and writes. Currently `1` |
+| `min_node_os_version` | Required in format 3. The oldest supported Node OS version, inclusive |
+| `max_node_os_version` | Optional in format 3. The newest supported Node OS version, inclusive |
 | `sha256`, `bytes` | Hash and size of `fortis-node` |
 | `source_commit` | The Git commit, or `unknown` when the checkout had uncommitted changes to verified inputs |
 | `build_inputs_sha256` | Digest of the verified input hashes |
 
 Two releases with the same `storage_epoch` can open each other's stores. A release that changes the storage format must change the epoch, and a host must not switch between epochs without a migration procedure.
+
+To pin the host version for a release, commit the bounds in
+[`config/node-os-compatibility`](../config/node-os-compatibility) with the
+change that requires them. For example:
+
+```ini
+min_node_os_version=1.2.3
+max_node_os_version=1.5.0
+```
+
+Use numeric `MAJOR.MINOR.PATCH` values without a `v` prefix. Omit the
+maximum to allow newer versions that meet the host interface requirement.
+The build applies the same policy to both architectures automatically. The
+signing workflow checks that the manifest bounds match the tagged source.
+Leave the file unset for releases whose host interface fully describes
+compatibility.
 
 ## Sign and verify
 

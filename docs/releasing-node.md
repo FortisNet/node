@@ -225,22 +225,26 @@ under a prefixed tag. An existing image pin carries its own download URL.
      -f version=0.0.2 -f channel=stable
    ```
 
-2. The workflow verifies the published programs and their manifests
-   against the release key. It reads any existing signed indexes and
-   prepares a new index for each architecture with a higher sequence.
-   It attests both indexes before sending them to the signing job.
-   A reviewer checks the job summary and approves the protected
-   `release-signing` job.
-3. The signing job verifies the provenance and publishes `index-x86_64`,
-   `index-x86_64.sig`, `index-aarch64`, `index-aarch64.sig` and
-   `index-provenance.intoto.jsonl` on the
-   `node-channel-stable` release in `FortisNet/node`. The indexes expire
-   after 30 days. Run the workflow again before they expire, even if
-   the channel still points to the same release.
+2. The workflow verifies the programs and their signed manifests. It reads
+   the existing signed indexes and prepares an authoritative format 3 index
+   and a legacy format 2 index for each architecture. Both get higher
+   sequences. The workflow attests all four files before they reach the
+   protected `release-signing` job.
+3. The signing job publishes the `index-v3-ARCH` and `index-ARCH` assets with
+   their signatures and the provenance bundle. Only releases without version
+   bounds appear in the legacy index. Both indexes expire after 30 days.
+   Run the workflow again before expiry, even when the channel still points
+   to the same release.
+
+Commit any version requirement in
+[`config/node-os-compatibility`](../config/node-os-compatibility) before
+tagging. Roll out a Node OS build with format 3 support before promoting a
+bounded release. Older hosts continue to see the last compatible legacy
+release. For an initial rollout, test the bounds on `edge` before promoting
+the release to `stable`.
 
 Pinning controls what a newly built image bundles. Channel publication
-controls what already deployed hosts can discover. For an initial rollout,
-you can test on `edge` before approving the `stable` channel.
+controls what already deployed hosts can discover.
 [Channel format](https://github.com/FortisNet/node-os/blob/main/docs/releases.md#the-release-list)
 
 ## 4. See what Node OS does

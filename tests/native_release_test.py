@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Static ELF release admission, including static PIE without shared dependencies."""
-import importlib.util
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
 
-spec = importlib.util.spec_from_file_location('native_release', Path(__file__).resolve().parents[1] / 'scripts/native_release.py')
-release = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(release)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import native_release as release  # noqa: E402
+import prepare_release_channel as channel  # noqa: E402
 
 
 def elf(kind=1, tags=()):
@@ -97,6 +97,50 @@ class NativeReleaseTest(unittest.TestCase):
                 release.manifest(directory, 'unsupported', host_interface='3')
             with self.assertRaises(ValueError):
                 release.manifest(directory, 'new', 'not-a-commit', 'b'*64)
+
+
+    def test_node_os_compatibility_policy_is_signed_as_numeric_bounds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / 'fortis-node').write_bytes(elf())
+            config = directory / 'node-os-compatibility'
+            config.write_text('min_node_os_version=1.2.3\nmax_node_os_version=1.10.0\n')
+            minimum, maximum = release.release_node_os_bounds(config)
+            self.assertEqual((minimum, maximum), ('1.2.3', '1.10.0'))
+            text = release.manifest(directory, 'new', 'a' * 40, 'b' * 64,
+                                    min_node_os_version=minimum, max_node_os_version=maximum)
+            self.assertTrue(text.startswith('format=3\n'))
+            self.assertIn('min_node_os_version=1.2.3\nmax_node_os_version=1.10.0\n', text)
+            only_minimum = release.manifest(directory, 'new', 'a' * 40, 'b' * 64, min_node_os_version=minimum)
+            self.assertNotIn('max_node_os_version=', only_minimum)
+            for invalid in ('max_node_os_version=1.2.3\n', 'min_node_os_version=01.2.3\n',
+                            'min_node_os_version=v1.2.3\n', 'min_node_os_version=1.2.3-rc.1\n',
+                            'min_node_os_version=1.10.0\nmax_node_os_version=1.2.3\n',
+                            'min_node_os_version=1.2.3\nmin_node_os_version=1.2.4\n'):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    config.write_text(invalid)
+                    release.release_node_os_bounds(config)
+
+    def test_channel_carries_bounds_and_keeps_legacy_clients_on_compatible_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            legacy = Path(temporary) / 'index-x86_64'
+            versioned = Path(temporary) / 'index-v3-x86_64'
+            unbounded = ['release', 'one', 'a' * 64, '320', '2', '-', '-']
+            bounded = ['release', 'two', 'b' * 64, '320', '2', '1.2.3', '-']
+            # Start from an already published legacy channel.
+            legacy.write_text(channel.render([unbounded], 2, 7, 'stable', 1_000))
+            old, new = channel.prepare(legacy, versioned, bounded, 'stable', 2_000)
+            self.assertTrue(old.startswith('format=2\nsequence=8\n'))
+            self.assertTrue(new.startswith('format=3\nsequence=9\n'))
+            self.assertNotIn('release\ttwo\t', old)
+            self.assertIn('\t2\t1.2.3\t-\n', new)
+            self.assertIn('release\tone\t', new)
+            legacy.write_text(old)
+            versioned.write_text(new)
+            _, refreshed = channel.prepare(legacy, versioned, bounded, 'stable', 3_000)
+            self.assertTrue(refreshed.startswith('format=3\nsequence=11\n'))
+            with self.assertRaises(ValueError):
+                channel.prepare(legacy, versioned, bounded[:-1] + ['1.3.0'], 'stable', 3_000)
 
 
 if __name__ == '__main__':
