@@ -273,10 +273,10 @@ void connection_io_and_reuse() {
   Require(c.Read(bytes, sizeof(bytes)) == 3 && std::string(bytes, 3) == "rst" && c.Read(bytes, sizeof(bytes)) == 0, "reader cannot consume pipelined next frame");
   c.upload = true; c.keep_alive = true; c.Written(true); c.Finish();
   Require(c.phase.load(std::memory_order_acquire) == Phase::Finished && c.KeepAlive(), "finish publishes successful reusable request");
-  c.Reset(1000);
+  c.Reset(1000, 75000);
   Require(std::string(c.input.begin(), c.input.end()) == "NEXT" && c.phase == Phase::Reading && c.deadline == 6000 && !c.idle, "pipelined bytes retain order and get frame deadline");
   Require(!c.upload && !c.keep_alive && !c.written && c.frame_size == 0 && c.cursor == 0 && c.parsed.get().path == nullptr, "reuse releases request and upload state");
-  c.input.clear(); c.Reset(2000);
+  c.input.clear(); c.Reset(2000, 15000);
   Require(c.idle && c.deadline == 17000, "empty connection uses idle deadline");
   timespec deadline{}; clock_gettime(CLOCK_MONOTONIC, &deadline); ++deadline.tv_sec;
   Require(c.Write("abc", 3, deadline) && sockets.Output() == "abc", "transport writes plaintext exactly");
@@ -293,6 +293,7 @@ void backpressure_does_not_pin_reactor() {
 }
 void finished_and_deadline_ownership() {
   auto value = ingress();
+  Require(value->Configure(HttpsLimits{256, 224, 75}), "configure a longer keep-alive timeout");
   for (size_t i = 0; i < 5; ++i) value->connections[i] = std::make_unique<Connection>(fortis::base::FileDescriptor{}, "peer", nullptr);
   value->connections[0]->phase = Phase::Reading; value->connections[0]->deadline = 1000;
   value->connections[1]->phase = Phase::Dispatched; value->connections[1]->deadline = 0;
@@ -302,9 +303,11 @@ void finished_and_deadline_ownership() {
   value->Reap(1000);
   Require(!value->connections[0] && value->expired == 1, "deadline expires at exact boundary");
   Require(value->connections[1] && value->connections[1]->phase == Phase::Dispatched, "never destroy transport borrowed by worker/handoff");
-  Require(value->connections[2] && value->connections[2]->phase == Phase::Reading && value->connections[2]->deadline == 16000, "finished successful response reused");
+  Require(value->connections[2] && value->connections[2]->phase == Phase::Reading && value->connections[2]->deadline == 76000, "finished successful response reused");
   Require(!value->connections[3] && value->connections[4], "failed write closed; unexpired handshake retained");
   value->Reap(1001); Require(!value->connections[4] && value->expired == 2, "queued handshake has absolute deadline");
+  value->Reap(60999); Require(static_cast<bool>(value->connections[2]), "connection survives a 60-second poll interval");
+  value->Reap(76000); Require(!value->connections[2] && value->expired == 3, "idle connection expires at the configured deadline");
 }
 void fragmented_request_and_pipeline() {
   auto value = ingress(); Sockets sockets; Connection c(fortis::base::FileDescriptor(sockets.Take()), "peer", nullptr); Require(c.Start(), "start");

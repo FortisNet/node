@@ -258,7 +258,7 @@ bool Connection::HasBufferedInput() const {
   return ssl && SSL_pending(ssl.get()) > 0;
 }
 
-void Connection::Reset(uint64_t now) {
+void Connection::Reset(uint64_t now, uint64_t keep_alive_idle_ms) {
   // Release upload capacity between requests; otherwise sequential uploads
   // could leave every idle connection retaining a maximum-sized allocation.
   std::vector<char> remaining(input.begin() + static_cast<ptrdiff_t>(frame_size), input.end());
@@ -268,7 +268,7 @@ void Connection::Reset(uint64_t now) {
   keep_alive = written = upload = false;
   reactor_response = true;
   idle = input.empty();
-  deadline = now + (idle ? kIdleMs : kRequestMs);
+  deadline = now + (idle ? keep_alive_idle_ms : kRequestMs);
   events = POLLIN;
   phase = Phase::Reading;
 }
@@ -317,7 +317,9 @@ Ingress::~Ingress() {
 
 bool Ingress::Configure(const HttpsLimits& limits) {
   if (limits.max_connections < HttpsLimits::kMinConnections || limits.max_connections > HttpsLimits::kMaxConnections ||
-      limits.max_connections_per_address == 0 || limits.max_connections_per_address > limits.max_connections)
+      limits.max_connections_per_address == 0 || limits.max_connections_per_address > limits.max_connections ||
+      limits.keep_alive_idle_seconds < HttpsLimits::kMinKeepAliveIdleSeconds ||
+      limits.keep_alive_idle_seconds > HttpsLimits::kMaxKeepAliveIdleSeconds)
     return false;
   if (std::any_of(connections.begin(), connections.end(), [](const auto& connection) { return connection != nullptr; }))
     return false;
@@ -329,6 +331,7 @@ bool Ingress::Configure(const HttpsLimits& limits) {
   per_client_connections = limits.max_connections_per_address;
   application_requests = limits.max_connections - kConnectionReserve;
   handshakes = HandshakeLimit(limits.max_connections);
+  keep_alive_idle_ms = limits.keep_alive_idle_seconds * 1000ULL;
   return true;
 }
 
@@ -643,7 +646,7 @@ void Ingress::Reap(uint64_t now) {
   for (auto& connection : connections) {
     if (!connection) continue;
     if (connection->phase.load(std::memory_order_acquire) == Phase::Finished) {
-      if (connection->keep_alive && connection->written) connection->Reset(now);
+      if (connection->keep_alive && connection->written) connection->Reset(now, keep_alive_idle_ms);
       else {
         connection.reset();
         continue;

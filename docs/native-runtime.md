@@ -101,7 +101,7 @@ The node is one process. It needs no root privileges, no Linux capabilities and 
 | CA bundle | `FORTIS_CA_BUNDLE_PATH`: PEM file used to verify providers. The executable can use the system bundle when this is unset. Restart the node after replacing the file |
 | Service controls | All eight services default to on. Use the startup settings or `--disable-service ID` before the port. See [service IDs and routes](node-home.md#service-list) |
 | HTTPS | `FORTIS_HTTPS_CERT_DIR` and related variables ([native-https.md](native-https.md#configuration)) |
-| Capacity | `FORTIS_HTTPS_MAX_CONNECTIONS`, `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS` and `FORTIS_HTTP_MAX_WORKERS`: optional ceilings for a host that serves many clients at once, with the memory each connection costs ([native-https.md](native-https.md#connection-and-worker-ceilings)) |
+| Capacity | `FORTIS_HTTPS_MAX_CONNECTIONS`, `FORTIS_HTTPS_MAX_CONNECTIONS_PER_ADDRESS`, `FORTIS_HTTPS_KEEP_ALIVE_IDLE_SECONDS` and `FORTIS_HTTP_MAX_WORKERS`: optional limits for a host that serves many clients at once, with the memory each connection costs ([native-https.md](native-https.md#connection-and-worker-ceilings)) |
 | Secrets | Provider keys as environment variables or as private key files, for example `FORTIS_COINGECKO_API_KEY_FILE` and `ANTHROPIC_API_KEY_PATH`. Never build them into an image |
 | Release and health reports | `FORTIS_RELEASE_STATUS_DIR` (default `/deployment`): optional read-only directory written by the host ([node-updates.md](node-updates.md)) |
 | Mode | `NODE_ENV` and `ATTESTATION_MODE` select development or production policy |
