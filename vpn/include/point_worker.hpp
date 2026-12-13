@@ -41,18 +41,25 @@ inline sockaddr_in address(const char* host, const char* port) {
   return result;
 }
 
-inline void notify(char state) {
-  require(write(STDOUT_FILENO, &state, 1) == 1, "supervisor unavailable");
-}
+// Embedded clients supply their own control channel and credential directory.
+// They never redirect process-wide stdio or change the working directory.
+struct Supervisor {
+  int input = STDIN_FILENO;
+  int output = STDOUT_FILENO;
+  std::string directory;
+  void notify(char state) const {
+    require(write(output, &state, 1) == 1, "supervisor unavailable");
+  }
+};
 
-inline void handshake(Endpoint& ep, int fd) {
+inline void handshake(Endpoint& ep, int fd, int control) {
   auto deadline = Time::now() + 6s;
   for (int i = 0; i < 128 && Time::now() < deadline; ++i) {
     require(ep.step(), "handshake refused");
     if (ep.ready()) return;
     auto wake = ep.wakeup(deadline);
     auto wait = std::chrono::ceil<std::chrono::milliseconds>(wake - Time::now()).count();
-    pollfd events[]{{0, POLLIN, 0}, {fd, POLLIN, 0}};
+    pollfd events[]{{control, POLLIN, 0}, {fd, POLLIN, 0}};
     auto n = poll(events, 2, std::max(0, int(wait)));
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0 && !events[0].revents, "setup cancelled");
@@ -72,17 +79,19 @@ inline void restrict_worker(int packets) {
 }
 
 inline void transfer(bool server, Socket& sock, int packets, bool pooled = false, Byte slot = 0,
-                     const PeerCertificate* pinned = nullptr, bool internet = false) {
+                     const PeerCertificate* pinned = nullptr, bool internet = false, const Supervisor& supervisor = {}) {
   require(!internet || pooled, "exit requires a pinned lease");
   const auto* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish_checksum = internet && server && offload && !std::strcmp(offload, "yes");
   Assignment assignment(server, server && !pooled ? 1 : slot);
   const auto profile = internet ? fortiswire::Profile::internet : pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
-  Credentials credentials(server ? "server" : "client", Suite::aes128, BufferMode::compact, profile);
+  const auto& prefix = supervisor.directory;
+  Credentials credentials(prefix + (server ? "server" : "client"), Suite::aes128, BufferMode::compact, profile,
+                          (prefix + "ca.pem").c_str());
   std::optional<PeerCertificate> expected;
-  if (!pinned) pinned = &expected.emplace(server ? "client.pem" : "server.pem");
+  if (!pinned) pinned = &expected.emplace((prefix + (server ? "client.pem" : "server.pem")).c_str());
   Endpoint ep(credentials, sock, server);
-  handshake(ep, sock.fd());
+  handshake(ep, sock.fd(), supervisor.input);
   require(ep.authorized_peer(*pinned), "peer pin");
   auto route = server ? Route{outbound.destination, outbound.source} : outbound;
   Route reverse{route.destination, route.source};
@@ -108,7 +117,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       require(send_control(), "control write");
       next = now + (state.active() ? 1s : 200ms);
     }
-    pollfd fds[]{{0, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
+    pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
     auto n = poll(fds, 3, int(delay));
     if (n < 0 && errno == EINTR) continue;
@@ -117,7 +126,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     require(state.valid(now), "expired");
     if (fds[0].revents) {
       char command{};
-      if (read(0, &command, 1) != 1 || command == 'X') {
+      if (read(supervisor.input, &command, 1) != 1 || command == 'X') {
         send_control(true);
         return;
       }
@@ -141,10 +150,10 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
               route = server ? Route{assigned.destination, assigned.source} : assigned;
               reverse = Route{route.destination, route.source};
             }
-            notify('P');
-            if (pooled && !server) notify(char(assignment.slot()));
+            supervisor.notify('P');
+            if (pooled && !server) supervisor.notify(char(assignment.slot()));
             break;
-          case Event::ready: notify('R'); next = now; break;
+          case Event::ready: supervisor.notify('R'); next = now; break;
           case Event::stop: return;
           case Event::none: break;
         }

@@ -20,8 +20,8 @@ inline const char* name(Suite s) {
   }
   throw std::invalid_argument("unknown suite");
 }
-inline void verify_peers(SSL_CTX* ctx, const std::string& role) {
-  require(SSL_CTX_load_verify_locations(ctx, "ca.pem", nullptr) == 1 &&
+inline void verify_peers(SSL_CTX* ctx, const std::string& role, const char* ca = "ca.pem") {
+  require(SSL_CTX_load_verify_locations(ctx, ca, nullptr) == 1 &&
               SSL_CTX_use_certificate_file(ctx, (role + ".pem").c_str(), SSL_FILETYPE_PEM) == 1 &&
               SSL_CTX_use_PrivateKey_file(ctx, (role + ".key").c_str(), SSL_FILETYPE_PEM) == 1 &&
               SSL_CTX_check_private_key(ctx) == 1,
@@ -38,7 +38,7 @@ class Credentials {
 
  public:
   Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact,
-              fortiswire::Profile profile = fortiswire::Profile::supervised) : mode_(mode), profile_(profile) {
+              fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem") : mode_(mode), profile_(profile) {
     auto* ctx = ctx_.get();
     require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
@@ -46,7 +46,7 @@ class Credentials {
             "datagram suite");
     // Local write cap only. Keep the full receive path for oversize rejection.
     if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
-    verify_peers(ctx, role);
+    verify_peers(ctx, role, ca);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
   fortiswire::Profile profile() const { return profile_; }
