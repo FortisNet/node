@@ -20,7 +20,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
+#if defined(__linux__) && !defined(FORTIS_UNIKRAFT) && !defined(FORTIS_WITHOUT_WIREGUARD)
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -53,7 +53,7 @@ using fortis::codec::history_batch::OutBuffer;
 
 namespace {
 
-#if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
+#if defined(__linux__) && !defined(FORTIS_UNIKRAFT) && !defined(FORTIS_WITHOUT_WIREGUARD)
 constexpr char kWireGuardSocket[] = "/run/fortis-wireguard/control.sock";
 
 // A request waits up to kWireGuardReplyMs for the host helper, on one of the
@@ -1481,7 +1481,7 @@ const char* CanonicalApiRoute(const char* legacy_path) {
 
 bool RegisterOperationsRoutes(http::HttpRouter& router, OperationsRouteContext* context) {
   if (!context || !context->telemetry) return false;
-#if defined(__linux__) && !defined(FORTIS_UNIKRAFT)
+#if defined(__linux__) && !defined(FORTIS_UNIKRAFT) && !defined(FORTIS_WITHOUT_WIREGUARD)
   if (context->wireguard_socket && strcmp(context->wireguard_socket, kWireGuardSocket) == 0) {
     if (!router.Add("POST", "/api/v1/wireguard/peers", handle_wireguard_peer, context) ||
         !router.Add("GET", "/api/v1/wireguard/peers/me", handle_wireguard_peer, context) ||
