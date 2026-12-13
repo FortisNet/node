@@ -61,7 +61,22 @@ bool matches_etag(const char* header, const char* etag) {
 }
 }
 
+bool PriceSnapshotPublisher::Refresh(int64_t now) {
+  // Retain the one-second change check and periodically re-read even if no
+  // local writer signalled a change (e.g. after an out-of-band repair).
+  constexpr int64_t reconcile_ms = 10000;
+  if (last_build_ms_ >= 0 && now >= last_build_ms_ && now < next_boundary_ms_ &&
+      now - last_build_ms_ < reconcile_ms && observed_epoch_ == cache_.StoreEpoch() &&
+      observed_revision_ == cache_.CoreUsdRevision()) return true;
+  return Rebuild(now);
+}
+
 bool PriceSnapshotPublisher::Rebuild(int64_t now) {
+  // Sample before reading. A write racing the rebuild invalidates the next
+  // check; a failed rebuild remains retryable without a new write.
+  last_build_ms_ = -1;
+  const auto revision = cache_.CoreUsdRevision();
+  const auto epoch = cache_.StoreEpoch();
   if (now < 0) return false;
   PriceSnapshotGeneration generation;
   auto& bytes = generation.body;
@@ -131,6 +146,9 @@ bool PriceSnapshotPublisher::Rebuild(int64_t now) {
   generation.valid_until_ms = valid_until;
   if (!view_.Publish(generation, now)) return false;
   sequence_ = generation.sequence;
+  last_build_ms_ = now;
+  observed_revision_ = revision;
+  observed_epoch_ = epoch;
   next_boundary_ms_ = std::min(valid_until, fresh_until);
   return true;
 }
@@ -206,7 +224,7 @@ void PriceSnapshotPublisher::Stop() {
   thread_.Join(); started_ = false;
 }
 void PriceSnapshotPublisher::Run(PriceSnapshotPublisher* snapshot) {
-  bool published = snapshot->next_boundary_ms_ > 0;
+  bool published = snapshot->last_build_ms_ >= 0;
   for (;;) {
     fortis::base::UniqueLock lock(snapshot->mutex_);
     const int64_t now = now_ms();
@@ -218,7 +236,7 @@ void PriceSnapshotPublisher::Run(PriceSnapshotPublisher* snapshot) {
     const bool stop = snapshot->stopping_;
     lock.Unlock();
     if (stop) return;
-    published = snapshot->Rebuild(now_ms());
+    published = snapshot->Refresh(now_ms());
   }
 }
 void PriceSnapshotRoute::Handle(int client, const http::HttpRequest& request, bool head, void* context) {

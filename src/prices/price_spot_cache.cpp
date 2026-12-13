@@ -49,6 +49,8 @@ static_assert(4 + kPriceSpotMaxBatchItems *
 // read/merge/one-frame-write sequence atomic with respect to other spot-cache
 // batches, while ordinary reads rely on KvStore's own operation mutex.
 fortis::base::Mutex g_spot_batch_mutex;
+// A different KV in the same process can cause a harmless extra rebuild.
+std::atomic<uint64_t> core_usd_revision{0};
 
 struct Record {
   uint8_t state = 0;
@@ -774,6 +776,10 @@ PriceSpotLookup PriceSpotCache::LookupWithKraken(const char* fiat, const char* i
   return backup;
 }
 
+uint64_t PriceSpotCache::CoreUsdRevision() const {
+  return core_usd_revision.load(std::memory_order_acquire);
+}
+
 bool PriceSpotCache::StoreSourceQuotes(const char* source, const PriceSpotQuoteInput* quotes,
                                       size_t count, int64_t received_ms) {
   if ((!quotes && count) || count > kPriceSpotMaxBatchItems || received_ms <= 0 ||
@@ -785,6 +791,7 @@ bool PriceSpotCache::StoreSourceQuotes(const char* source, const PriceSpotQuoteI
   uint8_t records[limit][kSourceRecordSize];
   storage::KvMutation mutations[limit];
   size_t saved = 0;
+  bool core_backup = false;
   for (size_t i = 0; i < count && saved < limit; ++i) {
     const auto& quote = quotes[i];
     if (!SourceKey(quote.source_id, source, keys[saved]) || IsDisabled(quote.source_id) || !isfinite(quote.price) ||
@@ -797,6 +804,7 @@ bool PriceSpotCache::StoreSourceQuotes(const char* source, const PriceSpotQuoteI
         (previous.value.provider_observed_at_ms > 0 && observed < previous.value.provider_observed_at_ms)) continue;
     const bool kraken = strcmp(source, "kraken") == 0;
     const auto* coin = providers::FindCoinIdentity(quote.source_id);
+    core_backup = core_backup || (kraken && coin->core);
     const int64_t ttl = kraken ? (coin->core ? 45000 : 90000) :
         (quote.fresh_ms ? quote.fresh_ms : kPriceSpotDefaultFreshMs);
     auto* row = records[saved];
@@ -808,7 +816,9 @@ bool PriceSpotCache::StoreSourceQuotes(const char* source, const PriceSpotQuoteI
     mutations[saved] = {keys[saved], row, kSourceRecordSize, received_ms + kSourceRetentionMs, false};
     ++saved;
   }
-  return !saved || store_.Write(mutations, saved);
+  if (saved && !store_.Write(mutations, saved)) return false;
+  if (core_backup) core_usd_revision.fetch_add(1, std::memory_order_release);
+  return true;
 }
 
 PriceSpotStoreStatus PriceSpotCache::StoreProviderBatch(
@@ -1042,6 +1052,16 @@ PriceSpotStoreStatus PriceSpotCache::StoreProviderBatchInternal(
       memory_->Put(identity, write_epoch, scratch->keys[i], scratch->values[i],
                    scratch->mutations[i].expires_at_ms, has_metadata ? now_ms : 0,
                    has_metadata ? observed : 0, cached_at);
+    }
+  }
+  if (stored && strcmp(fiat, "usd") == 0) {
+    for (size_t i = 0; i < item_count; ++i) {
+      const char* id = i < quote_count ? quotes[i].source_id : unknown_source_ids[i - quote_count];
+      const auto* coin = providers::FindCoinIdentity(id);
+      if (coin && coin->core) {
+        core_usd_revision.fetch_add(1, std::memory_order_release);
+        break;
+      }
     }
   }
   return stored ? PriceSpotStoreStatus::kStored : PriceSpotStoreStatus::kWriteFailure;
