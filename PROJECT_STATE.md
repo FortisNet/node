@@ -27,3 +27,7 @@ Use git status before editing. Keep cold credentials, control-plane access and p
 ## Verification at 209180a
 
 Linux test, ASan/UBSan, three TSan runs, 100,000 libFuzzer inputs, native macOS checks, Linux TCP TUN transfer (1 MiB each way), six-mode TUN workload and component suite passed. [Confirmation data](docs/benchmarks/209180a/). Tests include invalid identities, incompatible carrier, malformed stream prefix and split reads. The 80,000-session stress run predates the stream adapter. Kernel WireGuard tests ran separately. No production or customer traffic was used.
+
+## Matched kernel comparison
+
+[Comparison](docs/benchmarks/matched/README.md) on the vpn branch with the node code at 2c85cca and benchmark harness ce4a8d3. The main and size groups ran before adding the equal-rate train group. 25,765,710 timed packets passed application delivery checks. A pilot timeout, CPU sampling limits and RAM attribution are described in the [method](docs/benchmarks/matched/method.md). No live configuration or protocol changes. Next validation requires independent staging endpoints.

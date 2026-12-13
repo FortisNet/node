@@ -1,0 +1,38 @@
+"""Protect benchmark comparisons against partial or inconsistent measurements."""
+import csv
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "vpn/bench"))
+from compare_report import summarize  # noqa: E402
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        with (ROOT / "docs/benchmarks/matched/raw.csv").open() as data:
+            self.rows = list(csv.DictReader(data))
+
+    def test_complete(self):
+        report = list(summarize(self.rows))
+        self.assertEqual(len(report), 28)
+        row = next(r for r in report if r["mode"] == "wireguard" and r["case"] == "trains")
+        self.assertAlmostEqual(row["gbps"], .1, places=3)
+        self.assertTrue(row["p50_us"] <= row["p95_us"] <= row["p99_us"])
+
+    def test_incomplete(self):
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            list(summarize(self.rows[:-1]))
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            list(summarize(self.rows + [self.rows[0]]))
+
+    def test_corrupt_measurements(self):
+        for key, value in (("inner_bytes", "10"), ("gbps", "0.5"), ("packets", "11"),
+                           ("seconds", "nan"), ("p50_us", "999999"), ("net_cores_per_gbps", "9999")):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                list(summarize([{**self.rows[0], key: value}, *self.rows[1:]]))
+
+
+if __name__ == "__main__":
+    unittest.main()

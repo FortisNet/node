@@ -12,3 +12,4 @@
 | Fingerprinting | Synthetic classifier and bandwidth report | Outer protocols and traffic patterns remain visible. No proof of censorship resistance. |
 | Measurement bias | Raw trials, warmups, quantiles, separate kernel numbers | Short local tests, same CPU for both endpoints, no production NIC or CPU/power counters. |
 | Test keys | Temporary directories, generated at run time, no customer secrets | Local test credentials are files, unsuitable for a real device. Only use isolated machines. |
+- Guest CPU tick accounting undercounts short periodic work. In the matched test, the evenly paced Fortis result fell below process CPU. Use the separate long-train check as a directional estimate. Cgroup memory is a whole-container measurement, not a total of all kernel peer allocations.

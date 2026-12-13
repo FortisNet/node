@@ -38,3 +38,14 @@ sh vpn/bench/run-tun.sh tcp
 4. See [the TCP exercise](bench/tcp.cpp) and [worker tests](tests/worker.cpp). [batch.hpp](include/batch.hpp) is an independent Linux mmsg experiment. The DTLS adapter still performs individual record I/O. The unauthenticated measurement controls are separate binaries without any negotiation or fallback path.
 
 Keep changes isolated. Rerun the relevant checks and append the exact revision, flags, workload, raw measurements, failures and unresolved assumptions to the project records. Do not promote an experiment based on a loopback result.
+
+## Matched comparison against native WireGuard
+
+The [head-to-head report](../docs/benchmarks/matched/README.md) uses asynchronous Fortis endpoints and a shared application generator. Run the following only on the disposable Docker system described above. The driver uses the same isolation settings as the TUN and kernel tests. Keep other workloads idle throughout.
+
+```sh
+sh vpn/bench/run-compare.sh > /tmp/vpn-comparison.csv
+python3 -B vpn/bench/compare_report.py < /tmp/vpn-comparison.csv > /tmp/vpn-summary.csv
+python3 -B vpn/bench/compare_html.py < /tmp/vpn-comparison.csv > /tmp/vpn-comparison.html
+python3 -B vpn/tests/compare_report_test.py
+```
