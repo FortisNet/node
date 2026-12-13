@@ -21,8 +21,16 @@ inline uint16_t checksum(Bytes header) {
 struct Route {
   std::array<Byte,4> source,destination;
   bool permits(Bytes p) const {
-    return p.size()>=28 && p.size()<=max_plain-6 && p[0]==0x45 && read16(p,2)==p.size() &&
-        !(read16(p,6)&0xbfff) && p[8]!=0 && p[9]==17 && read16(p,24)==p.size()-20 &&
+    if(p.size()<28 || p.size()>max_plain-6) return false;
+    if(p[9]==17) {
+      if(read16(p,24)!=p.size()-20) return false;
+    } else if(p[9]==6) {
+      if(p.size()<40) return false;
+      const size_t header=(p[32]>>4)*4;
+      if(header<20 || header>p.size()-20) return false;
+    } else return false;
+    return p[0]==0x45 && read16(p,2)==p.size() &&
+        !(read16(p,6)&0xbfff) && p[8]!=0 &&
         std::equal(source.begin(),source.end(),p.begin()+12) &&
         std::equal(destination.begin(),destination.end(),p.begin()+16) && checksum(p.first(20))==0;
   }

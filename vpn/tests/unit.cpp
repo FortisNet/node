@@ -33,6 +33,16 @@ int main() {
   queue[1]=synthetic(pool,1,64,reverse);
   require(!encode_all(ultra).count,"mixed peer");
   require(pool.view({32,64}).empty() && pool.view({0,1501}).empty(),"bad descriptor");
+  auto& tcp=pool.writable(0);
+  tcp[9]=6;
+  tcp[32]=0x50;
+  write16(tcp,10,0);
+  write16(tcp,10,checksum(Bytes(tcp).first(20)));
+  require(forward.permits(pool.view(queue[0])),"valid TCP");
+  tcp[32]=0x40;
+  require(!forward.permits(pool.view(queue[0])),"short TCP header");
+  tcp[32]=0xf0;
+  require(!forward.permits(pool.view(queue[0])),"truncated TCP options");
   Drain drain;
   for(int i=0;i<20;++i) drain.observe(32);
   require(drain.limit==32,"drain cap");

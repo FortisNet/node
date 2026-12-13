@@ -20,7 +20,7 @@ One application write is one DTLS record. Unsigned multibyte integers use networ
 | 4 | variable | Repeat a two-byte length followed by exactly that many bytes of one complete inner IPv4 packet |
 | end minus padding | variable | Exactly the declared zero bytes |
 
-Reject unknown version, invalid count, truncation, trailing data, noncanonical padding and any invalid inner packet. The lab accepts IPv4 without options or fragmentation, UDP with consistent lengths, valid IPv4 header checksum, nonzero TTL and exactly the provisioned source and destination. The sink is an in-memory test consumer. No IP forwarding entitlement follows from authentication. Validate all members before exposing any. A failure yields no application reply.
+Reject unknown version, invalid count, truncation, trailing data, noncanonical padding and any invalid inner packet. The lab accepts IPv4 without options or fragmentation, UDP with consistent lengths or TCP with a bounded data offset, valid IPv4 header checksum, nonzero TTL and exactly the provisioned source and destination. Sinks are in-memory test consumers or a pair of disposable TUN interfaces. The receiving kernel validates TCP/UDP checksums on the TUN path. No IP forwarding entitlement follows from authentication. Validate all members before exposing any. A failure yields no application reply.
 
 ## Bounds and profiles
 
