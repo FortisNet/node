@@ -1,5 +1,7 @@
 # FortisWire VPN laboratory
 
+[Start here for agent handoff, code ownership and tests](../docs/FortisWire-agent-guide.md).
+
 [Hardware-aware DTLS selection](../docs/FortisWire.md#cipher-selection) uses AES-128-GCM when both peers have accelerated AES and GHASH, otherwise ChaCha20-Poly1305. Run `./fortis-link --cipher-info` to inspect the local policy.
 
 [Test concurrent device reservations](point/README.md#concurrent-clients) with independent client pins and private routes. See the [fixed-worker regression check](../docs/benchmarks/pool/README.md).

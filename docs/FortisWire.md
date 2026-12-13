@@ -1,5 +1,7 @@
 # FortisWire v1
 
+[Agent guide](FortisWire-agent-guide.md) · [Code map](FortisWire-agent-guide.md#2-pick-the-data-path) · [Verification and troubleshooting](FortisWire-agent-guide.md#5-verify-the-change)
+
 FortisWire carries IP packets between authenticated peers over UDP. The C++ worker encrypts packets with OpenSSL DTLS 1.2. Linux supplies the virtual network interface, routing, firewall and optional UDP offloads. **FortisWire runs in userspace.** It needs no WireGuard driver or custom kernel module.
 
 **Current scope.** A disposable Android emulator has routed traffic through a temporary Node OS gateway. The staging policy permits public HTTPS and selected DNS traffic. Production enrollment, unrestricted routing and long-duration operation remain open.

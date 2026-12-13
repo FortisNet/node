@@ -1,6 +1,7 @@
 # VPN engineering queue
 
-- Repeat [the mixed throughput check](docs/benchmarks/point/README.md) on independent machines and verify multi-session TUN routing under sustained bidirectional load before considering deployment.
+- Start with the [agent guide](docs/FortisWire-agent-guide.md) for the current paths, evidence and implementation priorities.
+- Repeat [the mixed throughput check](docs/benchmarks/duplex/README.md) on independent machines and verify multi-session TUN routing under sustained bidirectional load before considering deployment.
 - [Current release gates](docs/security/fortiswire-qualification.md) • Prioritise remote identity issuance and revocation, bounded failure recovery, platform adapters, mixed duplex regression tests and independent review.
 1. **Integration prerequisites.** Identify a dedicated staging pair and traffic generators. Capture redacted hardware/network inventory and authorised load limits. Use [the staging sequence](docs/deployment/vpn-lab.md). Port the lab scripts to pinned clean CI images if internal images are unavailable. Preserve isolation.
 2. **Session viability.** Extend the [10,000-session baseline](docs/benchmarks/scale/README.md) and [lifecycle trials](docs/benchmarks/lifecycle/README.md) with multi-day churn, per-device credentials, per-socket accounting, sustained descriptor pressure and reconnect across hosts. Investigate the all-ready CPU regression. Compare a maintained DTLS 1.3 or QUIC DATAGRAM implementation for loss recovery, key lifecycle, metadata privacy and peak RAM. Require authenticated endpoint and version selection, no silent downgrade and adversarial tests. Avoid inventing cryptographic transforms.
@@ -18,4 +19,4 @@ Follow the [dependency map](docs/deployment/fortiswire.md) before removing the l
 
 Validate the [queue choices](docs/benchmarks/queues/README.md) at equal offered load on independent staging hosts. Extend the [drained group tests](vpn/tests/group.cpp) to continuous traffic and independent hosts. Measure loss during transition and bound failure detection time. Repeat the [encrypted segmentation trials](docs/benchmarks/udp-live/README.md) with asymmetric offloads, MTU changes and NIC loss. Keep the ordinary datagram path for sparse traffic and unsupported kernels.
 
-Investigate [automatic mode](docs/benchmarks/adaptive/README.md) one-queue duplex throughput and mixed p99, repeat with reversed case order, and measure idle memory across many sockets. Keep cross-host operation gated on independent staging and review.
+The [bounded mixed turns](docs/benchmarks/duplex/README.md) passed both local throughput runs. Investigate duplex CPU per packet and mixed p99, repeat with reversed case order, and measure idle memory across many sockets. Keep cross-host operation gated on independent staging and review.
