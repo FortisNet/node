@@ -18,6 +18,7 @@ for i in 1 2; do
   wg set "lab$i" peer "$(cat "$j.pub")" allowed-ips "192.0.2.$j/32" endpoint "127.0.0.1:$((40000+j))"
   ip route add "192.0.2.$j/32" dev "lab$i"
 done
+if test "${1:-}" = setup-only; then exit 0; fi
 /work/kernel
 for i in 1 2; do
   # Confirm data went through each WireGuard peer, with no key output.
