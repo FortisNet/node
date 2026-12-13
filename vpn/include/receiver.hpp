@@ -54,6 +54,7 @@ class Receiver {
     }
     return h;
   }
+  const Counters& counters() const { return worker_.counters(); }
   bool revoke(Handle h) { return worker_.revoke(h); }
   size_t transmit(Handle h, const Pool& pool, std::span<const Packet> packets) {
     return worker_.transmit(h, pool, packets);
