@@ -35,6 +35,7 @@ struct Child {
     char c{};
     return poll(&f, 1, 6000) == 1 && recv(channel, &c, 1, 0) == 1 && c == 'R';
   }
+  void activate() { require(send(channel, "G", 1, MSG_NOSIGNAL) == 1, "activation"); }
   int stop() {
     close(channel);
     int status = 0;
@@ -54,7 +55,7 @@ void trial(bool mismatch) {
   Child client("client", link.a.fd(), left.fd());
   if (mismatch) {
     require(!server.ready() && server.stop() == 1, "alternate pin accepted");
-    client.stop();
+    require(client.ready() && client.stop() == 1, "other side did not fail closed");
     puts("FortisWire rejected a different same-name certificate");
     return;
   }
@@ -62,6 +63,15 @@ void trial(bool mismatch) {
   Socket a, b;
   auto x = endpoint(a.fd(), 1), y = endpoint(b.fd(), 2);
   std::array<Byte, 1392> packet{}, received{};
+  // An inner packet can arrive while approval is pending. It must stay queued.
+  packet[0] = 42;
+  require(sendto(a.fd(), packet.data(), 36, 0, reinterpret_cast<sockaddr*>(&y), sizeof(y)) == 36, "before activation");
+  require(!b.readable(100), "forwarded before activation");
+  client.activate();
+  server.activate();
+  require(b.readable(1000) && recv(b.fd(), received.data(), received.size(), MSG_TRUNC) == 36 &&
+              !std::memcmp(packet.data(), received.data(), 36),
+          "queued delivery");
   for (unsigned round = 0; round < 256; ++round) {
     auto& from = round % 2 ? a : b;
     auto& to = round % 2 ? b : a;

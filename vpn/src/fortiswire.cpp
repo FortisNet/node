@@ -56,7 +56,14 @@ void run(bool server) {
   auto route = server ? Route{client_path.destination, client_path.source} : client_path;
   auto deadline = Time::now() + std::chrono::minutes(4);
   auto handle = worker.admit(0, {route, deadline, balanced}, std::move(ep));
-  require(handle && send(control, "R", 1, MSG_NOSIGNAL) == 1, "activation");
+  require(handle && send(control, "R", 1, MSG_NOSIGNAL) == 1, "ready");
+  // The local controller waits for BOTH certificate checks. A failed peer
+  // cannot leave one side forwarding, even if its DTLS handshake succeeded.
+  pollfd activation{control, POLLIN, 0};
+  char command[2]{};
+  require(poll(&activation, 1, 4000) == 1 && activation.revents == POLLIN &&
+              recv(control, command, sizeof(command), 0) == 1 && command[0] == 'G',
+          "activation denied");
   Pool pool;
   std::array<Packet, balanced.limit> pending;
   while (Time::now() < deadline) {
