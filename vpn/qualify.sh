@@ -30,6 +30,7 @@ for mode in test asan fuzz; do sh vpn/lab.sh "$mode"; done
 test -f .deps/openssl-3.5.10.tar.gz
 sh vpn/build-fortiswire.sh "$tmp/package"
 FW_BATCH_TEST=auto sh vpn/tests/fortiswire.sh "$tmp/package"
+sh vpn/point/pressure-test.sh "$tmp/package/fortis-link"
 for pool in 0 1; do
   FW_POOL_TEST=$pool FW_FLUTTER_TEST=0 sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
 done

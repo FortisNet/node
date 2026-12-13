@@ -78,6 +78,16 @@ inline void restrict_worker(int packets) {
   require(packets > 2 && flags >= 0 && (flags & O_NONBLOCK), "packet adapter required");
 }
 
+// The packet descriptor carries whole datagrams. A full adapter should
+// lose only this packet, never block the DTLS control loop. A short write
+// or a permanent descriptor error still terminates the worker.
+inline void deliver_packet(int fd, Bytes packet) {
+  auto n = write(fd, packet.data(), packet.size());
+  if (n < 0 && errno == EINTR) n = write(fd, packet.data(), packet.size());
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR)) return;
+  require(n == ssize_t(packet.size()), "packet write");
+}
+
 inline void transfer(bool server, Socket& sock, int packets, bool pooled = false, Byte slot = 0,
                      const PeerCertificate* pinned = nullptr, bool internet = false, const Supervisor& supervisor = {}) {
   require(!internet || pooled, "exit requires a pinned lease");
@@ -115,7 +125,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     require(state.valid(now), "lease or peer expired");
     if (now >= next) {
       require(send_control(), "control write");
-      next = now + (state.active() ? 1s : 200ms);
+      next = now + state.control_interval(now);
     }
     pollfd fds[]{{supervisor.input, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
     auto delay = std::chrono::ceil<std::chrono::milliseconds>(next - now).count();
@@ -166,9 +176,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) continue;
         const auto members = std::span(decoded.members).first(decoded.count);
         if (std::any_of(members.begin(), members.end(), [](Bytes p) { return p.size() > inner_mtu; })) continue;
-        for (auto p : members) {
-          require(write(packets, p.data(), p.size()) == ssize_t(p.size()), "packet write");
-        }
+        for (auto p : members) deliver_packet(packets, p);
       }
     }
     if (fds[2].revents & POLLIN) {

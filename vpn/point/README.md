@@ -75,3 +75,21 @@ Reservations stay stable only while the ordered configuration stays fixed. Stop 
 Run `FW_FLUTTER_TEST=1 ../app-vpn/tool/fortiswire-internet.command` on Apple Silicon after preparing the [Node OS test root](../../../node-os/tools/fortiswire/README.md). Omit the variable to launch the interactive Debug app. This mode makes real public DNS queries through 1.1.1.1 and HTTPS requests to example.com. An outage of either dependency fails the test.
 
 The launcher builds static binaries with the cached native build image and pinned OpenSSL archive. The client receives its own key, the CA and server certificate. The server receives its own key, the CA and client certificate. The control socket returns `E` after a successful Linux HTTPS check. A second Unix socket with suffix `.web` carries a single fixed-purpose TCP stream through the Linux TUN. Flutter performs TLS validation independently before showing success. Closing the control socket terminates the session. No host default route or resolver is changed. Automated runs also terminate the disposable gateway to exercise peer loss.
+
+## Controlled loss and backpressure
+
+Run `sh vpn/point/pressure-test.sh PATH_TO_LINUX_FORTIS_LINK` from Node with a Linux executable for the Docker host architecture. This is part of `vpn/qualify.sh`. The disposable container has only loopback and uses temporary test certificates. Two real point workers exchange DTLS using the same packet loop as the exit profile. The test uses a datagram socket pair for each adapter. It does not need TUN, network privileges or public endpoints.
+
+The optional arguments after the executable select individual cases.
+
+* `pressure` pauses reads from a small adapter queue for 400 ms, then verifies that data and a final marker arrive on the same session after packet drops.
+* `loss` drops five small server controls while continuing to relay large test datagrams. A marker must arrive after eight seconds without a new handshake.
+* `blackout` drops all server controls and continues to relay data. The association must still terminate near the six-second acknowledgement deadline.
+
+These are fault-injection checks, not throughput measurements. They isolate queue and heartbeat behavior from Android scheduling, the emulator and the public network.
+
+### Qualification observations, 13 December 2026
+
+The previous ARM64 worker stopped at packet ten in the blocked-adapter test. When five consecutive controls were lost, its session expired after 2,999 data packets had arrived. In the updated static ARM64 and emulated x86-64 runs, both workers recovered on the original session after the blocked queue drained. Both delivered all 4,000 test data packets during the five-control loss run. With all server controls suppressed, they closed at 6.00 and 6.02 seconds respectively. Counts can vary with scheduling.
+
+On the Android 35 ARM64 emulator and temporary London x86-64 gateway, the independent exit app passed five consecutive checks. The forced outage produced a timeout and the next successful exit check used the same Android interface. An additional post-recovery HTTPS request timed out on that run, without another gateway authentication. A fresh run with timing diagnostics passed the outage test and all five post-recovery checks on one association. The five elapsed times were 1,056, 3,170, 364, 495 and 1,673 ms. The slowest spent 3,063 ms reaching completion of connection setup with TLS. The emulator had a 3,072 kbit/s network cap and background traffic. These observations leave occasional slow HTTPS setup and the cause of the original uncontrolled timeout open for investigation.

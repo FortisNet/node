@@ -75,6 +75,7 @@ void point_tests() {
   const auto now = Time::now();
   PointState c(false, now), s(true, now);
   require(!c.grant() && !s.grant() && !c.active(), "premature grant");
+  require(c.control_interval(now) == 200ms, "initial grant cadence");
   auto one = c.message();
   require(s.observe(one, now) == Event::none && c.observe(one, now) == Event::stop, "role binding");
   auto reply = s.message();
@@ -84,9 +85,13 @@ void point_tests() {
   require(c.observe(s.message(), now) == Event::ready && s.observe(c.message(), now) == Event::ready,
           "both ready");
   require(c.active() && s.active() && c.valid(now + 5s) && !c.valid(now + 6s), "ack deadline");
+  require(c.control_interval(now + 2499ms) == 1s && c.control_interval(now + 2500ms) == 250ms,
+          "stalled ack probe boundary");
   auto stalled = s.message();
   require(c.observe(stalled, now + 1s) == Event::none && c.observe(stalled, now + 5s) == Event::none &&
               !c.valid(now + 7s), "duplicate does not extend lifetime");
+  require(c.control_interval(now + 2s) == 1s && c.control_interval(now + 5s) == 250ms,
+          "only fresh ack restores normal cadence");
   auto bogus = s.message();
   write16(bogus, 5, 65535);
   require(c.observe(bogus, now + 2s) == Event::stop && c.observe({}, now + 2s) == Event::stop,

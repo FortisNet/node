@@ -20,6 +20,13 @@ class PointState {
  public:
   PointState(bool server, Instant start) : server_(server), start_(start), last_ack_(start) {}
   bool active() const { return active_; }
+  std::chrono::milliseconds control_interval(Instant now) const {
+    using namespace std::chrono_literals;
+    // A lost control in either direction can stall a round trip. Probe
+    // more often only while waiting for a fresh authenticated acknowledgement.
+    if (!active_) return 200ms;
+    return now - last_ack_ >= 2500ms ? 250ms : 1000ms;
+  }
   bool valid(Instant now) const {
     using namespace std::chrono_literals;
     return now < start_ + 4min && now < last_ack_ + 6s && (active_ || now < start_ + 6s);
