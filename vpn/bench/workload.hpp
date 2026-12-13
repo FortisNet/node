@@ -7,10 +7,10 @@
 #include <cstring>
 using namespace vpn::lab;
 namespace {
-sockaddr_in endpoint(int fd, int i) {
+sockaddr_in endpoint(int fd, int i, unsigned flow = 0) {
   sockaddr_in address{};
   address.sin_family = AF_INET;
-  address.sin_port = htons(31000 + i);
+  address.sin_port = htons(31000 + i + 2 * flow);
   address.sin_addr.s_addr = htonl(0xc0000200 + i);
   const char* name = i == 1 ? "lab1" : "lab2";
   require(setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, 5) == 0, "device");

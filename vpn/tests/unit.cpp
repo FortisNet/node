@@ -1,10 +1,24 @@
 #include "batch.hpp"
 #include "fixture.hpp"
+#include "placement.hpp"
 #include <cstdio>
 
 using namespace vpn;
 using namespace vpn::lab;
 int main() {
+  cpu_set_t allowed;
+  CPU_ZERO(&allowed);
+  for (int i : {1, 3, 5, 7, 11}) CPU_SET(i, &allowed);
+  Placement placement(allowed, 2, true);
+  require(placement.generator() == 11 && placement.worker(0, false) == 1 && placement.worker(0, true) == 3 &&
+              placement.worker(1, false) == 5 && placement.worker(1, true) == 7,
+          "noncontiguous CPU mask");
+  require(Placement(allowed, 3, false).worker(2, true) == -1, "scheduler control");
+  bool rejected = false;
+  try {
+    Placement excess(allowed, 3, true);
+  } catch (const std::runtime_error&) { rejected = true; }
+  require(rejected, "oversubscribed CPU pinning");
   Pool pool;
   Buffer record{};
   std::array<Packet, 32> queue{};

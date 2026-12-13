@@ -19,15 +19,22 @@ class Tun {
     ~File() {
       if (fd >= 0) close(fd);
     }
-  } file_;
+    File() = default;
+    File(const File&) = delete;
+    File& operator=(const File&) = delete;
+  };
+  std::vector<File> queues_;
 
  public:
-  explicit Tun(int index) {
+  explicit Tun(int index, size_t count = 1) : queues_(checked_count(count)) {
     Socket control;
     ifreq req{};
-    req.ifr_flags = static_cast<short>(IFF_TUN | IFF_NO_PI | IFF_TUN_EXCL);
+    req.ifr_flags = static_cast<short>(IFF_TUN | IFF_NO_PI | IFF_TUN_EXCL | (count > 1 ? IFF_MULTI_QUEUE : 0));
     std::snprintf(req.ifr_name, IFNAMSIZ, "lab%d", index);
-    require(file_.fd >= 0 && ioctl(file_.fd, TUNSETIFF, &req) == 0, "exclusive tun");
+    require(fd() >= 0 && ioctl(fd(), TUNSETIFF, &req) == 0, "exclusive tun");
+    // Only attach additional queues to the device we just created exclusively.
+    req.ifr_flags &= ~IFF_TUN_EXCL;
+    for (size_t i = 1; i < count; ++i) require(fd(i) >= 0 && ioctl(fd(i), TUNSETIFF, &req) == 0, "attach TUN queue");
     auto configure = [&](unsigned long cmd, uint32_t address) {
       sockaddr_in in{};
       in.sin_family = AF_INET;
@@ -45,7 +52,11 @@ class Tun {
   }
   Tun(const Tun&) = delete;
   Tun& operator=(const Tun&) = delete;
-  int fd() const { return file_.fd; }
+  static size_t checked_count(size_t count) {
+    require(count >= 1 && count <= 4, "TUN queue count");
+    return count;
+  }
+  int fd(size_t queue = 0) const { return queues_.at(queue).fd; }
 };
 constexpr Route path{{192, 0, 2, 1}, {192, 0, 2, 2}};
 void check_namespace() {

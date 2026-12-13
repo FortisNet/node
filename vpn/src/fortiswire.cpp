@@ -43,7 +43,7 @@ void handshake(Endpoint& ep, int fd) {
   throw std::runtime_error("handshake deadline");
 }
 
-void run(bool server) {
+void run(bool server, bool batch) {
   validate_fds(server);
   auto socket = Socket::from_local(udp);
   close(udp);
@@ -65,7 +65,8 @@ void run(bool server) {
               recv(control, command, sizeof(command), 0) == 1 && command[0] == 'G',
           "activation denied");
   Pool pool;
-  std::array<Packet, balanced.limit> pending;
+  std::array<Packet, max_batch> pending;
+  Drain transmit, receive;
   while (Time::now() < deadline) {
     pollfd fds[] = {{control, POLLIN, 0}, {socket.fd(), POLLIN, 0}, {tun, POLLIN, 0}};
     int n = poll(fds, 3, 100);
@@ -75,19 +76,29 @@ void run(bool server) {
     require(!worker.sweep(1), "session expired");
     for (auto& f : fds) require(!(f.revents & (POLLERR | POLLNVAL | POLLHUP)), "descriptor lost");
     if (fds[1].revents & POLLIN) {
-      worker.receive(handle, [](std::span<const Bytes> packets) {
-        for (auto p : packets) require(write(tun, p.data(), p.size()) == ssize_t(p.size()), "TUN write");
-      });
+      // Drain only already available records. Always return to control and
+      // the opposite direction after a bounded number of nonblocking reads.
+      auto limit = batch ? receive.limit : 1;
+      size_t records = 0;
+      for (; records < limit; ++records) {
+        if (!worker.receive(handle, [](std::span<const Bytes> packets) {
+              for (auto p : packets) require(write(tun, p.data(), p.size()) == ssize_t(p.size()), "TUN write");
+            }))
+          break;
+      }
+      if (batch) receive.observe(records);
     }
     if (fds[2].revents & POLLIN) {
       size_t count = 0;
-      for (size_t i = 0; i < pending.size(); ++i) {
+      const size_t limit = batch ? transmit.limit : balanced.limit;
+      for (size_t i = 0; i < limit; ++i) {
         auto& b = pool.writable(i);
         auto len = read(tun, b.data(), b.size());
         if (len < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
         require(len > 0, "TUN read");
         if (len <= 1420 && route.permits(Bytes(b).first(len))) pending[count++] = {uint16_t(i), uint16_t(len)};
       }
+      if (batch) transmit.observe(count);
       auto ready = std::span(pending).first(count);
       while (!ready.empty()) {
         auto sent = worker.transmit(handle, pool, ready);
@@ -105,9 +116,10 @@ int main(int argc, char** argv) {
       std::puts("FortisWire lab v1 (fortiswire/1)");
       return 0;
     }
-    require(argc == 2 && (!std::strcmp(argv[1], "client") || !std::strcmp(argv[1], "server")),
+    bool batch = argc == 3 && !std::strcmp(argv[2], "--batch");
+    require((argc == 2 || batch) && (!std::strcmp(argv[1], "client") || !std::strcmp(argv[1], "server")),
             "expected client or server");
-    run(!std::strcmp(argv[1], "server"));
+    run(!std::strcmp(argv[1], "server"), batch);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FortisWire stopped: %s\n", e.what());
     return 1;

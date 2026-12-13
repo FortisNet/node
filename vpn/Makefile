@@ -4,7 +4,7 @@ CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
 HEADERS = $(wildcard include/*.hpp bench/*.hpp tests/*.hpp)
 TESTS = unit receiver renew worker transport stream stress
-BENCHES = baseline batch crypto tunnel privacy memory scale churn dispatch
+BENCHES = baseline batch crypto tunnel privacy memory scale churn dispatch queues
 .PHONY: all check fuzz benchmarks
 all: $(addprefix $(OUT)/,$(TESTS))
 benchmarks: $(addprefix $(OUT)/,$(BENCHES))

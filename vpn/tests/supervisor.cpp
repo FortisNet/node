@@ -1,58 +1,11 @@
-// The container alone owns NET_ADMIN. No route, credential or endpoint arguments.
 #include "tun_fixture.hpp"
-#include <sys/wait.h>
-#include <sys/prctl.h>
-#include <linux/capability.h>
-#include <sys/syscall.h>
-
+#include "child.hpp"
 namespace {
-struct Child {
-  int channel = -1;
-  pid_t pid = -1;
-  Child(const char* role, int udp, int tun) {
-    int pair[2];
-    require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) == 0, "control");
-    pid = fork();
-    require(pid >= 0, "fork");
-    if (!pid) {
-      int sources[] = {udp, tun, pair[1]};
-      for (auto& fd : sources)
-        if ((fd = fcntl(fd, F_DUPFD_CLOEXEC, 10)) < 0) _exit(120);
-      for (int i = 0; i < 3; ++i)
-        if (dup2(sources[i], 3 + i) < 0) _exit(121);
-      __user_cap_header_struct hdr{_LINUX_CAPABILITY_VERSION_3, 0};
-      __user_cap_data_struct caps[2]{};
-      if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || syscall(SYS_capset, &hdr, caps) || chdir(role)) _exit(122);
-      execl("./../fortiswire", "fortiswire", role, nullptr);
-      _exit(123);
-    }
-    close(pair[1]);
-    channel = pair[0];
-  }
-  Child(const Child&) = delete;
-  bool ready() {
-    pollfd f{channel, POLLIN, 0};
-    char c{};
-    return poll(&f, 1, 6000) == 1 && recv(channel, &c, 1, 0) == 1 && c == 'R';
-  }
-  void activate() { require(send(channel, "G", 1, MSG_NOSIGNAL) == 1, "activation"); }
-  int stop() {
-    close(channel);
-    int status = 0;
-    auto id = waitpid(pid, &status, 0);
-    bool exited = id == pid && WIFEXITED(status);
-    pid = -1;
-    return exited ? WEXITSTATUS(status) : -1;
-  }
-  ~Child() {
-    if (pid > 0) stop();
-  }
-};
-void trial(bool mismatch) {
+void trial(bool mismatch, bool batch) {
   Tun left(1), right(2);
   Link link;
-  Child server("server", link.b.fd(), right.fd());
-  Child client("client", link.a.fd(), left.fd());
+  Child server("server", link.b.fd(), right.fd(), -1, batch);
+  Child client("client", link.a.fd(), left.fd(), -1, batch);
   if (mismatch) {
     require(!server.ready() && server.stop() == 1, "alternate pin accepted");
     require(client.ready() && client.stop() == 1, "other side did not fail closed");
@@ -94,5 +47,6 @@ int main(int argc, char** argv) {
   const char* lab = std::getenv("FORTIS_DISPOSABLE_LAB");
   require(lab && !strcmp(lab, "yes") && argc == 2, "isolated lab only");
   check_namespace();
-  trial(!strcmp(argv[1], "mismatch"));
+  const char* batch = getenv("FW_BATCH_TEST");
+  trial(!strcmp(argv[1], "mismatch"), batch && !strcmp(batch, "1"));
 }
