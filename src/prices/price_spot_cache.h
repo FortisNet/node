@@ -120,6 +120,10 @@ class PriceSpotCache {
   size_t SweepMemory();
   uint64_t MemoryHits() const;
   uint64_t ContractMemoryHits() const;
+  // A change hint shared by writers using different wrappers over one KV.
+  // It never grants freshness or replaces a read of the underlying store.
+  uint64_t CoreUsdRevision() const;
+  uint64_t StoreEpoch() const { return store_.CacheEpoch(); }
 
   PriceSpotLookup Lookup(const char* fiat, const char* source_id,
                          int64_t now_ms, bool include_metadata = false) const;

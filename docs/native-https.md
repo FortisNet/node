@@ -9,6 +9,7 @@ On a host built from [FortisNet Node OS](https://github.com/FortisNet/node-os), 
 `HttpsListener` ([src/app/https_listener.h](../src/app/https_listener.h)) is a single nonblocking reactor thread. It owns every public socket and TLS context.
 
 - **Handshakes and uploads stay in the reactor.** The reactor performs TLS handshakes and accumulates each request until it is complete and admitted. Only then does it queue the request for the application workers. A slow handshake, a slow upload or an idle keep-alive connection never occupies a worker.
+- **Idle waiting.** With no client slots occupied, the reactor polls only listeners and control descriptors for up to 100 ms. Activation, reload, shutdown and new connections wake it directly. If the signal pipe is unavailable it keeps the 10 ms fallback. Active connections retain the shorter timer and buffered input runs immediately.
 - **Fairness.** Each reactor turn has a byte budget and an accept budget, so one busy connection cannot starve the others.
 - **Health bypass.** A complete `/healthz` request is dispatched through a separate health-only router. It does not use the application workers, the route lock or the admission queue.
 - **One parser.** The reactor uses the same `RequestParser` as the plain listener. Its `Head` entry point validates the request line and headers before any body memory is allocated.

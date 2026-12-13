@@ -238,6 +238,19 @@ bool probe_runs_without_state_lock(const char* method, const char* path) {
   return strcmp(path, "/healthz") == 0 || strcmp(path, "/probe") == 0 ||
          strcmp(path, "/probe/representation") == 0;
 }
+// Evaluate the existing lock exemptions once at registration. The caller's
+// optional unlocked path can change afterwards and stays a dispatch check.
+bool independent_route(const char* method, const char* path) {
+  constexpr const char* reads[] = {
+      "/probe/tls", "/probe/platform", "/metrics", "/", "/health", "/health.json", "/node.json",
+      "/firewall", "/firewall.json", "/firewall-kernel.json", "/assets/background.jpg", "/statusz",
+      "/stats", "/benchmark", "/statsz", "/api/v1/:service/traffic", "/errors", "/error", "/errorsz"};
+  for (const char* item : reads) if (strcmp(item, path) == 0) return true;
+  return route_runs_without_state_lock(method, path) || ai_history_read_runs_without_state_lock(method, path) ||
+         network_catalog_runs_without_state_lock(method, path) || spot_prices_run_without_state_lock(method, path) ||
+         price_snapshot_runs_without_state_lock(method, path) || probe_runs_without_state_lock(method, path);
+}
+
 // Media serves verified raster objects up to 2 MiB through the async handoff.
 // With 16 reserved slots, captured bodies are bounded by 32 MiB in total.
 constexpr size_t kCapturedResponseLimit = 2 * 1024 * 1024;
@@ -1412,6 +1425,59 @@ bool HttpRouter::Add(const char* method, const char* path, HttpRouteHandler hand
   return handler && AddRoute(method, path, nullptr, handler, context);
 }
 
+void HttpRouter::RouteIndex::Insert(const Route* routes, size_t index, bool canonical) {
+  const char* path = routes[index].Pattern(canonical);
+  // "/" and "/*" tie at specificity zero. Keep both in registration order.
+  if (path[1] == '\0' || strpbrk(path, ":*")) {
+    patterns[pattern_count++] = static_cast<uint8_t>(index);
+    return;
+  }
+  size_t pos = literal_count++;
+  while (pos && strcmp(routes[literals[pos - 1]].Pattern(canonical), path) > 0) {
+    literals[pos] = literals[pos - 1];
+    --pos;
+  }
+  literals[pos] = static_cast<uint8_t>(index);
+}
+
+size_t HttpRouter::RouteIndex::Match(const Route* routes, HttpRequest& request, bool canonical, bool head) const {
+  request.path_param_count = 0;
+  const auto priority = [&](const Route& route) {
+    return strcmp(route.method, request.method) == 0 ? 2 : (head && strcmp(route.method, "GET") == 0 ? 1 : 0);
+  };
+  // An exact literal wins over any parameter or rest match, even when
+  // HEAD falls back to GET. A different method may still match a pattern.
+  const auto end = literals + literal_count;
+  auto it = std::lower_bound(literals, end, request.path, [&](uint8_t id, const char* path) {
+    return strcmp(routes[id].Pattern(canonical), path) < 0;
+  });
+  size_t best = kMaxRoutes;
+  for (; it != end && strcmp(routes[*it].Pattern(canonical), request.path) == 0; ++it) {
+    const int rank = priority(routes[*it]);
+    if (rank == 2) return *it;
+    if (rank == 1) best = *it;
+  }
+  if (best != kMaxRoutes) return best;
+
+  size_t best_specificity = 0;
+  int best_priority = 0;
+  HttpPathParam candidate[kHttpMaxPathParams]{};
+  for (size_t i = 0; i < pattern_count; ++i) {
+    const size_t id = patterns[i];
+    const int rank = priority(routes[id]);
+    if (!rank) continue;
+    size_t count = 0, specificity = 0;
+    if (!route_path_matches(routes[id].Pattern(canonical), request.path, candidate, &count, &specificity)) continue;
+    if (specificity < best_specificity || (specificity == best_specificity && rank <= best_priority)) continue;
+    best = id;
+    best_specificity = specificity;
+    best_priority = rank;
+    request.path_param_count = count;
+    if (count) memcpy(request.path_params, candidate, count * sizeof(HttpPathParam));
+  }
+  return best;
+}
+
 bool HttpRouter::AddRoute(const char* method, const char* path, HttpHandler handler,
                           HttpRouteHandler raw_handler, void* context) {
   if (!method || !path || (!handler && !raw_handler)) return false;
@@ -1447,7 +1513,11 @@ bool HttpRouter::AddRoute(const char* method, const char* path, HttpHandler hand
   if (!route_bytes || registered_bytes > kMetricsRouteOutputBudget ||
       route_bytes > kMetricsRouteOutputBudget - registered_bytes) return false;
   metrics_worst_case_bytes_ = registered_bytes + route_bytes;
-  routes_[route_count_++] = {method, path, alias, handler, raw_handler, context};
+  routes_[route_count_] = {method, path, alias, handler, raw_handler, context};
+  direct_.Insert(routes_, route_count_, false);
+  canonical_.Insert(routes_, route_count_, true);
+  independent_[route_count_] = independent_route(method, path);
+  ++route_count_;
   return true;
 }
 
@@ -1537,7 +1607,6 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
     base::FunctionRef<HttpReadResult(int, HttpRequest*)> reader) {
   using Route = HttpRouter::Route;
   auto& routes_ = router_.routes_;
-  auto& route_count_ = router_.route_count_;
   auto& handoff_ = router_.handoff_;
   auto& unlocked_path_ = router_.unlocked_path_;
   auto& completion_hook_ = router_.completion_hook_;
@@ -1630,34 +1699,10 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
   }
   if (remote_ip) snprintf(request.remote_ip, sizeof(request.remote_ip), "%s", remote_ip);
   const bool head = strcmp(request.method, "HEAD") == 0;
-  const Route* match = nullptr;
-  size_t match_index = HttpRouter::kMaxRoutes;
-  size_t best_specificity = 0;
-  int best_method_priority = -1;
-  HttpPathParam best_params[kHttpMaxPathParams]{};
-  HttpPathParam candidate[kHttpMaxPathParams]{};
-  size_t best_param_count = 0;
   const bool canonical = strncmp(request.path, "/api/v1/", 8) == 0;
-  for (size_t i = 0; i < route_count_; ++i) {
-    const Route& route = routes_[i];
-    size_t candidate_count = 0, specificity = 0;
-    const char* pattern = canonical && route.alias ? route.alias : route.path;
-    if (!route_path_matches(pattern, request.path, candidate,
-                            &candidate_count, &specificity)) continue;
-    const int method_priority = strcmp(route.method, request.method) == 0 ? 2 :
-                                (head && strcmp(route.method, "GET") == 0) ? 1 : 0;
-    if (method_priority &&
-        (!match || specificity > best_specificity ||
-         (specificity == best_specificity && method_priority > best_method_priority))) {
-      match = &route;
-      match_index = i;
-      best_specificity = specificity;
-      best_method_priority = method_priority;
-      best_param_count = candidate_count;
-      if (candidate_count)
-        memcpy(best_params, candidate, candidate_count * sizeof(HttpPathParam));
-    }
-  }
+  const auto& index = canonical ? router_.canonical_ : router_.direct_;
+  const size_t match_index = index.Match(routes_, request, canonical, head);
+  const Route* match = match_index == HttpRouter::kMaxRoutes ? nullptr : &routes_[match_index];
   if (!match) {
     // A known path with an unregistered method is 404, the same answer as
     // for an unknown path (there is no 405).
@@ -1665,52 +1710,8 @@ bool ConnectionSession::Dispatch(int client, const char* remote_ip, const timesp
     router_.RecordMetrics(HttpRouter::kMaxRoutes, 404, elapsed_microseconds(dispatch_start));
     audit_request(audit_fd, request.remote_ip, "UNKNOWN", 404, "unmatched");
   } else {
-    request.path_param_count = best_param_count;
-    if (best_param_count)
-      memcpy(request.path_params, best_params, best_param_count * sizeof(HttpPathParam));
-    // Keep current KV, quota, and route state single-writer until those
-    // components gain finer-grained locks. Platform and TLS probes only read
-    // configuration and perform outbound I/O, so they do not need the lock.
-    // The public operations pages read only their own mutex-guarded state, so
-    // a refresh flood never queues behind API work on the route lock.
-    // Device enrollment, rotation and revocation are exempted; see
-    // route_runs_without_state_lock for the audit that allows it. The AI
-    // history read (GET|HEAD) is audited in
-    // ai_history_read_runs_without_state_lock, the network catalog
-    // (GET|HEAD /v1/networks) in network_catalog_runs_without_state_lock and
-    // the spot price read (GET|HEAD /v1/prices) in
-    // spot_prices_run_without_state_lock. Health and the pure probes are
-    // audited in probe_runs_without_state_lock.
-    const bool without_state_lock = strcmp(match->path, "/probe/tls") == 0 ||
-                                    strcmp(match->path, "/probe/platform") == 0 ||
-                                    (unlocked_path_ && strcmp(match->path, unlocked_path_) == 0) ||
-                                    strcmp(match->path, "/metrics") == 0 ||
-                                    strcmp(match->path, "/") == 0 ||
-                                    strcmp(match->path, "/health") == 0 ||
-                                    strcmp(match->path, "/health.json") == 0 ||
-                                    strcmp(match->path, "/node.json") == 0 ||
-                                    strcmp(match->path, "/firewall") == 0 ||
-                                    strcmp(match->path, "/firewall.json") == 0 ||
-                                    strcmp(match->path, "/firewall-kernel.json") == 0 ||
-                                    strcmp(match->path, "/assets/background.jpg") == 0 ||
-                                    strcmp(match->path, "/statusz") == 0 ||
-                                    strcmp(match->path, "/stats") == 0 ||
-                                    strcmp(match->path, "/benchmark") == 0 ||
-                                    strcmp(match->path, "/statsz") == 0 ||
-                                    strcmp(match->path, "/api/v1/:service/traffic") == 0 ||
-                                    strcmp(match->path, "/errors") == 0 ||
-                                    strcmp(match->path, "/error") == 0 ||
-                                    strcmp(match->path, "/errorsz") == 0 ||
-                                    route_runs_without_state_lock(match->method, match->path) ||
-                                    ai_history_read_runs_without_state_lock(match->method,
-                                                                            match->path) ||
-                                    network_catalog_runs_without_state_lock(match->method,
-                                                                            match->path) ||
-                                    spot_prices_run_without_state_lock(match->method,
-                                                                       match->path) ||
-                                    price_snapshot_runs_without_state_lock(match->method,
-                                                                           match->path) ||
-                                    probe_runs_without_state_lock(match->method, match->path);
+    const bool without_state_lock = router_.independent_[match_index] ||
+        (unlocked_path_ && strcmp(match->path, unlocked_path_) == 0);
     HttpReply capture(head);
     capture.client_ = client;
     capture.handoff_ = handoff_;

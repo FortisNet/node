@@ -1,6 +1,8 @@
 #include "https_listener_internal.h"
 #include "file_descriptor.h"
 
+#include <functional>
+
 namespace fortis::app {
 namespace https_detail {
 uint64_t now_ms() {
@@ -328,8 +330,12 @@ bool Ingress::Configure(const HttpsLimits& limits) {
   if (!http::ReserveHttpTransports(limits.max_connections)) return false;
   connections = std::vector<std::unique_ptr<Connection>>(limits.max_connections);
   rates = std::vector<Rate>(limits.max_connections * kRateEntriesPerConnection);
+  static_assert(HttpsLimits::kMaxConnections * kRateEntriesPerConnection <= UINT16_MAX);
+  handshake_slots.resize(connections.size());
+  rate_hints.assign(rates.size(), 0);
   per_client_connections = limits.max_connections_per_address;
   application_requests = limits.max_connections - kConnectionReserve;
+  available_admissions = 0;
   handshakes = HandshakeLimit(limits.max_connections);
   keep_alive_idle_ms = limits.keep_alive_idle_seconds * 1000ULL;
   return true;
@@ -350,7 +356,10 @@ bool Ingress::Reload() {
   return true;
 }
 
-bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
+Ingress::Rate* Ingress::FindRate(const std::string& peer, uint64_t now) {
+  // A collision or eviction must never transfer a quota between peers.
+  auto& hint = rate_hints[std::hash<std::string>{}(peer) % rate_hints.size()];
+  if (rates[hint].peer == peer) return &rates[hint];
   Rate* candidate = nullptr;
   for (auto& rate : rates) {
     if (rate.peer == peer) {
@@ -359,6 +368,12 @@ bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
     }
     if (!candidate && (rate.peer.empty() || (now > rate.updated && now - rate.updated > 60000))) candidate = &rate;
   }
+  if (candidate) hint = static_cast<uint16_t>(candidate - rates.data());
+  return candidate;
+}
+
+bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
+  Rate* candidate = FindRate(peer, now);
   if (!candidate) return false;
   if (candidate->peer != peer) {
     candidate->peer = peer;
@@ -518,17 +533,25 @@ void Ingress::Dispatch(Connection& connection) {
     if (!health->Dispatch(connection.fd, connection.peer.c_str())) connection.Finish();
     return;
   }
-  size_t admitted = 0;
-  for (const auto& other : connections)
-    if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++admitted;
+  // Only this reactor admits requests. Workers can only increase capacity,
+  // so consume known free slots and recount on exhaustion. A completed
+  // request frees its slot even before the next Reap.
+  if (!available_admissions) {
+    size_t admitted = 0;
+    for (const auto& other : connections)
+      if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++admitted;
+    if (admitted < application_requests) available_admissions = application_requests - admitted;
+  }
   base::LockGuard lock(pool->mutex);
   // The worker reads reactor_response only after this lock is released.
   connection.reactor_response = false;
-  if (admitted >= application_requests || connection.peer.size() >= INET_ADDRSTRLEN ||
+  if (!available_admissions || connection.peer.size() >= INET_ADDRSTRLEN ||
       !QueueHttpConnection(pool, connection.fd, connection.peer.c_str())) {
     connection.reactor_response = true;
     Answer(connection, 503, "Service Unavailable");
+    return;
   }
+  --available_admissions;
 }
 
 void Ingress::Advance(Connection& connection) {
@@ -590,8 +613,13 @@ void Ingress::Advance(Connection& connection) {
 }
 
 void Ingress::Accept(int server, bool encrypted) {
-  // Bounded accept batch; no TLS work on the accept path.
-  for (unsigned batch = 0; batch < 64; ++batch) {
+  // Only the reactor can release slots, and it cannot reap during this batch.
+  constexpr size_t kBatch = 64;
+  std::array<uint16_t, kBatch> free_slots;
+  size_t available = 0, used = 0, count = 0;
+  bool scanned = false;
+  in_addr_t previous = 0;
+  for (size_t batch = 0; batch < kBatch; ++batch) {
     sockaddr_in peer{};
     socklen_t length = sizeof(peer);
     base::FileDescriptor accepted_socket(accept(server, reinterpret_cast<sockaddr*>(&peer), &length));
@@ -601,15 +629,19 @@ void Ingress::Accept(int server, bool encrypted) {
     if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof(no_delay)) != 0) { continue; }
     char address[INET_ADDRSTRLEN]{};
     inet_ntop(AF_INET, &peer.sin_addr, address, sizeof(address));
-    size_t count = 0, free_slot = connections.size();
-    for (size_t i = 0; i < connections.size(); ++i) {
-      if (!connections[i]) {
-        free_slot = i;
-        continue;
+    if (!scanned || (used < available && peer.sin_addr.s_addr != previous)) {
+      count = 0;
+      for (size_t i = connections.size(); i-- > 0;) {
+        if (connections[i]) {
+          if (connections[i]->peer == address) ++count;
+        } else if (!scanned && available < kBatch) {
+          free_slots[available++] = static_cast<uint16_t>(i);
+        }
       }
-      if (connections[i]->peer == address) ++count;
+      previous = peer.sin_addr.s_addr;
+      scanned = true;
     }
-    if (free_slot == connections.size() || count >= per_client_connections) {
+    if (used == available || count >= per_client_connections) {
       ++rejected;
       continue;
     }
@@ -617,24 +649,32 @@ void Ingress::Accept(int server, bool encrypted) {
                                                    encrypted ? configuration : nullptr, completions.WriteFd());
     if (connection->Start()) {
       ++accepted;
-      connections[free_slot] = std::move(connection);
+      connections[free_slots[used++]] = std::move(connection);
+      ++count;
     } else ++rejected;
   }
 }
 
 void Ingress::ScheduleHandshakes(uint64_t now) {
-  size_t active = 0;
-  for (const auto& connection : connections)
-    if (connection && connection->phase == Phase::Handshake) ++active;
-  // Admit oldest first. Queued sockets have no TLS buffers yet and share
-  // the original absolute handshake deadline, including time in this queue.
-  while (active < handshakes) {
-    Connection* oldest = nullptr;
-    for (const auto& connection : connections) {
-      if (!connection || connection->phase != Phase::QueuedHandshake || connection->deadline <= now) continue;
-      if (!oldest || connection->deadline < oldest->deadline) oldest = connection.get();
-    }
-    if (!oldest) break;
+  size_t active = 0, queued = 0;
+  for (size_t i = 0; i < connections.size(); ++i) {
+    const auto& connection = connections[i];
+    if (!connection) continue;
+    const auto phase = connection->phase.load();
+    if (phase == Phase::Handshake && ++active >= handshakes) return;
+    if (phase == Phase::QueuedHandshake && connection->deadline > now)
+      handshake_slots[queued++] = static_cast<uint16_t>(i);
+  }
+  // Preserve the original absolute deadline and lowest-slot tie break.
+  const auto later = [this](uint16_t a, uint16_t b) {
+    const auto left = connections[a]->deadline, right = connections[b]->deadline;
+    return left == right ? a > b : left > right;
+  };
+  auto begin = handshake_slots.begin();
+  std::make_heap(begin, begin + queued, later);
+  while (queued && active < handshakes) {
+    std::pop_heap(begin, begin + queued, later);
+    auto& oldest = connections[handshake_slots[--queued]];
     if (!oldest->BeginHandshake()) {
       ++handshake_failures;
       oldest->Finish();
@@ -642,7 +682,8 @@ void Ingress::ScheduleHandshakes(uint64_t now) {
   }
 }
 
-void Ingress::Reap(uint64_t now) {
+bool Ingress::Reap(uint64_t now) {
+  bool occupied = false;
   for (auto& connection : connections) {
     if (!connection) continue;
     if (connection->phase.load(std::memory_order_acquire) == Phase::Finished) {
@@ -657,12 +698,15 @@ void Ingress::Reap(uint64_t now) {
     if (connection->phase != Phase::Dispatched && now >= connection->deadline) {
       ++expired;
       connection.reset();
-    }
+    } else occupied = true;
   }
+  return occupied;
 }
 
 bool Ingress::Run(AdmissionGate* gate) {
   if (!completions.Open()) return false;
+  constexpr size_t first_client = 5;
+  const int signal_fd = SignalWakeFd();
   while (!ShutdownRequested()) {
     if (gate && !gate->Refresh()) return false;
     if (TakeCertificateReload()) {
@@ -670,14 +714,16 @@ bool Ingress::Run(AdmissionGate* gate) {
       else base::LogError("https", "Certificate reload refused; retaining active generation");
     }
     const uint64_t now = now_ms();
-    Reap(now);
-    ScheduleHandshakes(now);
+    const bool occupied = Reap(now);
+    if (occupied) ScheduleHandshakes(now);
     // The poll set is a member: its size follows the configured limit and it
     // stays off the reactor's stack.
-    sockets.assign(connections.size() + 3, pollfd{});
+    sockets.assign(first_client + (occupied ? connections.size() : 0), pollfd{});
     sockets[0] = {gate ? gate->Listener(listener) : listener, POLLIN, 0};
     sockets[1] = {redirect.get(), POLLIN, 0};
     sockets[2] = {completions.ReadFd(), POLLIN, 0};
+    sockets[3] = {signal_fd, POLLIN, 0};
+    sockets[4] = {gate ? gate->ControlFd() : -1, POLLIN, 0};
     if (now >= next_summary) {
       base::LogInfo("https",
                     "Ingress totals accepted=%llu rejected=%llu handshake_failed=%llu expired=%llu refused=%llu",
@@ -687,19 +733,29 @@ bool Ingress::Run(AdmissionGate* gate) {
       next_summary = now + 60000;
     }
     bool buffered_input = false;
-    for (size_t i = 0; i < connections.size(); ++i) {
+    const size_t polled_clients = sockets.size() - first_client;
+    for (size_t i = 0; i < polled_clients; ++i) {
       auto& connection = connections[i];
-      sockets[i + 3].fd = -1;
+      sockets[i + first_client].fd = -1;
       if (!connection) continue;
       if (connection->phase == Phase::Dispatched) continue;
       if (connection->phase != Phase::QueuedHandshake) {
-        sockets[i + 3] = {connection->fd, connection->events, 0};
+        sockets[i + first_client] = {connection->fd, connection->events, 0};
         buffered_input = buffered_input || (connection->phase == Phase::Reading && connection->HasBufferedInput());
       }
     }
-    const int ready = poll(sockets.data(), sockets.size(), buffered_input ? 0 : 10);
+    // With no client deadlines, only listener and control events need
+    // immediate attention. Keep the short fallback if pipe creation failed.
+    const int timeout_ms = !occupied && signal_fd >= 0 ? 100 : 10;
+    const int ready = poll(sockets.data(), sockets.size(), buffered_input ? 0 : timeout_ms);
     if (ShutdownRequested()) break;
-    if (ready < 0 && errno != EINTR) return false;
+    if (ready < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (sockets[3].revents & POLLIN) DrainSignalWake();
+    // Refresh may replace the probe listener. Discard the old poll mapping.
+    if (sockets[4].revents) continue;
     if (sockets[0].revents & (POLLERR | POLLNVAL)) return false;
     if (sockets[2].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
     if (sockets[2].revents & POLLIN) {
@@ -712,13 +768,13 @@ bool Ingress::Run(AdmissionGate* gate) {
     if (sockets[0].revents & POLLIN) Accept(sockets[0].fd, true);
     if (!ShutdownRequested() && (sockets[1].revents & POLLIN)) Accept(redirect.get(), false);
     size_t handshake_steps = 0;
-    for (size_t i = 0; i < connections.size() && !ShutdownRequested(); ++i) {
+    for (size_t i = 0; i < polled_clients && !ShutdownRequested(); ++i) {
       auto& connection = connections[i];
       if (!connection || connection->phase == Phase::QueuedHandshake || connection->phase == Phase::Dispatched ||
           connection->phase == Phase::Finished)
         continue;
       // Try pending decrypted/retained bytes even without a socket event.
-      if (!sockets[i + 3].revents && !connection->HasBufferedInput()) continue;
+      if (!sockets[i + first_client].revents && !connection->HasBufferedInput()) continue;
       const bool handshake = connection->phase == Phase::Handshake;
       Advance(*connection);
       // A handshake step can cost milliseconds of private-key work, and a

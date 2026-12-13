@@ -638,6 +638,37 @@ bool drain_quota(Journal& journal) {
   return false;
 }
 
+void test_sync_json_storage() {
+  Journal journal;
+  snprintf(journal.directory, sizeof(journal.directory), "%s/json-sizes", g_root);
+  mkdir(journal.directory, 0700);
+  if (!open_journal(&journal, false)) return fail("JSON sizes", "cannot open journal");
+  auto status = [&](const Bytes& body) {
+    Bytes request, response;
+    request.Text("POST /v1/sync HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nauthorization: Bearer ");
+    request.Text(device('A')->token);
+    char header[128];
+    snprintf(header, sizeof(header), "\r\ncontent-type: application/json\r\nContent-Length: %zu\r\n\r\n", body.size);
+    request.Text(header);
+    request.Append(body.data, body.size);
+    Parsed parsed;
+    return dispatch(*journal.router, request, &response) && parse_response(response, &parsed) ? parsed.status : -1;
+  };
+  Bytes padded;
+  padded.Text("{}");
+  while (padded.size < 96) padded.Text(" ");
+  CHECK(status(padded) == 200, "inline token storage boundary");
+  padded.Text(" ");
+  CHECK(status(padded) == 200, "heap token storage boundary");
+  padded.Text("!");
+  CHECK(status(padded) == 400, "malformed JSON after inline boundary");
+  Bytes dense;
+  dense.Text("{\"extra\":[0");
+  for (int i = 1; i < 8192; ++i) dense.Text(",0");
+  dense.Text("]}");
+  CHECK(status(dense) == 413, "large inputs retain the token limit");
+}
+
 void replay_oracle(const tj::Value* fixture) {
   const tj::Value* groups = tj::Get(fixture, "groups");
   const tj::Value* cases = tj::Get(fixture, "cases");
@@ -911,6 +942,22 @@ void test_journal_concurrency() {
     snprintf(cursor, sizeof(cursor), "%s", page.cursor);
     if (!page.has_more) break;
   }
+  // A caught-up reader needs no arena for account prefixes or event parsing.
+  journal_sync::Journal journal(fleet.kv);
+  const char* ids[] = {fleet.accounts[0].id, fleet.accounts[1].id};
+  auto at_head = [&](int64_t issued, bool reset) {
+    char input[journal_sync::kCursorTextBytes];
+    journal_sync::FormatCursor(cursor + 17, issued, input);
+    tj::Arena empty{};
+    journal_sync::PageResult page;
+    CHECK(journal.Read(ids, 2, input, strlen(input), 7, kT0, false, 0, collect, seen, empty, &page),
+          "caught-up sync needs no scratch memory");
+    CHECK(page.reset == reset && !page.has_more && !page.events && !strcmp(page.cursor, cursor),
+          "validate age before returning an empty page at the renewed watermark");
+  };
+  at_head(kT0 - journal_sync::kCursorMaxAgeMs, false);
+  at_head(kT0 - journal_sync::kCursorMaxAgeMs - 1, true);
+  at_head(kT0 + 1, true);
   CHECK(all->count == static_cast<size_t>(4 * fleet.frames), "the final read has every watched event");
   bool ordered = true, distinct = true;
   for (size_t i = 1; i < all->count; ++i) ordered = ordered && all->sequences[i] > all->sequences[i - 1];
@@ -1180,6 +1227,7 @@ int main(int argc, char** argv) try {
     return 2;
   }
   replay_oracle(fixture);
+  test_sync_json_storage();
   test_journal_concurrency();
   test_crash_images();
   test_scope_isolation();

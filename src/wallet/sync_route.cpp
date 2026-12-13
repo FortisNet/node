@@ -8,6 +8,7 @@
 #include "sync_request.h"
 #include "provider_text.h"
 
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -211,6 +212,26 @@ Visit write_change(void* context, size_t account_index, const tj::Value* event, 
   return out.ok ? Visit::kWritten : Visit::kFailed;
 }
 
+// The parser consumes at least one input byte per token. Use that upper
+// bound for larger bodies and keep typical cursor polls entirely inline.
+// CheckSchema copies retained JSON values into the request arena.
+int decode_input(const http::HttpRequest& request, tj::Arena& arena, Input* input) {
+  codec::BoundedJsonToken local[96];
+  const size_t capacity = request.json_content_type
+      ? std::min<size_t>(request.body_length, codec::kBoundedJsonMaxTokens) : 0;
+  std::unique_ptr<codec::BoundedJsonToken[], base::StorageDeleter> storage;
+  if (capacity > std::size(local)) {
+    storage = base::AllocateStorage<codec::BoundedJsonToken[]>(capacity * sizeof(local[0]));
+    if (!storage) return 500;
+  }
+  discovery::DiscoveryBody body;
+  const int status = discovery::ParseDiscoveryBody(request, storage ? storage.get() : local, capacity, &body);
+  if (status) return status;
+  if (body.kind == discovery::DiscoveryBodyKind::kProtobuf)
+    return DecodeProto(body.bytes, body.length, arena, input) ? 0 : 400;
+  return CheckSchema(body.kind == discovery::DiscoveryBodyKind::kJson ? &body.json : nullptr, arena, input) ? 0 : 400;
+}
+
 }  // namespace
 
 Route::~Route() { Stop(); }
@@ -396,44 +417,19 @@ void Route::Serve(int client, const http::HttpRequest& request) {
   // content-type parsing and the body schema (auth-first).
   const auth::DevicePolicyResult policy = auth::AuthorizeDeviceRequest(request, 1, attestation_required_);
   if (reply_policy(client, policy)) return;
-  std::unique_ptr<codec::BoundedJsonToken[], base::StorageDeleter> token_storage;
-  codec::BoundedJsonToken* tokens = nullptr;
-  if (request.json_content_type) {
-    token_storage = base::AllocateStorage<codec::BoundedJsonToken[]>(sizeof(codec::BoundedJsonToken) * codec::kBoundedJsonMaxTokens);
-    tokens = token_storage.get();
-    if (!tokens) {
-      reply_text(client, 500, "Internal Server Error", "{\"error\":\"INTERNAL\"}", &policy);
-      return;
-    }
-  }
-  discovery::DiscoveryBody body;
-  const int framing = discovery::ParseDiscoveryBody(request, tokens, tokens ? codec::kBoundedJsonMaxTokens : 0, &body);
-  if (framing) {
-    token_storage.reset();
-    reply_text(client, framing,
-               framing == 415 ? "Unsupported Media Type" : framing == 413 ? "Payload Too Large" : "Bad Request",
-               framing == 415   ? "{\"error\":\"UNSUPPORTED_MEDIA_TYPE\"}"
-               : framing == 413 ? "{\"error\":\"BODY_TOO_LARGE\"}"
-                                : "{\"error\":\"BAD_REQUEST\"}",
-               &policy);
-    return;
-  }
   tj::Arena arena = tj::GrowingArena(kSyncArenaBytes);
   std::unique_ptr<tj::Arena, tj::ArenaBlocksDeleter> arena_blocks(&arena);
   Input input;
-  const bool protobuf_body = body.kind == discovery::DiscoveryBodyKind::kProtobuf;
-  const bool schema_ok =
-      protobuf_body || CheckSchema(body.kind == discovery::DiscoveryBodyKind::kJson ? &body.json : nullptr, arena, &input);
-  // CheckSchema copied every value it kept into the arena.
-  token_storage.reset();
-  if (!schema_ok) {
-    tj::FreeArena(arena);
-    reply_text(client, 400, "Bad Request", "{\"error\":\"BAD_REQUEST\"}", &policy);
-    return;
-  }
-  if (protobuf_body && !DecodeProto(body.bytes, body.length, arena, &input)) {
-    tj::FreeArena(arena);
-    reply_text(client, 400, "Bad Request", "{\"error\":\"BAD_REQUEST\"}", &policy);
+  const int status = decode_input(request, arena, &input);
+  if (status) {
+    reply_text(client, status,
+               status == 500 ? "Internal Server Error" :
+               status == 415 ? "Unsupported Media Type" : status == 413 ? "Payload Too Large" : "Bad Request",
+               status == 500 ? "{\"error\":\"INTERNAL\"}" :
+               status == 415 ? "{\"error\":\"UNSUPPORTED_MEDIA_TYPE\"}"
+               : status == 413 ? "{\"error\":\"BODY_TOO_LARGE\"}"
+                               : "{\"error\":\"BAD_REQUEST\"}",
+               &policy);
     return;
   }
   Request read;

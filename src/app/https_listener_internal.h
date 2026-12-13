@@ -179,16 +179,21 @@ struct Ingress {
   // Fixed after Configure: the reactor never resizes these while it serves.
   size_t per_client_connections = kPerClientConnections;
   size_t application_requests = kApplicationRequests;
+  size_t available_admissions = 0;  // Reactor-only lower bound on free application slots.
   size_t handshakes = kHandshakes;
   uint64_t keep_alive_idle_ms = HttpsLimits{}.keep_alive_idle_seconds * 1000ULL;
   std::vector<std::unique_ptr<Connection>> connections = std::vector<std::unique_ptr<Connection>>(kConnections);
+  // Reactor scratch. Only the prefix populated in this scheduling pass is live.
+  std::vector<uint16_t> handshake_slots = std::vector<uint16_t>(kConnections);
   struct Rate {
     std::string peer;
     double tokens = 400;
     uint64_t updated = 0;
   };
   std::vector<Rate> rates = std::vector<Rate>(kConnections * kRateEntriesPerConnection);
-  std::vector<pollfd> sockets;  // Reactor-only poll set, one per connection plus three.
+  std::vector<uint16_t> rate_hints = std::vector<uint16_t>(rates.size());
+  Rate* FindRate(const std::string& peer, uint64_t now);
+  std::vector<pollfd> sockets;  // Reactor-only poll set, control descriptors followed by connection slots.
   uint64_t accepted = 0;
   uint64_t rejected = 0;
   uint64_t handshake_failures = 0;
@@ -210,7 +215,7 @@ struct Ingress {
   void Advance(Connection& connection);
   void Accept(int server, bool encrypted);
   void ScheduleHandshakes(uint64_t now);
-  void Reap(uint64_t now);
+  bool Reap(uint64_t now);  // True if any connection remains.
   bool Run(AdmissionGate* gate = nullptr);
 };
 

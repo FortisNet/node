@@ -74,7 +74,7 @@ flowchart LR
 ```
 
 - **Warm thread.** Every five seconds it asks the shared spot owner to refresh selected core coins and custom IDs when they are within 20 seconds of expiry. Other built-in coins are scheduled about once a minute. It uses the same provider lanes, fallbacks and deadlines as foreground spot requests.
-- **Publisher.** Every second, and at each quote's expiry time, it reads the six cache entries and builds a complete, immutable generation of at most 8 KiB.
+- **Publisher.** Every second it checks for committed core USD or Kraken changes and store recovery. It reads the six cache entries and builds a complete, immutable generation of at most 8 KiB on changes, at freshness and expiry boundaries, after failed reads and at least every ten seconds while healthy. Unchanged checks leave the sequence and build time intact.
 - **View.** It accepts a generation only if it is newer than the current one, not dated in the future and not expired. At each quote's freshness deadline the view sets that quote's `stale` flag and changes the `ETag` itself, without waiting for the publisher. The last accepted generation stays available until its hard expiry.
 - **Route handler.** It authorizes the device and copies the bytes of the current generation. It never reads the price store and holds no provider credentials. It cannot start a refresh.
 

@@ -7,7 +7,9 @@
 #include "sync_scope.h"
 #include "unit_test_support.h"
 
+#include <atomic>
 #include <ctime>
+#include <thread>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
@@ -140,6 +142,34 @@ void renewal_boundary_and_expired_watches() {
   Require(fixture.Accounts().size() == 1, "renewal preserves authorized scope");
   Require(expiry_of(fixture.store, topic, fixture.clock.NowMs()) == fixture.clock.NowMs() + 15 * 60000,
           "watch at renewal boundary receives a full fifteen-minute lease");
+}
+
+void concurrent_cache_invalidation() {
+  Fixture fixture;
+  fixture.Watch(kDevice, "portfolio:first", fixture.first.id, kNow + 3600000);
+  fixture.Watch(kDevice, "portfolio:second", fixture.second.id, kNow + 3600000);
+  Require(fixture.Accounts().size() == 2, "prime shared account scope");
+  std::atomic<bool> valid{true};
+  auto read = [&] {
+    for (unsigned i = 0; i < 256; ++i) {
+      testing::JsonArena arena;
+      sync::ScopeAccount* rows = nullptr;
+      size_t count = 0;
+      if (!fixture.scope.Accounts(kDevice, kNow, arena.get(), &rows, &count) || count != 2) {
+        valid = false;
+        return;
+      }
+      if (i % 8 == 0) fixture.scope.Invalidate(kDevice);
+      const unsigned first = !strcmp(rows[0].id, fixture.first.id) ? 0 : 1;
+      if (strcmp(rows[first].id, fixture.first.id) || strcmp(rows[first].address, "account:first") ||
+          strcmp(rows[1 - first].id, fixture.second.id) || strcmp(rows[1 - first].address, "account:second"))
+        valid = false;
+    }
+  };
+  std::thread other(read);
+  read();
+  other.join();
+  Require(valid.load(), "concurrent invalidations preserve complete request-owned account rows");
 }
 
 void ownership_failure_and_lifecycle() {
@@ -344,6 +374,7 @@ int main() {
   suite.Run("account resolution/isolation", account_resolution_and_isolation);
   suite.Run("cache boundary/invalidation", cache_expiry_and_topic_invalidation);
   suite.Run("watch renewal boundary", renewal_boundary_and_expired_watches);
+  suite.Run("concurrent cache invalidation", concurrent_cache_invalidation);
   suite.Run("arena ownership/failure/lifecycle", ownership_failure_and_lifecycle);
   suite.Run("account scratch exhaustion", account_scratch_exhaustion);
   suite.Run("sync HTTP scope changes and journal failure", sync_route_rechecks_scope_between_pages);
