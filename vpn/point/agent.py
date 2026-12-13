@@ -86,10 +86,12 @@ def link(args, control=None):
             stack.enter_context(packet)
             stack.enter_context(adapter)
         os.set_blocking(packet.fileno(), False)
-        pooled = getattr(args, "pool", False)
+        internet = getattr(args, "internet", False)
+        pooled = internet or getattr(args, "pool", False)
         if pooled and (server or not args.tun):
             raise ValueError("pool requires a Linux TUN client")
-        cmd = [args.binary, "pool-client" if pooled else args.role, *args.local, *args.peer, str(packet.fileno())]
+        role = "exit-client" if internet else "pool-client" if pooled else args.role
+        cmd = [args.binary, role, *args.local, *args.peer, str(packet.fileno())]
         worker = subprocess.Popen(cmd, cwd=args.credentials, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, bufsize=0, pass_fds=(packet.fileno(),))
         try:
@@ -109,10 +111,13 @@ def link(args, control=None):
                 adapter = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
                 adapter.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, DEVICE + b"\0")
                 adapter.bind((SERVER, 53) if server else (client, 0))
-                if not server:
+                if not server and not internet:
                     adapter.connect((SERVER, 53))
             worker.stdin.write(b"G")
             wait_state(worker, b"R", 6, control)
+            if internet:
+                from exit_client import route_default
+                route_default()
             yield worker, adapter
         finally:
             with contextlib.suppress(OSError):
@@ -166,8 +171,15 @@ def serve_client(args, control):
     if control.recv(1) != b"C":
         return
     with link(args, control) as (worker, adapter):
-        verify_dns(worker, adapter, args.tun, control)
-        control.sendall(b"T" if args.tun else b"D")
+        if getattr(args, "internet", False):
+            from exit_client import verify_internet
+            verify_internet()
+            if worker.poll() is not None:
+                raise ConnectionError("worker exited during check")
+            control.sendall(b"E")
+        else:
+            verify_dns(worker, adapter, args.tun, control)
+            control.sendall(b"T" if args.tun else b"D")
         while worker.poll() is None:
             ready = select.select([control, worker.stdout], [], [], 1)[0]
             if worker.stdout in ready:
@@ -196,8 +208,8 @@ def listen(args):
                 with conn:
                     try:
                         serve_client(args, conn)
-                    except OSError:
-                        print("connection closed", file=sys.stderr)
+                    except OSError as error:
+                        print(f"connection closed ({error})", file=sys.stderr)
         finally:
             path.unlink(missing_ok=True)
 
@@ -211,10 +223,12 @@ def main():
     parser.add_argument("--peer", nargs=2, required=True)
     parser.add_argument("--control")
     parser.add_argument("--tun", action="store_true")
-    parser.add_argument("--pool", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pool", action="store_true")
+    mode.add_argument("--internet", action="store_true")
     args = parser.parse_args()
-    if args.pool and (not args.tun or args.role != "client"):
-        parser.error("--pool requires client --tun")
+    if (args.pool or args.internet) and (not args.tun or args.role != "client"):
+        parser.error("lease modes require client --tun")
     args.binary = args.binary.resolve(strict=True)
     if bool(args.control) != (args.role == "client"):
         parser.error("only the client requires --control")

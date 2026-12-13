@@ -4,6 +4,7 @@
 #include "session.hpp"
 #include "point_state.hpp"
 #include "point_lease.hpp"
+#include "exit_route.hpp"
 #include <charconv>
 #include <cstdio>
 #include <csignal>
@@ -71,9 +72,12 @@ inline void restrict_worker(int packets) {
 }
 
 inline void transfer(bool server, Socket& sock, int packets, bool pooled = false, Byte slot = 0,
-                     const PeerCertificate* pinned = nullptr) {
+                     const PeerCertificate* pinned = nullptr, bool internet = false) {
+  require(!internet || pooled, "exit requires a pinned lease");
+  const auto* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
+  const bool finish_checksum = internet && server && offload && !std::strcmp(offload, "yes");
   Assignment assignment(server, server && !pooled ? 1 : slot);
-  const auto profile = pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
+  const auto profile = internet ? fortiswire::Profile::internet : pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
   Credentials credentials(server ? "server" : "client", Suite::aes128, BufferMode::compact, profile);
   std::optional<PeerCertificate> expected;
   if (!pinned) pinned = &expected.emplace(server ? "client.pem" : "server.pem");
@@ -145,7 +149,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
           case Event::none: break;
         }
       } else if (state.active()) {
-        auto decoded = decode(data, reverse);
+        // Exit mode deliberately carries a single member with no padding.
+        auto inbound = reverse;
+        if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
+                         !exit_route(inbound, data.subspan(6), server))) continue;
+        auto decoded = decode(data, inbound);
         if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) continue;
         const auto members = std::span(decoded.members).first(decoded.count);
         if (std::any_of(members.begin(), members.end(), [](Bytes p) { return p.size() > inner_mtu; })) continue;
@@ -161,7 +169,10 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       require(len > 0, "adapter closed");
       if (size_t(len) > inner_mtu) continue;
       Packet item{0, uint16_t(len)};
-      auto r = encode(pool, std::span(&item, 1), route, single, encoded);
+      auto outbound_route = route;
+      if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) continue;
+      if (finish_checksum) finish_tcp_checksum(std::span(buf).first(len));
+      auto r = encode(pool, std::span(&item, 1), outbound_route, single, encoded);
       if (r.count) require(ep.write(Bytes(encoded).first(r.length)), "packet send");
     }
   }

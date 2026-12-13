@@ -1,3 +1,4 @@
+#include "exit_route.hpp"
 #include "session.hpp"
 #include "point_state.hpp"
 #include "point_lease.hpp"
@@ -6,6 +7,33 @@
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+void exit_tests() {
+  using namespace vpn::point;
+  Pool packets;
+  auto allowed = [&](Route inner, bool outbound) {
+    synthetic(packets, 0, 64, inner);
+    auto route = outbound ? forward : reverse;
+    auto packet = Bytes(packets.writable(0)).first(64);
+    require(!exit_route(route, packet.first(27), outbound), "truncated exit");
+    return exit_route(route, packet, outbound);
+  };
+  Route web{forward.source, {1, 1, 1, 1}};
+  require(allowed(web, true) && allowed({web.destination, web.source}, false), "public exit");
+  auto other = lease_route(2).source;
+  require(!allowed({other, web.destination}, true) && !allowed({web.destination, other}, false),
+          "exit lease spoof");
+  for (auto ip : std::array<std::array<Byte, 4>, 8>{{{10,0,0,1}, {100,64,0,1}, {127,0,0,1},
+       {169,254,169,254}, {172,31,0,1}, {192,168,1,1}, {203,0,113,1}, {224,0,0,1}}}) {
+    require(!allowed({web.source, ip}, true) && !allowed({ip, web.source}, false), "reserved exit");
+  }
+  std::array<Byte, 41> tcp{};
+  for (size_t i = 0; i < tcp.size(); ++i) tcp[i] = Byte(i);
+  tcp[9] = 6;
+  finish_tcp_checksum(std::span(tcp).first(40));
+  require(read16(tcp, 36) == 0xc49d, "even TCP checksum");
+  finish_tcp_checksum(tcp);
+  require(read16(tcp, 36) == 0x9c9c, "odd TCP checksum");
+}
 void lease_tests() {
   using namespace vpn::point;
   std::array<bool, 256> used{};
@@ -74,6 +102,12 @@ void point_tests() {
   Credentials point_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::point);
   Credentials pool_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::pool);
   Credentials pool_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::pool);
+  Credentials exit_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::internet);
+  Credentials exit_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::internet);
+  Pair internet(exit_client, exit_server), wrong_pool(pool_client, exit_server),
+       wrong_exit(exit_client, pool_server), wrong_point(point_client, exit_server);
+  require(internet.establish() && !wrong_pool.establish() && !wrong_exit.establish() &&
+          !wrong_point.establish(), "exit ALPN isolation");
   Pair old_client(point_client, pool_server), old_server(pool_client, point_server), pool(pool_client, pool_server);
   require(!old_client.establish() && !old_server.establish() && pool.establish(), "pool ALPN isolation");
   Pair wrong(client, point_server), reverse_wrong(point_client, server), good(point_client, point_server);
@@ -116,6 +150,7 @@ struct Capture {
 };
 }  // namespace
 int main() {
+  exit_tests();
   version_tests();
   point_tests();
   Lifetime life;

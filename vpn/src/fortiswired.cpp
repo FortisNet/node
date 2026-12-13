@@ -88,7 +88,7 @@ struct Child {
   }
 };
 
-void serve(Socket& udp, unsigned index, const PeerCertificate* pin) {
+void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool internet) {
   Adapter tun(index);
   int pair[2];
   require(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "control");
@@ -105,7 +105,7 @@ void serve(Socket& udp, unsigned index, const PeerCertificate* pin) {
     worker.reset();
     try {
       restrict_worker(tun.fd());
-      transfer(true, udp, tun.fd(), pin != nullptr, pin ? index + 1 : 0, pin);
+      transfer(true, udp, tun.fd(), pin != nullptr, pin ? index + 1 : 0, pin, internet);
       _exit(0);
     } catch (const std::exception& error) {
       std::fprintf(stderr, "Point session ended (%s)\n", error.what());
@@ -144,6 +144,7 @@ struct Device {
   sockaddr_in local;
   in_addr allowed;
   std::optional<PeerCertificate> pin;
+  bool internet = false;
 };
 
 void service(Device& device, unsigned index) {
@@ -154,7 +155,7 @@ void service(Device& device, unsigned index) {
     require(n > 0 && event.revents == POLLIN, "listen poll");
     if (!select_peer(*device.udp, device.allowed)) continue;
     auto earliest = Time::now() + 250ms;
-    serve(*device.udp, index, device.pin ? &*device.pin : nullptr);
+    serve(*device.udp, index, device.pin ? &*device.pin : nullptr, device.internet);
     if (stopping) break;
     if (Time::now() < earliest) usleep(250000);
     device.udp.emplace();
@@ -210,9 +211,10 @@ void pool(std::vector<Device>& devices) {
 int main(int argc, char** argv) {
   try {
     auto lab = std::getenv("FORTIS_DISPOSABLE_LAB");
-    const bool pooled = argc >= 5 && !std::strcmp(argv[1], "--pool");
+    const bool internet = argc >= 5 && !std::strcmp(argv[1], "--exit");
+    const bool pooled = internet || (argc >= 5 && !std::strcmp(argv[1], "--pool"));
     require(lab && !std::strcmp(lab, "yes") && (pooled || argc == 4),
-            "lab only: fortiswired [--pool] LOCAL BASE_PORT CLIENT_IP ...");
+            "lab only: fortiswired [--pool|--exit] LOCAL BASE_PORT CLIENT_IP ...");
     if (pooled) { --argc; ++argv; }
     auto count = unsigned(argc - 3);
     auto local = address(argv[1], argv[2]);
@@ -225,6 +227,7 @@ int main(int argc, char** argv) {
     std::vector<Device> devices(count);
     for (unsigned i = 0; i < count; ++i) {
       auto& device = devices[i];
+      device.internet = internet;
       device.allowed = address(argv[i + 3], "1").sin_addr;
       require(local.sin_addr.s_addr != device.allowed.s_addr, "distinct endpoints");
       device.local = local;

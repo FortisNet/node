@@ -10,15 +10,19 @@ enum class Profile {
   point,
 #ifndef FORTISWIRE_FIXED_PROFILES
   pool,
+  internet,
 #endif
 };
 inline constexpr std::string_view supervised{"\x0c" "fortiswire/1"};
 inline constexpr std::string_view point{"\x12" "fortiswire/point/1"};
 inline constexpr std::string_view pool{"\x11" "fortiswire/pool/1"};
+inline constexpr std::string_view internet{"\x11" "fortiswire/exit/1"};
+static_assert(internet[0] + 1u == internet.size());
 static_assert(pool[0] + 1u == pool.size());
 static_assert(supervised[0] + 1u == supervised.size() && point[0] + 1u == point.size());
 inline constexpr auto offer(Profile profile) {
 #ifndef FORTISWIRE_FIXED_PROFILES
+  if (profile == Profile::internet) return internet;
   if (profile == Profile::pool) return pool;
 #endif
   return profile == Profile::point ? point : supervised;
@@ -35,6 +39,7 @@ inline int select(SSL*, const unsigned char** out, unsigned char* length, const 
 inline bool configure(SSL_CTX* ctx, Profile profile) {
   auto callback = profile == Profile::point ? select<Profile::point> : select<Profile::supervised>;
 #ifndef FORTISWIRE_FIXED_PROFILES
+  if (profile == Profile::internet) callback = select<Profile::internet>;
   if (profile == Profile::pool) callback = select<Profile::pool>;
 #endif
   SSL_CTX_set_alpn_select_cb(ctx, callback, nullptr);
