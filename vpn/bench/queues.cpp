@@ -12,8 +12,9 @@ constexpr unsigned flows = 64;
 struct Lane {
   Link link;
   Child server, client;
-  Lane(int left, int right, int cpu_a, int cpu_b, bool batch)
-      : server("server", link.b.fd(), right, cpu_b, batch), client("client", link.a.fd(), left, cpu_a, batch) {
+  Lane(int left, int right, int cpu_a, int cpu_b, bool batch, bool segments)
+      : server("server", link.b.fd(), right, cpu_b, batch, segments),
+        client("client", link.a.fd(), left, cpu_a, batch, segments) {
     require(server.ready() && client.ready(), "lane handshake");
   }
 };
@@ -44,6 +45,7 @@ struct Traffic {
   Side a{1}, b{2};
   std::array<Byte, 1400> data{}, received{};
   unsigned sequence = 0;
+  unsigned fixed_size = 0;
   // Rotate the source ports to vary flow count without changing payload sizes.
   unsigned send_group(bool reverse, unsigned width, unsigned active, unsigned base) {
     auto& src = reverse ? b : a;
@@ -51,7 +53,7 @@ struct Traffic {
     unsigned total = 0;
     for (unsigned i = 0; i < width; ++i) {
       auto id = base + i;
-      unsigned bytes = size_at(0, id);
+      unsigned bytes = size_at(fixed_size, id);
       std::memcpy(data.data(), &id, sizeof(id));
       data[4] = reverse;
       require(sendto(src.sources[i % active].fd(), data.data(), bytes - 28, 0, reinterpret_cast<sockaddr*>(&dst.dest),
@@ -79,8 +81,8 @@ struct Traffic {
       }
       unsigned id = 0;
       std::memcpy(&id, received.data(), sizeof(id));
-      require(n >= 5 && id >= base && id < base + width && n == size_at(0, id) - 28 && received[4] == reverse &&
-                  from.sin_addr.s_addr == src.dest.sin_addr.s_addr &&
+      require(n >= 5 && id >= base && id < base + width && n == size_at(fixed_size, id) - 28 &&
+                  received[4] == reverse && from.sin_addr.s_addr == src.dest.sin_addr.s_addr &&
                   ntohs(from.sin_port) == ntohs(src.dest.sin_port) + 2 * (1 + (id - base) % active),
               "delivery");
       uint64_t bit = uint64_t{1} << (id - base);
@@ -145,7 +147,9 @@ int main(int argc, char** argv) {
   check_namespace();
   unsigned count = Tun::checked_count(std::stoul(argv[1]));
   bool pinned = std::string_view(argv[2]) == "pinned";
-  bool batch = std::string_view(argv[4]) == "batch";
+  bool segments = std::string_view(argv[4]) == "segments";
+  bool experiment = segments || std::string_view(argv[4]) == "reference";
+  bool batch = experiment || std::string_view(argv[4]) == "batch";
   require((pinned || std::string_view(argv[2]) == "auto") && (batch || std::string_view(argv[4]) == "normal"),
           "policy");
   cpu_set_t allowed;
@@ -154,8 +158,8 @@ int main(int argc, char** argv) {
   Tun left(1, count), right(2, count);
   std::vector<std::unique_ptr<Lane>> lanes;
   for (unsigned i = 0; i < count; ++i)
-    lanes.push_back(
-        std::make_unique<Lane>(left.fd(i), right.fd(i), placement.worker(i, false), placement.worker(i, true), batch));
+    lanes.push_back(std::make_unique<Lane>(left.fd(i), right.fd(i), placement.worker(i, false),
+                                           placement.worker(i, true), batch, segments));
   for (auto& lane : lanes) {
     lane->server.activate();
     lane->client.activate();
@@ -167,9 +171,22 @@ int main(int argc, char** argv) {
   require(sched_setaffinity(0, sizeof(mask), &mask) == 0, "generator placement");
   Traffic traffic;
   unsigned trial = std::stoul(argv[3]);
-  measure(traffic, lanes, pinned, batch, trial, 1, 1);
-  measure(traffic, lanes, pinned, batch, trial, 64, 1);
-  measure(traffic, lanes, pinned, batch, trial, 64, 64);
-  measure(traffic, lanes, pinned, batch, trial, 32, 32);
+  if (experiment) {
+    for (unsigned size : {0, 64, 512, 1400}) {
+      traffic.fixed_size = size;
+      std::printf("%u,%u,", unsigned(segments), size);
+      measure(traffic, lanes, pinned, batch, trial, 64, 64);
+    }
+    traffic.fixed_size = 0;
+    std::printf("%u,0,", unsigned(segments));
+    measure(traffic, lanes, pinned, batch, trial, 32, 32);
+    std::printf("%u,0,", unsigned(segments));
+    measure(traffic, lanes, pinned, batch, trial, 1, 1);
+  } else {
+    measure(traffic, lanes, pinned, batch, trial, 1, 1);
+    measure(traffic, lanes, pinned, batch, trial, 64, 1);
+    measure(traffic, lanes, pinned, batch, trial, 64, 64);
+    measure(traffic, lanes, pinned, batch, trial, 32, 32);
+  }
   for (auto& lane : lanes) require(lane->client.stop() == 0 && lane->server.stop() == 0, "worker failure");
 }

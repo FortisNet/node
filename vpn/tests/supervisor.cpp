@@ -1,11 +1,11 @@
 #include "tun_fixture.hpp"
 #include "child.hpp"
 namespace {
-void trial(bool mismatch, bool batch) {
+void trial(bool mismatch, bool batch, bool segments) {
   Tun left(1), right(2);
   Link link;
-  Child server("server", link.b.fd(), right.fd(), -1, batch);
-  Child client("client", link.a.fd(), left.fd(), -1, batch);
+  Child server("server", link.b.fd(), right.fd(), -1, batch, segments);
+  Child client("client", link.a.fd(), left.fd(), -1, batch, segments);
   if (mismatch) {
     require(!server.ready() && server.stop() == 1, "alternate pin accepted");
     require(client.ready() && client.stop() == 1, "other side did not fail closed");
@@ -48,5 +48,5 @@ int main(int argc, char** argv) {
   require(lab && !strcmp(lab, "yes") && argc == 2, "isolated lab only");
   check_namespace();
   const char* batch = getenv("FW_BATCH_TEST");
-  trial(!strcmp(argv[1], "mismatch"), batch && !strcmp(batch, "1"));
+  trial(!strcmp(argv[1], "mismatch"), batch && !strcmp(batch, "1"), batch && !strcmp(batch, "segments"));
 }

@@ -75,6 +75,7 @@ class PeerCertificate {
 // Thread confined. The connected socket selects a peer, mutual TLS proves its identity.
 class Endpoint {
   friend struct Pair;
+  friend class SegmentedIo;
   // Destroy SSL and its borrowing BIO before closing an adopted descriptor.
   std::optional<Socket> owned_;
   std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;

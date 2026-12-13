@@ -1,6 +1,6 @@
 // Supervised Linux lab process. It cannot create a tunnel, install a route,
 // discover a remote host or switch to a different transport.
-#include "session.hpp"
+#include "segmented_io.hpp"
 #include "worker.hpp"
 #include <linux/if_tun.h>
 #include <net/if.h>
@@ -43,7 +43,7 @@ void handshake(Endpoint& ep, int fd) {
   throw std::runtime_error("handshake deadline");
 }
 
-void run(bool server, bool batch) {
+void run(bool server, bool batch, bool segments) {
   validate_fds(server);
   auto socket = Socket::from_local(udp);
   close(udp);
@@ -52,6 +52,7 @@ void run(bool server, bool batch) {
   auto ep = std::make_unique<Endpoint>(credentials, socket, server);
   handshake(*ep, socket.fd());
   require(ep->authorized_peer(expected), "peer certificate mismatch");
+  auto io = segments ? SegmentedIo::attach(*ep) : nullptr;
   Worker<Endpoint> worker(server ? 2 : 1, 1);
   auto route = server ? Route{client_path.destination, client_path.source} : client_path;
   auto deadline = Time::now() + std::chrono::minutes(4);
@@ -69,13 +70,16 @@ void run(bool server, bool batch) {
   Drain transmit, receive;
   while (Time::now() < deadline) {
     pollfd fds[] = {{control, POLLIN, 0}, {socket.fd(), POLLIN, 0}, {tun, POLLIN, 0}};
-    int n = poll(fds, 3, 100);
+    // A GRO read can leave complete datagrams buffered after the socket
+    // becomes empty. Still check the supervisor between bounded turns.
+    bool pending_rx = io && io->pending();
+    int n = poll(fds, 3, pending_rx ? 0 : 100);
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "poll");
     if (fds[0].revents) break;
     require(!worker.sweep(1), "session expired");
     for (auto& f : fds) require(!(f.revents & (POLLERR | POLLNVAL | POLLHUP)), "descriptor lost");
-    if (fds[1].revents & POLLIN) {
+    if (pending_rx || (fds[1].revents & POLLIN)) {
       // Drain only already available records. Always return to control and
       // the opposite direction after a bounded number of nonblocking reads.
       auto limit = batch ? receive.limit : 1;
@@ -100,12 +104,20 @@ void run(bool server, bool batch) {
       }
       if (batch) transmit.observe(count);
       auto ready = std::span(pending).first(count);
+      bool group = io && count > 1;
+      if (group) io->begin();
       while (!ready.empty()) {
         auto sent = worker.transmit(handle, pool, ready);
         require(sent > 0, "send failed");
         ready = ready.subspan(sent);
       }
+      if (group) require(Time::now() < deadline && io->finish(), "batch send failed");
     }
+  }
+  if (io) {
+    const auto& stats = io->stats();
+    std::fprintf(stderr, "segments grouped=%lu split=%lu fallback=%lu discarded=%lu\n", stats.grouped, stats.split,
+                 stats.fallback, stats.discarded);
   }
   worker.revoke(handle);
 }
@@ -116,10 +128,11 @@ int main(int argc, char** argv) {
       std::puts("FortisWire lab v1 (fortiswire/1)");
       return 0;
     }
-    bool batch = argc == 3 && !std::strcmp(argv[2], "--batch");
+    bool segments = argc == 3 && !std::strcmp(argv[2], "--segments");
+    bool batch = segments || (argc == 3 && !std::strcmp(argv[2], "--batch"));
     require((argc == 2 || batch) && (!std::strcmp(argv[1], "client") || !std::strcmp(argv[1], "server")),
             "expected client or server");
-    run(!std::strcmp(argv[1], "server"), batch);
+    run(!std::strcmp(argv[1], "server"), batch, segments);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FortisWire stopped: %s\n", e.what());
     return 1;

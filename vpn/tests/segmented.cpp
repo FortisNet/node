@@ -1,0 +1,105 @@
+#include "segmented_io.hpp"
+#include "fixture.hpp"
+#include <cstdio>
+using namespace vpn;
+using namespace vpn::lab;
+namespace {
+ssize_t unsupported(int, const msghdr*, int) {
+  errno = EOPNOTSUPP;
+  return -1;
+}
+void metadata() {
+  msghdr msg{};
+  require(SegmentedIo::segment_length(msg, 1472) == 1472 && !SegmentedIo::segment_length(msg, 1473) &&
+              !SegmentedIo::segment_length(msg, 0),
+          "unsegmented bounds");
+  alignas(cmsghdr) unsigned char ctrl[CMSG_SPACE(sizeof(int))]{};
+  msg.msg_control = ctrl;
+  msg.msg_controllen = sizeof(ctrl);
+  auto* c = CMSG_FIRSTHDR(&msg);
+  c->cmsg_level = IPPROTO_UDP;
+  c->cmsg_type = UDP_GRO;
+  c->cmsg_len = CMSG_LEN(sizeof(int));
+  auto length = [&](int n) {
+    std::memcpy(CMSG_DATA(c), &n, sizeof(n));
+    return SegmentedIo::segment_length(msg, 2001);
+  };
+  require(length(1000) == 1000 && !length(0) && !length(-1) && !length(1473), "GRO stride");
+  for (int flags : {MSG_TRUNC, MSG_CTRUNC}) {
+    msg.msg_flags = flags;
+    require(!length(1000), "truncation");
+  }
+  msg.msg_flags = 0;
+  --c->cmsg_len;
+  require(!length(1000), "malformed control");
+}
+void failures(Credentials& c, Credentials& s) {
+  Pair pair(c, s);
+  bool rejected = false;
+  try {
+    SegmentedIo::attach(pair.server);
+  } catch (const std::runtime_error&) { rejected = true; }
+  require(rejected && pair.establish(), "pre-authentication");
+  auto partial = [](int, const msghdr*, int) -> ssize_t { return 1; };
+  auto tx = SegmentedIo::attach(pair.client, partial);
+  std::array<Byte, 128> data{};
+  tx->begin();
+  require(pair.client.write(data) && pair.client.write(data), "enqueue");
+  require(!tx->finish() && !tx->finish() && !tx->stats().fallback && !pair.link.b.readable(5),
+          "ambiguous send must never retry");
+}
+void loss(Credentials& c, Credentials& s) {
+  Pair pair(c, s);
+  require(pair.establish(), "establish");
+  auto tx = SegmentedIo::attach(pair.client);
+  auto rx = SegmentedIo::attach(pair.server);
+  std::array<Byte, 128> data{};
+  std::array<Byte, 16384> scratch{};
+  Buffer lost{}, wire{};
+  require(pair.client.write(data) && recv(pair.link.b.fd(), lost.data(), lost.size(), 0) > 0, "drop");
+  data[0] = 42;
+  require(pair.client.write(data), "next");
+  auto n = recv(pair.link.b.fd(), wire.data(), wire.size(), 0);
+  require(n > 0, "capture");
+  for (int i = 0; i < 2; ++i) {
+    require(send(pair.link.a.fd(), wire.data(), n, 0) == n, "send");
+    auto r = pair.server.read(scratch);
+    require(i ? r.empty() : std::ranges::equal(r, data), "loss and replay");
+  }
+  tx->begin();
+  require(pair.client.write(data) && pair.client.write(data) && tx->finish(), "resume");
+  for (int i = 0; i < 2; ++i) require(std::ranges::equal(pair.server.read(scratch), data), "resume delivery");
+}
+void exercise(Credentials& c, Credentials& s, SegmentedIo::Sender sender) {
+  Pair pair(c, s);
+  require(pair.establish(), "handshake");
+  auto tx = SegmentedIo::attach(pair.client, sender);
+  auto rx = SegmentedIo::attach(pair.server, ::sendmsg, sender != unsupported);
+  std::array<Byte, 16384> scratch{};
+  std::array<Byte, max_plain> data{};
+  tx->begin();
+  for (int i = 0; i < 32; ++i) {
+    data[0] = Byte(i);
+    require(pair.client.write(Bytes(data).first(i < 16 ? max_plain : 128)), "write");
+  }
+  require(tx->finish(), "flush");
+  for (int i = 0; i < 32; ++i) {
+    auto r = pair.server.read(scratch);
+    require(r.size() == (i < 16 ? max_plain : 128) && r.front() == i, "boundary");
+  }
+  require(!rx->pending() && pair.server.read(scratch).empty(), "extra data");
+  printf("grouped=%lu split=%lu fallback=%lu\n", tx->stats().grouped, rx->stats().split, tx->stats().fallback);
+  if (sender == unsupported) require(tx->stats().fallback == 1 && !tx->stats().grouped, "fallback");
+  else
+    require(tx->stats().grouped == 32 || (!tx->stats().grouped && tx->stats().fallback == 1),
+            "grouping or unsupported kernel");
+}
+}  // namespace
+int main() {
+  Credentials c("client", Suite::aes128), s("server", Suite::aes128);
+  metadata();
+  failures(c, s);
+  loss(c, s);
+  exercise(c, s, ::sendmsg);
+  exercise(c, s, unsupported);
+}
