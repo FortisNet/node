@@ -11,3 +11,6 @@ $(OUT)/batch: bench/batch.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
 $(OUT)/crypto: bench/crypto.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lcrypto -o $@
+CPPFLAGS += -Itests
+$(OUT)/unit: tests/unit.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
