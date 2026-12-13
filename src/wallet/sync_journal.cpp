@@ -163,6 +163,10 @@ bool Journal::Read(const char* const* account_ids, size_t account_count, const c
     return true;
   }
 
+  // No sequence can be both after this cursor and within our snapshot.
+  // Keep the renewed cursor above, even on an otherwise empty page.
+  if (strcmp(since, watermark) == 0) return true;
+
   char** prefixes = account_count ? static_cast<char**>(arena.Alloc(sizeof(char*) * account_count)) : nullptr;
   Heap heap;
   if ((account_count && !prefixes) || account_count > heap.nodes.max_size()) return false;

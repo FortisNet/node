@@ -911,6 +911,22 @@ void test_journal_concurrency() {
     snprintf(cursor, sizeof(cursor), "%s", page.cursor);
     if (!page.has_more) break;
   }
+  // A caught-up reader needs no arena for account prefixes or event parsing.
+  journal_sync::Journal journal(fleet.kv);
+  const char* ids[] = {fleet.accounts[0].id, fleet.accounts[1].id};
+  auto at_head = [&](int64_t issued, bool reset) {
+    char input[journal_sync::kCursorTextBytes];
+    journal_sync::FormatCursor(cursor + 17, issued, input);
+    tj::Arena empty{};
+    journal_sync::PageResult page;
+    CHECK(journal.Read(ids, 2, input, strlen(input), 7, kT0, false, 0, collect, seen, empty, &page),
+          "caught-up sync needs no scratch memory");
+    CHECK(page.reset == reset && !page.has_more && !page.events && !strcmp(page.cursor, cursor),
+          "validate age before returning an empty page at the renewed watermark");
+  };
+  at_head(kT0 - journal_sync::kCursorMaxAgeMs, false);
+  at_head(kT0 - journal_sync::kCursorMaxAgeMs - 1, true);
+  at_head(kT0 + 1, true);
   CHECK(all->count == static_cast<size_t>(4 * fleet.frames), "the final read has every watched event");
   bool ordered = true, distinct = true;
   for (size_t i = 1; i < all->count; ++i) ordered = ordered && all->sequences[i] > all->sequences[i - 1];
