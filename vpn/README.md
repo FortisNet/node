@@ -6,6 +6,8 @@
 
 This C++20 experiment is a separate build. Nothing in the node executable starts a VPN listener, creates devices or changes a production lease. Use [the specification](../docs/protocol/specification.md), [threat model](../docs/security/threat-model.md), [evidence](../docs/benchmarks/results.md) and [project log](../PROJECT_STATE.md) together.
 
+The [shared session engine](include/session_engine.hpp) runs with `sh vpn/lab.sh engine`. See [routing and mixed traffic results](../docs/benchmarks/shared/README.md) and the [debug access policy](fortiswire/README.md#connection-policy).
+
 ## Run
 
 From the node checkout, use Docker, Python 3 and an OpenSSL 3 CLI. The scripts generate a private temporary CA and disposable test keys and remove them at exit. No server or account credentials are needed. The default local ARM64 images are fortis-kernel-toolchain-qualification:20261202 (GCC 13.3, make, OpenSSL development files), fortis-node-develop-sanitize:ubuntu26 (Clang 18, compiler-rt and make) and the Node OS image in bench/run-kernel.sh. Set BUILDER, SANITIZER or NODE_OS to use equivalent preloaded images. The offline containers do not install packages. For native Linux with GCC, make and OpenSSL 3 development headers use make -C vpn check and make -C vpn benchmarks.

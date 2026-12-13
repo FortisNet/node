@@ -4,12 +4,12 @@ set -eu
 cd "$(dirname "$0")"
 mode=${1:-test}
 case "$mode" in
-  test|asan|tsan|stress|segments|dispatch|churn) ;;
+  test|asan|tsan|stress|segments|engine|dispatch|churn) ;;
   bench) test -n "${2:-}" || { echo "provide a new output directory" >&2; exit 2; }
          mkdir "$2"; output=$(cd "$2" && pwd) ;;
   fuzz) exec docker run --rm --network none --cap-drop ALL --user 65534:65534 \
       -v "$PWD:/lab:ro" -w /lab "${SANITIZER:-fortis-node-develop-sanitize:ubuntu26}" make OUT=/tmp/b fuzz ;;
-  *) echo "usage: sh lab.sh test|asan|tsan|stress|segments|dispatch|churn|fuzz|bench [new-directory]" >&2; exit 2 ;;
+  *) echo "usage: sh lab.sh test|asan|tsan|stress|segments|engine|dispatch|churn|fuzz|bench [new-directory]" >&2; exit 2 ;;
 esac
 keys=$(mktemp -d)
 trap 'rm -rf "$keys"' EXIT
@@ -32,6 +32,10 @@ case "$mode" in
          cd /keys; for i in 1 2 3; do /tmp/b/receiver; /tmp/b/stress 32; done' ;;
   segments)
     run 'make -s OUT=/tmp/b /tmp/b/segments; cd /keys; /tmp/b/segments' ;;
+  engine)
+    run 'ulimit -n 32768
+         make -s OUT=/tmp/b /tmp/b/engine; cd /keys
+         for peers in 100 1000 10000; do /tmp/b/engine "$peers"; done' ;;
   dispatch)
     run 'make -s OUT=/tmp/b /tmp/b/dispatch; cd /keys
          echo mode,peers,active,rounds,receive_cpu_ns

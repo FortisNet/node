@@ -16,3 +16,8 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     add_test(NAME codec COMMAND codec_test)
   endif()
 endif()
+
+option(FORTISWIRE_DESKTOP_PREVIEW "Include debug-only desktop test key policy" OFF)
+if(FORTISWIRE_DESKTOP_PREVIEW)
+  target_sources(fortiswire PRIVATE "$<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/preview.cpp>")
+endif()

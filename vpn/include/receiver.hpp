@@ -8,52 +8,38 @@ namespace vpn::lab {
 // Level triggering keeps a busy peer eligible for later turns without draining
 // its queue ahead of other peers. The consumer must not reenter this receiver.
 class Receiver {
-  struct Registration {
-    Handle handle{};
-    uint32_t serial = 0;
-  };
   Worker<Endpoint> worker_;
-  std::vector<Registration> registrations_;
+  const uint32_t owner_;
   int poller_ = epoll_create1(EPOLL_CLOEXEC);
   Time::time_point sweep_at_{};
   bool watch(uint32_t slot, const Endpoint& ep) {
-    auto& reg = registrations_[slot];
-    if (ep.owned_fd() < 0 || reg.serial == UINT32_MAX) return false;
+    // Register the generation that a successful admission will commit.
+    // Never wrap a 32-bit epoll tag. Failed candidates close their socket.
+    auto generation = worker_.next_generation(slot);
+    if (ep.owned_fd() < 0 || !generation || generation > UINT32_MAX) return false;
     epoll_event event{};
     event.events = EPOLLIN;
-    event.data.u64 = (uint64_t(reg.serial + 1) << 32) | slot;
+    event.data.u64 = (generation << 32) | slot;
     return epoll_ctl(poller_, EPOLL_CTL_ADD, ep.owned_fd(), &event) == 0;
   }
 
  public:
-  Receiver(uint32_t owner, uint32_t slots) : worker_(owner, slots), registrations_(slots) {
+  Receiver(uint32_t owner, uint32_t slots) : worker_(owner, slots), owner_(owner) {
     require(poller_ >= 0, "epoll");
   }
   Receiver(const Receiver&) = delete;
   Receiver& operator=(const Receiver&) = delete;
   ~Receiver() { close(poller_); }
   Handle admit(uint32_t slot, Lease lease, const PeerCertificate& expected, std::unique_ptr<Endpoint> endpoint) {
-    if (slot >= registrations_.size() || !endpoint || !endpoint->authorized_server(expected) || !watch(slot, *endpoint))
+    if (!endpoint || !endpoint->authorized_server(expected) || !watch(slot, *endpoint))
       return {};
-    auto h = worker_.admit(slot, lease, std::move(endpoint));
-    // A rejected candidate closes its own socket and drops its epoll watch.
-    if (h) {
-      auto& reg = registrations_[slot];
-      ++reg.serial;
-      reg.handle = h;
-    }
-    return h;
+    return worker_.admit(slot, lease, std::move(endpoint));
   }
   Handle renew(Handle old, std::unique_ptr<Endpoint> endpoint) {
-    if (old.slot >= registrations_.size() || !endpoint || !watch(old.slot, *endpoint)) return {};
-    auto h = worker_.renew(old, std::move(endpoint));
-    if (h) {
-      auto& reg = registrations_[old.slot];
-      ++reg.serial;
-      reg.handle = h;
-    }
-    return h;
+    if (!endpoint || !watch(old.slot, *endpoint)) return {};
+    return worker_.renew(old, std::move(endpoint));
   }
+  Handle current(uint32_t slot) const { return worker_.current(slot); }
   const Counters& counters() const { return worker_.counters(); }
   bool revoke(Handle h) { return worker_.revoke(h); }
   size_t transmit(Handle h, const Pool& pool, std::span<const Packet> packets) {
@@ -75,9 +61,8 @@ class Receiver {
     size_t count = 0;
     for (int i = 0; i < n; ++i) {
       auto tag = events[i].data.u64;
-      const auto& reg = registrations_.at(uint32_t(tag));
-      if (reg.serial != uint32_t(tag >> 32)) continue;
-      auto h = reg.handle;
+      // Worker::receive rejects stale generations before touching the transport.
+      Handle h{owner_, uint32_t(tag), tag >> 32};
       count += worker_.receive(h, [&](auto packets) { consume(h, packets); });
     }
     return count;

@@ -6,7 +6,7 @@ if test "$#" = 1; then
   test -s "$1" || { echo "Missing paired measurements" >&2; exit 2; }
   samples="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 else
-  samples=docs/benchmarks/worker/paired.csv
+  samples=docs/benchmarks/shared/paired.csv
 fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -20,8 +20,10 @@ make build/fortis_node
 python3 -B tests/retired_routes_test.py
 python3 -B vpn/tests/compare_report_test.py
 python3 -B -m unittest discover -s vpn/bench -p 'test*report.py'
-python3 -B vpn/bench/segment_report.py docs/benchmarks/worker/paired.csv > "$tmp/paired.md"
-cmp "$tmp/paired.md" docs/benchmarks/worker/paired.md
+for matrix in worker/paired shared/paired shared/paired2; do
+  python3 -B vpn/bench/segment_report.py "docs/benchmarks/$matrix.csv" > "$tmp/paired.md"
+  cmp "$tmp/paired.md" "docs/benchmarks/$matrix.md"
+done
 python3 -B vpn/bench/compare_report.py < docs/benchmarks/worker/raw.csv > "$tmp/median.csv"
 cmp "$tmp/median.csv" docs/benchmarks/worker/median.csv
 for mode in test asan fuzz; do sh vpn/lab.sh "$mode"; done

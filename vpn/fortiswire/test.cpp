@@ -1,4 +1,5 @@
 #include <fortiswire/api.h>
+#include <fortiswire/access.hpp>
 #include <fortiswire/worker.hpp>
 #include <fortiswire/adaptive.hpp>
 #include <cstdio>
@@ -24,6 +25,10 @@ bool validate_route() {
 
 int main() {
   uint8_t invalid[8]{};
+  auto strict = [](vpn::Bytes key) noexcept { return key.size() == 1 && key[0] == 42; };
+  uint8_t accepted[]{42};
+  if (vpn::canConnect(accepted, nullptr) || vpn::canConnect(invalid, strict) ||
+      !vpn::canConnect(accepted, strict)) return 1;
   if (fw_abi_version() != 1 || fw_inner_mtu() != 1420 || !fw_self_test() || !validate_route() ||
       fw_validate_record(nullptr, 1, invalid) || fw_validate_record(invalid, 8, nullptr) ||
       fw_validate_record(invalid, UINT32_MAX, invalid) || fw_validate_record(invalid, 8, invalid)) {

@@ -1,10 +1,48 @@
 #include "fixture.hpp"
-#include "receiver.hpp"
+#include "session_engine.hpp"
 #include <cstdio>
 #include <thread>
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+void routed() {
+  Credentials c("client", Suite::aes128), s("server", Suite::aes128);
+  PeerCertificate pin("client.pem");
+  SessionEngine engine(3, forward.source, 2, [](Bytes k) noexcept { return k.size() == 1 && k[0] == 42; });
+  Byte key[]{42}, denied[]{0};
+  Lease first{reverse, Time::now() + std::chrono::seconds(30), balanced}, second = first;
+  ++second.outbound.destination[3];
+  auto outside = second;
+  ++outside.outbound.destination[3];
+  auto candidate = [&] {
+    Pair pair(c, s);
+    require(pair.establish(), "candidate");
+    return pair.take_server();
+  };
+  require(!engine.admit(denied, first, pin, candidate()) && !engine.admit(key, outside, pin, candidate()),
+          "policy and address range");
+  Pair a(c, s), b(c, s), next(c, s);
+  require(a.establish() && b.establish() && next.establish(), "routed handshake");
+  auto x = engine.admit(key, first, pin, a.take_server());
+  auto y = engine.admit(key, second, pin, b.take_server());
+  require(x && y && !engine.admit(key, first, pin, candidate()), "unique assignments");
+  Pool pool;
+  Packet packets[]{synthetic(pool, 0, 64, first.outbound), synthetic(pool, 1, 64, second.outbound)};
+  require(!engine.route({}) && !engine.transmit(x, pool, packets), "cross-peer aggregate");
+  std::array<Byte, 16384> scratch{};
+  for (auto p : packets) {
+    auto h = engine.route(pool.view(p));
+    require(h && h.slot == p.slot && engine.transmit(h, pool, std::span(&p, 1)) == 1, "destination");
+    auto& client = p.slot ? b.client : a.client;
+    auto d = decode(client.read(scratch), p.slot ? second.outbound : first.outbound);
+    require(d.count == 1 && std::ranges::equal(d.members[0], pool.view(p)), "routed payload");
+  }
+  require(!engine.renew(x, denied, candidate()), "renewal access");
+  auto updated = engine.renew(x, key, next.take_server());
+  require(updated && !engine.transmit(x, pool, std::span(packets, 1)) &&
+              engine.route(pool.view(packets[0])).generation == updated.generation &&
+              engine.revoke(updated) && !engine.route(pool.view(packets[0])) && engine.revoke(y), "route lifetime");
+}
 void exercise(unsigned owner) {
   constexpr unsigned peers = 2 * max_batch + 1;
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
@@ -46,6 +84,7 @@ void exercise(unsigned owner) {
 }
 }  // namespace
 int main() {
+  routed();
   Credentials c("client", Suite::aes128), s("server", Suite::aes128), other("alternate", Suite::aes128);
   PeerCertificate pin("client.pem");
   Receiver rx(1, 2);

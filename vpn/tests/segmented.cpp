@@ -56,6 +56,19 @@ void switching(Credentials& c, Credentials& s) {
     rx->idle();
   }
 }
+void mixed_after_promotion(Credentials& c, Credentials& s) {
+  Pair pair(c, s);
+  require(pair.establish(), "handshake");
+  auto rx = SegmentedIo::attach(pair.server);
+  std::array<Byte, 16384> scratch{};
+  Buffer payload{};
+  for (size_t length : {1u, 128u, 1435u, 17u, 512u, 1420u}) {
+    for (size_t i = 0; i < length; ++i) payload[i] = Byte(length + i);
+    auto bytes = Bytes(payload).first(length);
+    require(pair.client.write(bytes) && std::ranges::equal(pair.server.read(scratch), bytes) && !rx->pending(),
+            "mixed single datagram after promotion");
+  }
+}
 void metadata() {
   msghdr msg{};
   require(SegmentedIo::segment_length(msg, 1472) == 1472 && !SegmentedIo::segment_length(msg, 1473) &&
@@ -147,6 +160,7 @@ int main() {
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   transitions();
   switching(c, s);
+  mixed_after_promotion(c, s);
   metadata();
   failures(c, s);
   loss(c, s);

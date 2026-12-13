@@ -18,6 +18,12 @@ The [supervisor](../vpn/tests/supervisor.cpp) runs in a disposable network names
 
 The worker cannot select a remote address or create a route. The lab has no Internet gateway, public listener, device provisioning service or production node integration.
 
+### Shared Linux engine
+
+The [shared session fixture](../vpn/include/session_engine.hpp) maps a contiguous range of up to 65,536 inner IPv4 addresses to worker slots. Only a trusted controller may register an authenticated endpoint. The [key policy](../vpn/fortiswire/include/fortiswire/access.hpp) must approve the supplied key on admission and renewal. The desktop debug preview uses a separate test callback that accepts any sample key for simulation. No test callback is installed in the Linux worker.
+
+Local destination lookup returns a generation-bound handle. The worker checks that handle, lease, transport state and every record member before forwarding. Revocation invalidates lookup. Renewal retains the same lease and invalidates the old generation. See the [10,000-session trial and mixed traffic checks](benchmarks/shared/README.md).
+
 ## 2. Admission and lifetime
 
 1. Each role loads `ca.pem`, its role certificate and key, and an independently provisioned exact peer certificate. The [fixture](../vpn/tests/credentials.sh) makes disposable ECDSA P-256 identities. The expected peer name is `server.test` or `client.test`.
@@ -66,7 +72,7 @@ Each additional queue gets an independent connected socket pair, client, server 
 The [datagram BIO filter](../vpn/include/segmented_io.hpp) is inserted only on an authenticated association. In automatic mode it is installed on first demand. It handles ciphertext. The [Linux UDP interface](https://man7.org/linux/man-pages/man7/udp.7.html) provides two separate operations.
 
 - **UDP_SEGMENT on sendmsg.** Within one bounded drain the filter collects adjacent datagrams with identical ciphertext lengths from one association. A change of length, the 32-datagram limit or the end of the turn flushes the batch. Linux receives the segment length as ancillary data. A single datagram takes the ordinary send path. The filter never combines keys, sessions or plaintext across records.
-- **UDP_GRO on receive.** recvmsg supplies an aggregate and ancillary segment length. The filter reconstructs each original datagram before passing it to OpenSSL. A shorter last segment is allowed. Missing metadata means a single datagram. Truncated payloads or control data, invalid lengths and unexpected metadata are discarded. A pending slice triggers a nonblocking poll so control messages still have priority.
+- **UDP_GRO on receive.** A two-entry recvmsg vector directs the first datagram into the OpenSSL buffer. For aggregates the filter preserves any unread prefix bytes and takes the segment length from ancillary data. The filter reconstructs each original datagram before passing it to OpenSSL. A shorter last segment is allowed. Missing metadata means a single datagram. Truncated payloads or control data, invalid lengths and unexpected metadata are discarded. A pending slice triggers a nonblocking poll so control messages still have priority.
 
 A rejected segmented send with ENOPROTOOPT, EOPNOTSUPP, EINVAL or EMSGSIZE disables segmentation for that association and retries the original ciphertext separately. Partial or ambiguous results terminate the batch without replay. Failure to enable GRO leaves ordinary receives available. After GRO succeeds it stays on until teardown. Disabling it while an aggregate was queued caused a delivery failure in testing. The idle path instead releases storage only when no unread slice remains.
 

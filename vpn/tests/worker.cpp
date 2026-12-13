@@ -61,6 +61,8 @@ void shared_pool_tests() {
 void expiry_tests() {
   Worker<Channel, Manual> worker(3, 3);
   Lease lease{forward, Manual::now() + std::chrono::seconds(1), balanced};
+  require(!worker.current(0) && !worker.current(3) && worker.next_generation(0) == 1 &&
+              !worker.next_generation(3), "empty slot and range");
   auto wrong = lease;
   wrong.carrier = Carrier::stream;
   require(!worker.admit(0, wrong, std::make_unique<Channel>()), "no implicit transport fallback");
@@ -68,6 +70,8 @@ void expiry_tests() {
   auto b = worker.admit(1, lease, std::make_unique<Channel>());
   auto c = worker.admit(2, lease, std::make_unique<Channel>());
   require(a && b && c && worker.sweep(0) == 0, "active");
+  require(worker.current(0).generation == a.generation && worker.next_generation(0) == a.generation + 1,
+          "registered generation");
   unsigned configured = 0;
   auto apply = [&](Channel&) { ++configured; };
   require(worker.configure(a, apply) && !worker.configure({9, 0, a.generation}, apply) &&
@@ -79,6 +83,7 @@ void expiry_tests() {
           "retire failed writes");
   bool delivered = false;
   require(!worker.receive(b, [&](auto) { delivered = true; }) && !delivered, "expiry during receive");
+  require(!worker.current(0) && !worker.current(1) && !worker.current(2), "no routes after failure or expiry");
   require(worker.sweep(1) == 0 && worker.sweep(1) == 1 && worker.sweep(1) == 1 && worker.sweep(3) == 0,
           "bounded idle expiry");
   require(!worker.transmit(c, pool, std::span(&p, 1)), "stale lease");

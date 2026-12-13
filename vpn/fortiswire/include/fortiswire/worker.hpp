@@ -54,6 +54,18 @@ class Worker {
   Worker& operator=(const Worker&) = delete;
   const Counters& counters() const { return counters_; }
 
+  // Owner-only lookup for trusted local routing and polling. A caller
+  // holding an old handle must still use that exact generation.
+  Handle current(uint32_t index) const {
+    if (index >= slots_.size()) return {};
+    const auto& slot = slots_[index];
+    if (!slot.session || Timer::now() >= slot.lease.until || !slot.session->ready()) return {};
+    return {owner_, index, slot.generation};
+  }
+  uint64_t next_generation(uint32_t index) const {
+    return index < slots_.size() ? slots_[index].generation + 1 : 0;
+  }
+
   // Call during idle turns too, so cold expired sessions release their secrets.
   size_t sweep(size_t budget) {
     size_t removed = 0;

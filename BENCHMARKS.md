@@ -1,5 +1,6 @@
 # VPN measurements
 
+- [Shared routing and direct receive](docs/benchmarks/shared/README.md) • 10,000 peers completed a synthetic exchange. The retained 72-observation matrix missed the one-queue duplex budget by 0.02 percentage points.
 - [Supervised worker versus native WireGuard](docs/benchmarks/worker/README.md) • 42 local observations. Mixed 64-packet bursts reached 2.424 versus 0.903 Gb/s. Container memory increased by 7.23 versus 0.87 MiB.
 - Local WireGuard control gate passed. No production benchmark has run.
 - [Raw UDP and Go benchmarks](docs/benchmarks/baseline.md) with machine-readable measurements.

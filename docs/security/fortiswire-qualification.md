@@ -8,7 +8,7 @@
 |---|---|---|
 | Retire legacy integration | [Six route probes](../../tests/retired_routes_test.py), generated contract checks, Node OS driver checks, desktop input removal | Verify exact signed binaries in the candidate image |
 | Portable core | [CMake project](../../vpn/fortiswire/README.md), C ABI, C++ templates, codec self-test | Cross-platform ABI matrix and platform packaging |
-| Packet and session ownership | Per-owner bounded buffers, expiring generation handles, [worker tests](../../vpn/tests/worker.cpp), on-demand transmit pool | Realistic memory profiles under simultaneous active and idle sessions |
+| Packet and session ownership | [10,000 routed sessions](../benchmarks/shared/README.md), per-owner bounded buffers, expiring generation handles, [worker tests](../../vpn/tests/worker.cpp), on-demand transmit pool | Realistic memory profiles under simultaneous active and idle sessions |
 | Mixed traffic | Shape classification during admission, [current worker comparison](../benchmarks/worker/README.md) | Paired mixed duplex comparison against batch-only control and previous commit on dedicated machines |
 | Renewal | [Group tests](../../vpn/tests/group.cpp) for ordered queued packets, bidirectional traffic during replacement, channel loss and lease expiry | Independent remote authorities, revocation, replay and sustained loss under churn |
 | OS and desktop | Disposable guest boot with TUN, native Flutter codec diagnostics | Actual device adapters, secure storage, route and DNS leak tests, disconnect recovery |
@@ -17,7 +17,7 @@
 
 ## Local checks
 
-Run `sh vpn/qualify.sh` from the Node checkout on a disposable Docker machine with the [lab prerequisites](../../vpn/README.md), cached toolchain images, Node build inputs and OpenSSL archive. It builds a fresh worker, verifies the package manifest, runs the tests, and revalidates recorded measurements. It does not repeat throughput trials. Pass the path to a fresh paired CSV as the sole argument to evaluate a new candidate. The caller must separately verify that the measurements belong to that exact binary. Its final check currently exits nonzero because all four mixed-throughput comparisons exceed the 1% regression budget. [See the recorded results](../benchmarks/worker/README.md#automatic-processing-versus-batching-alone). Capture stdout, stderr, Git revisions, toolchain image digests and the candidate hashes. No lab key material belongs in the review bundle.
+Run `sh vpn/qualify.sh` from the Node checkout on a disposable Docker machine with the [lab prerequisites](../../vpn/README.md), cached toolchain images, Node build inputs and OpenSSL archive. It builds a fresh worker, verifies the package manifest, runs the tests, and revalidates recorded measurements. It does not repeat throughput trials. Pass the path to a fresh paired CSV as the sole argument to evaluate a new candidate. The caller must separately verify that the measurements belong to that exact binary. Its final check currently exits nonzero because the one-queue mixed duplex result exceeds the 1% regression budget. [See the recorded results](../benchmarks/shared/README.md#mixed-traffic-qualification). Capture stdout, stderr, Git revisions, toolchain image digests and the candidate hashes. No lab key material belongs in the review bundle.
 
 Run the sibling Node OS guest check separately. For Flutter, build macOS debug and run tests with `FORTISWIRE_TEST_LIBRARY` pointing at the absolute path of the embedded library. Verify the app still reports preview status and handles a missing library.
 

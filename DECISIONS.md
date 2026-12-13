@@ -1,5 +1,6 @@
 # VPN decisions
 
+- Require an explicit access policy for shared session registration and renewal. Restrict the permissive policy to the native desktop debug fixture. Keep certificate and lease checks independent.
 - Keep experiments outside the node build and release graph. Local synthetic packets only.
 - [Select connected UDP and an established record layer](docs/architecture/decision-record.md).
 - Remove the old peer API and provisioning client. Retain WireGuard solely in the disposable benchmark control and regression checks. Use the same generic TUN and UDP kernel capabilities for FortisWire.

@@ -67,10 +67,13 @@ class SegmentedIo {
   int read_one(char* out, int capacity) {
     if (!pending()) {
       alignas(cmsghdr) unsigned char ctrl[CMSG_SPACE(sizeof(int))]{};
-      iovec span{rx_->data(), rx_->size()};
+      // Ordinary datagrams land directly in the caller's buffer. Retain
+      // only the unread tail when the kernel coalesces multiple datagrams.
+      const size_t prefix = std::min<size_t>(mtu, std::max(capacity, 0));
+      iovec spans[]{{out, prefix}, {rx_->data() + prefix, rx_->size() - prefix}};
       msghdr msg{};
-      msg.msg_iov = &span;
-      msg.msg_iovlen = 1;
+      msg.msg_iov = spans;
+      msg.msg_iovlen = 2;
       msg.msg_control = ctrl;
       msg.msg_controllen = sizeof(ctrl);
       auto n = recvmsg(fd_, &msg, 0);
@@ -82,9 +85,14 @@ class SegmentedIo {
         return -1;
       }
       available_ = n;
-      offset_ = 0;
+      offset_ = step;
       part_ = step;
-      if (available_ > part_) stats_.split += (available_ + step - 1) / step;
+      if (available_ > step) {
+        const auto copied = std::min(available_, prefix) - step;
+        if (copied) std::memcpy(rx_->data() + step, out + step, copied);
+        stats_.split += (available_ + step - 1) / step;
+      }
+      return int(step);
     }
     size_t len = std::min(part_, available_ - offset_);
     if (capacity < int(len)) {
