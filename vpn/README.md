@@ -1,6 +1,8 @@
 # FortisWire VPN laboratory
 
-[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/worker/README.md) cover the kernel control and automatic processing versus batching alone. The [qualification check](../docs/security/fortiswire-qualification.md) currently fails the mixed-throughput budget.
+[Run the Flutter private link lab](point/README.md) for two separately authenticated Linux peers, a private route, DNS and a TCP echo test.
+
+[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/worker/README.md) cover the kernel control and automatic processing versus batching alone. The [qualification check](../docs/security/fortiswire-qualification.md) checks the [new ARM64 measurements](../docs/benchmarks/point/README.md) against the worker hash and the existing 1% budget.
 
 [Build and verify the WireGuard-free Linux lab and native node](../docs/deployment/fortiswire.md).
 

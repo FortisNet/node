@@ -1,0 +1,77 @@
+#!/bin/sh
+# No published ports, host routing changes or shared network namespace.
+set -eu
+test "$#" -le 1 || exit 2
+if test "$#" = 1; then binary=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); fi
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+network=fw-point-$(basename "$tmp" | tr . -)
+image=${BUILDER:-fortis-kernel-toolchain-qualification:20261202}
+a=
+b=
+created=
+cleanup() {
+  if test -n "$a"; then docker rm -f "$a" >/dev/null || true; fi
+  if test -n "$b"; then docker rm -f "$b" >/dev/null || true; fi
+  if test -n "$created"; then docker network rm "$network" >/dev/null || true; fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+root=$PWD
+(cd "$tmp"; sh "$root/tests/credentials.sh")
+if test "$#" = 1; then
+  cp "$binary" "$tmp/fortis-link"
+else
+  docker run --rm --network none --cap-drop ALL --user 65534:65534 -v "$PWD:/lab:ro" -w /lab "$image" \
+    sh -ec 'make -s OUT=/tmp/test fortis-link; cat /tmp/test/fortis-link' >"$tmp/fortis-link"
+fi
+chmod 755 "$tmp/fortis-link"
+docker network create --internal "$network" >/dev/null
+created=1
+start() {
+  docker run -d --network "$network" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_BIND_SERVICE \
+    --security-opt no-new-privileges --device /dev/net/tun:/dev/net/tun:rw \
+    -e FORTIS_DISPOSABLE_LAB=yes --tmpfs /run/fw:rw,exec,nosuid,mode=0700 \
+    -v "$root/point:/point:ro" -w /run/fw "$image" sleep 1800
+}
+a=$(start)
+b=$(start)
+tar_options=
+if tar --version | grep -q bsdtar; then tar_options=--no-xattrs; fi
+install_role() {
+  (cd "$tmp"; COPYFILE_DISABLE=1 tar $tar_options -cf - fortis-link ca.pem client.pem server.pem "$2.key") |
+    docker exec -i "$1" tar --no-same-owner -xf -
+}
+install_role "$a" client
+install_role "$b" server
+addr() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+client=$(addr "$a")
+server=$(addr "$b")
+test -n "$client" && test -n "$server" && test "$server" != "$client"
+docker exec -d "$b" python3 -B /point/agent.py server --binary ./fortis-link --credentials . \
+  --local "$server" 41202 --peer "$client" 41201 --tun
+docker exec -d "$a" python3 -B /point/agent.py client --binary ./fortis-link --credentials . \
+  --local "$client" 41201 --peer "$server" 41202 --tun --control /run/fw/control
+docker exec -d "$b" python3 -B /point/linux_check.py echo
+docker exec "$a" python3 -B /point/linux_check.py test
+if test "${FW_FLUTTER_TEST:-0}" = run; then
+  python3 -B point/relay.py "$a" "$PWD/../../app-vpn" run
+  exit 0
+fi
+if test "${FW_FLUTTER_TEST:-0}" = 1; then
+  python3 -B point/relay.py "$a" "$PWD/../../app-vpn"
+  sleep 1
+fi
+docker exec -d "$a" python3 -B /point/linux_check.py loss
+for i in $(seq 1 60); do
+  if docker exec "$a" test -f active; then break; fi
+  sleep .25
+done
+docker exec "$a" test -f active
+docker kill "$b" >/dev/null
+for i in $(seq 1 45); do
+  if docker exec "$a" test -f closed; then break; fi
+  sleep .25
+done
+docker exec "$a" test -f closed
+echo "Peer loss closed the control channel and removed the TUN interface"

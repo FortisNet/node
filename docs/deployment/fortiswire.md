@@ -9,11 +9,12 @@ Use the [lab prerequisites](../../vpn/README.md) on a disposable Docker machine.
 ```sh
 sh vpn/build-fortiswire.sh build/fortiswire-v1
 sh vpn/tests/fortiswire.sh build/fortiswire-v1
+sh vpn/point/linux-test.sh build/fortiswire-v1/fortis-link
 make -j4 build/fortis_node
 python3 -B tests/retired_routes_test.py
 ```
 
-The [package builder](../../vpn/build-fortiswire.sh) mounts only the VPN headers, source, Makefile and checksum-verified OpenSSL 3.5.10 archive as build inputs. It produces an executable, the OpenSSL licence, an ELF dependency list and SHA-256 checksums. It builds for the Linux architecture of the builder. The test verifies the checksums before copying the executable. The manifest detects accidental changes and carries no release signature. OpenSSL build metadata uses a fixed source release timestamp. Two clean ARM64 package builds on the same toolchain yielded identical files, including worker SHA-256 `70885d60aa3e14a82bbd693f9ce1772ffba66e663ee4b7f35ec7097e651eaac4`.
+The [package builder](../../vpn/build-fortiswire.sh) mounts only the VPN headers, source, Makefile and checksum-verified OpenSSL 3.5.10 archive as build inputs. It produces the supervised worker and the [private link worker](../../vpn/point/README.md), the OpenSSL licence, an ELF dependency list and SHA-256 checksums. It builds for the Linux architecture of the builder. The test verifies the checksums before copying the executable. The manifest detects accidental changes and carries no release signature. OpenSSL build metadata uses a fixed source release timestamp. The current ARM64 supervised worker hash is retained with its [measurements](../benchmarks/point/README.md).
 
 The [test supervisor](../../vpn/tests/supervisor.cpp) requires an isolated Docker network, NET_ADMIN inside that namespace and the TUN device. It creates the two transient interfaces. It drops capabilities before executing the two roles. Each uses a separate working directory and role key. The lab shares a filesystem, disposable CA and test namespace. It provides no production key isolation.
 
@@ -23,4 +24,4 @@ The default node omits the six peer and status operations. The [retirement test]
 
 ## Before any live deployment
 
-The Node OS removal branch retains Linux TUN, UDP and filtering. Its isolated boot test exercises only lab fixtures. Flutter exposes codec diagnostics. Production still needs identity issuance, revocation, remote lease coordination, bounded per-device quotas, reviewed routing and DNS protection, real platform adapters, independently reviewed security and staging evidence. See [qualification](../security/fortiswire-qualification.md).
+The Node OS removal branch retains Linux TUN, UDP and filtering. Its isolated boot test exercises only lab fixtures. Flutter Debug can also control the isolated Linux test client. Production still needs identity issuance, revocation, remote lease coordination, bounded per-device quotas, reviewed routing and DNS protection, real platform adapters, independently reviewed security and staging evidence. See [qualification](../security/fortiswire-qualification.md).

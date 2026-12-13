@@ -1,5 +1,7 @@
 # VPN risks
 
+- The point link trusts its controller and uses static test pins. It lacks remote issuance, revocation, roaming and automatic renewal. The host has no default-route or DNS protection.
+
 - The test key grants no network authority. The Linux fixture relies on trusted key-to-lease and certificate assignments. Distinct production identities, sustained load and dynamic route reassignment need separate tests.
 - Local handover depends on a shared supervisor, matching counters and bounded TUN queues. Packet loss can abort renewal. The codec diagnostic cannot prove peer identity or tunnel connectivity. Independent review remains open.
 - No experimental deployment, customer traffic, live routing, NIC, reboot, firewall or kernel changes without explicit approval. Require independent security review before use.

@@ -33,12 +33,14 @@ inline void verify_peers(SSL_CTX* ctx, const std::string& role) {
 enum class BufferMode { library, compact };
 class Credentials {
   BufferMode mode_;
+  fortiswire::Profile profile_;
   std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_{SSL_CTX_new(DTLS_method()), SSL_CTX_free};
 
  public:
-  Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact) : mode_(mode) {
+  Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact,
+              fortiswire::Profile profile = fortiswire::Profile::supervised) : mode_(mode), profile_(profile) {
     auto* ctx = ctx_.get();
-    require(ctx && fortiswire::configure(ctx) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
+    require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_cipher_list(ctx, name(suite)) == 1,
             "datagram suite");
@@ -47,6 +49,7 @@ class Credentials {
     verify_peers(ctx, role);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
+  fortiswire::Profile profile() const { return profile_; }
   BufferMode mode() const { return mode_; }
   SSL* create() const { return SSL_new(ctx_.get()); }
 };
@@ -81,6 +84,7 @@ class Endpoint {
   std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;
   Lifetime lifetime_;
   BufferMode mode_;
+  fortiswire::Profile profile_;
   bool retired_ = false;
   bool selected_ = false;
   bool retry(int result) {
@@ -93,7 +97,7 @@ class Endpoint {
  public:
   static constexpr Carrier carrier = Carrier::datagram;
   Endpoint(const Credentials& credentials, const Socket& socket, bool server)
-      : ssl_(credentials.create(), SSL_free), mode_(credentials.mode()) {
+      : ssl_(credentials.create(), SSL_free), mode_(credentials.mode()), profile_(credentials.profile()) {
     auto* ssl = ssl_.get();
     sockaddr_in addr{};
     socklen_t len = sizeof(addr);
@@ -118,7 +122,7 @@ class Endpoint {
     int n = SSL_do_handshake(ssl_.get());
     if (n != 1) return retry(n);
     // OpenSSL can complete a handshake without ALPN when the peer omits it.
-    if (!fortiswire::negotiated(ssl_.get())) {
+    if (!fortiswire::negotiated(ssl_.get(), profile_)) {
       retired_ = true;
       return false;
     }
@@ -177,7 +181,7 @@ class Endpoint {
     return authorized_peer(expected) && SSL_is_server(ssl_.get());
   }
   bool same_association(const Endpoint& next) const {
-    if (!ready() || !next.ready()) return false;
+    if (!ready() || !next.ready() || profile_ != next.profile_) return false;
     auto* a = ssl_.get();
     auto* b = next.ssl_.get();
     auto same = [](const X509* x, const X509* y) { return x && y && X509_cmp(x, y) == 0; };

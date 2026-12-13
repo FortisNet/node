@@ -1,9 +1,44 @@
 #include "session.hpp"
+#include "point_state.hpp"
 #include "fixture.hpp"
 #include <cstdio>
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+void point_tests() {
+  using namespace std::chrono_literals;
+  using Event = PointState::Event;
+  const auto now = Time::now();
+  PointState c(false, now), s(true, now);
+  require(!c.grant() && !s.grant() && !c.active(), "premature grant");
+  auto one = c.message();
+  require(s.observe(one, now) == Event::none && c.observe(one, now) == Event::stop, "role binding");
+  auto reply = s.message();
+  require(c.observe(reply, now) == Event::configure && c.grant() && !c.grant(), "client approval");
+  require(c.observe(reply, now) == Event::none && !c.active(), "duplicate");
+  require(s.observe(c.message(), now) == Event::configure && !s.active() && s.grant(), "server approval");
+  require(c.observe(s.message(), now) == Event::ready && s.observe(c.message(), now) == Event::ready,
+          "both ready");
+  require(c.active() && s.active() && c.valid(now + 5s) && !c.valid(now + 6s), "ack deadline");
+  auto stalled = s.message();
+  require(c.observe(stalled, now + 1s) == Event::none && c.observe(stalled, now + 5s) == Event::none &&
+              !c.valid(now + 7s), "duplicate does not extend lifetime");
+  auto bogus = s.message();
+  write16(bogus, 5, 65535);
+  require(c.observe(bogus, now + 2s) == Event::stop && c.observe({}, now + 2s) == Event::stop,
+          "malformed controls");
+  for (int i = 2; i < 240; ++i) {
+    auto t = now + std::chrono::seconds(i);
+    require(c.observe(s.message(), t) == Event::none && s.observe(c.message(), t) == Event::none,
+            "heartbeat");
+  }
+  require(c.observe(s.message(true), now + 239s) == Event::stop && !s.valid(now + 240s), "lease and close");
+  Credentials client("client", Suite::aes128), server("server", Suite::aes128);
+  Credentials point_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::point);
+  Credentials point_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::point);
+  Pair wrong(client, point_server), reverse_wrong(point_client, server), good(point_client, point_server);
+  require(!wrong.establish() && !reverse_wrong.establish() && good.establish(), "separate ALPN");
+}
 void version_tests() {
   for (bool absent : {false, true}) {
     Credentials client("client", Suite::aes128), server("server", Suite::aes128);
@@ -42,6 +77,7 @@ struct Capture {
 }  // namespace
 int main() {
   version_tests();
+  point_tests();
   Lifetime life;
   require(!life.valid(life.deadline), "expiry");
   life.remaining = 0;

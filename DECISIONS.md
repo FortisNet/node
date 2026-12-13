@@ -1,5 +1,7 @@
 # VPN decisions
 
+- Separate the explicitly provisioned point link by ALPN. Permit Flutter Debug to request lifecycle changes through a private socket. Route only between two Linux test peers.
+
 - Require an explicit access policy for shared session registration and renewal. Restrict the permissive policy to the native desktop debug fixture. Keep certificate and lease checks independent.
 - Keep experiments outside the node build and release graph. Local synthetic packets only.
 - [Select connected UDP and an established record layer](docs/architecture/decision-record.md).

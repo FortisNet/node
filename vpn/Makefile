@@ -34,3 +34,8 @@ fuzz: | $(OUT)
 fortiswire: $(OUT)/fortiswire
 $(OUT)/fortiswire: src/fortiswire.cpp $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+
+.PHONY: fortis-link
+fortis-link: $(OUT)/fortis-link
+$(OUT)/fortis-link: src/link.cpp $(HEADERS) | $(OUT)
+	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@

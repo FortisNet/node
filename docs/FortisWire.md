@@ -1,5 +1,7 @@
 # FortisWire v1
 
+The main sections cover the supervised worker. See the [private point profile](#private-point-profile) for separate peers, control records and Flutter integration.
+
 **Status — Linux laboratory implementation.** FortisWire carries inner IP packets over authenticated DTLS datagrams. The application defines framing, peer admission, permitted routes and processing policy. OpenSSL implements DTLS. Linux supplies TUN interfaces, UDP sockets, scheduling and optional datagram offloads. The executable runs in userspace and needs neither the WireGuard driver nor a FortisWire kernel module.
 
 This document describes the packaged worker in [fortiswire.cpp](../vpn/src/fortiswire.cpp). The [wire specification](protocol/specification.md), [threat model](security/threat-model.md) and [deployment inventory](deployment/fortiswire.md) cover related work. Labels such as Economy describe local scheduling decisions. They have no on-wire value.
@@ -129,3 +131,31 @@ The [automatic processing report](benchmarks/adaptive/README.md) includes raw re
 ## 8. Release boundary
 
 The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. No live service, firewall or DNS policy has been changed. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, cross-host operation, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental and cipher choice remains fixed. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
+
+## Private point profile
+
+The [private link lab](../vpn/point/README.md) adds a second executable, [fortis-link](../vpn/src/link.cpp). It connects two explicitly provisioned IPv4 UDP endpoints in separate Linux network namespaces. It requires the single ALPN offer `fortiswire/point/1`. The supervised worker requires `fortiswire/1`. Each rejects the other profile and checks the negotiated value after handshake. No profile fallback or session transfer between profiles is allowed.
+
+### Authentication and approval
+
+A supervisor supplies a nonblocking packet descriptor, role and local and peer addresses and ports. Each role directory contains its own key, both leaf certificates and the trusted CA. The worker binds and connects its UDP socket, performs mutual DTLS 1.2 with ECDHE-ECDSA-AES128-GCM-SHA256, verifies the opposite role and checks the exact certificate pin. The handshake has a six-second deadline. There is no user-key enrollment or test-key exception in this path.
+
+[PointState](../vpn/include/point_state.hpp) uses a seven-byte encrypted application control record. Multi-byte fields use network byte order.
+
+| Offset | Bytes | Meaning |
+|---|---:|---|
+| 0 | 1 | Control type 2 |
+| 1 | 1 | Sender role, 0 client or 1 server |
+| 2 | 1 | Phase, 0 pinned, 1 local grant, 2 closing |
+| 3 | 2 | Sender sequence, starting at 1 |
+| 5 | 2 | Highest received sequence from the other role, initially 0 |
+
+Each peer emits its first control after pin verification. Receipt of a fresh acknowledgement of a local control triggers P on the local supervisor channel. The supervisor can configure its adapter and send G. The worker then advertises its grant. It starts forwarding and emits R only after both grants. The Linux client agent also verifies a DNS response over the route before reporting success to Flutter. A single local grant cannot activate both ends.
+
+Controls repeat every 200 ms during setup and once per second while active. Setup must finish within six seconds after the handshake. Duplicates do not refresh liveness. Six seconds without an advancing acknowledgement, a malformed control, reflected role, impossible acknowledgement, local channel loss or peer close ends the link. Each association expires after four minutes, even with continuous traffic. X or EOF requests teardown and a best-effort close record. A new connection requires a fresh handshake.
+
+### Packet handling and kernel boundaries
+
+The Linux agent creates an exclusive nonpersistent TUN called `fwpoint0` and passes ownership of its final descriptor to the worker. With both pins verified it sets MTU 1420 and a point-to-point route between 192.0.2.1 and 192.0.2.2. The packet codec limits direction, addresses and IPv4 transport to TCP or UDP. Transmit uses one packet per record. Receive accepts validated records within the Balanced count and MTU limits without padding. No shared supervisor, adaptive segmentation, public listener, NAT, default route or host resolver changes are involved. The [supervised worker measurements](benchmarks/point/README.md) apply only to that other executable.
+
+The Linux client queries the peer directly on UDP 53 for the synthetic A record `fortis.test`. The separate portable diagnostic uses a datagram socket pair and a constructed IP packet without creating an interface. Both modes can exercise encrypted transport. Only the Linux TUN test routes kernel-generated traffic. Flutter runs on the control host and has no permission to specify keys, endpoints or routes through this interface.
