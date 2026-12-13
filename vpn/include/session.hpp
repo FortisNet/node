@@ -1,5 +1,6 @@
 #pragma once
 #include "loopback.hpp"
+#include "fortiswire.hpp"
 #include "record.hpp"
 #include <openssl/err.h>
 #include <openssl/ssl.h>
@@ -37,7 +38,7 @@ class Credentials {
  public:
   Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact) : mode_(mode) {
     auto* ctx = ctx_.get();
-    require(ctx && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
+    require(ctx && fortiswire::configure(ctx) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_cipher_list(ctx, name(suite)) == 1,
             "datagram suite");
@@ -80,6 +81,7 @@ class Endpoint {
   Lifetime lifetime_;
   BufferMode mode_;
   bool retired_ = false;
+  bool selected_ = false;
   bool retry(int result) {
     int err = SSL_get_error(ssl_.get(), result);
     if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) return true;
@@ -105,7 +107,7 @@ class Endpoint {
     else SSL_set_connect_state(ssl);
   }
   bool ready() const {
-    return ssl_ && !retired_ && lifetime_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
+    return ssl_ && selected_ && !retired_ && lifetime_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
            SSL_get_verify_result(ssl_.get()) == X509_V_OK;
   }
   bool step() {
@@ -114,7 +116,13 @@ class Endpoint {
     ERR_clear_error();
     int n = SSL_do_handshake(ssl_.get());
     if (n != 1) return retry(n);
-      // One attempt on admission, never per packet. OpenSSL retains pending buffers.
+    // OpenSSL can complete a handshake without ALPN when the peer omits it.
+    if (!fortiswire::negotiated(ssl_.get())) {
+      retired_ = true;
+      return false;
+    }
+    selected_ = true;
+    // One attempt on admission, never per packet. OpenSSL retains pending buffers.
 #if OPENSSL_VERSION_NUMBER >= 0x30500000L
     if (mode_ == BufferMode::compact && ready()) SSL_free_buffers(ssl_.get());
 #else
@@ -161,8 +169,11 @@ class Endpoint {
     return scratch.first(n);
   }
   int owned_fd() const { return owned_ ? owned_->fd() : -1; }
+  bool authorized_peer(const PeerCertificate& expected) const {
+    return ready() && expected.matches(SSL_get0_peer_certificate(ssl_.get()));
+  }
   bool authorized_server(const PeerCertificate& expected) const {
-    return ready() && SSL_is_server(ssl_.get()) && expected.matches(SSL_get0_peer_certificate(ssl_.get()));
+    return authorized_peer(expected) && SSL_is_server(ssl_.get());
   }
   bool same_association(const Endpoint& next) const {
     if (!ready() || !next.ready()) return false;

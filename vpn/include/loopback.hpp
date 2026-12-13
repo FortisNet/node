@@ -27,8 +27,30 @@ class Socket {
 #endif
   }
   int fd_ = open_socket();
+  explicit Socket(int descriptor) : fd_(descriptor) {}
 
  public:
+  // Duplicate a supervisor-owned, connected nonblocking loopback UDP socket.
+  static Socket from_local(int fd) {
+    int type = 0;
+    socklen_t size = sizeof(type);
+    int flags = fcntl(fd, F_GETFL);
+    require(flags >= 0 && (flags & O_NONBLOCK) && getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 &&
+                type == SOCK_DGRAM,
+            "connected datagram socket required");
+    for (bool remote : {false, true}) {
+      sockaddr_in addr{};
+      socklen_t len = sizeof(addr);
+      auto* sa = reinterpret_cast<sockaddr*>(&addr);
+      int status = remote ? getpeername(fd, sa, &len) : getsockname(fd, sa, &len);
+      require(status == 0 && len == sizeof(addr) && addr.sin_family == AF_INET &&
+                  addr.sin_addr.s_addr == htonl(INADDR_LOOPBACK) && addr.sin_port,
+              "loopback required");
+    }
+    int copy = fcntl(fd, F_DUPFD_CLOEXEC, 6);
+    require(copy >= 0, "duplicate");
+    return Socket(copy);
+  }
   Socket() { require(fd_ >= 0, "socket"); }
   Socket(const Socket&) = delete;
   Socket& operator=(const Socket&) = delete;

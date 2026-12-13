@@ -4,6 +4,27 @@
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+void version_tests() {
+  for (bool absent : {false, true}) {
+    Credentials client("client", Suite::aes128), server("server", Suite::aes128);
+    // Override only the test client's offer before constructing the pair.
+    std::unique_ptr<SSL, decltype(&SSL_free)> probe(client.create(), SSL_free);
+    constexpr unsigned char unknown[] =
+        "\x0c"
+        "fortiswire/2";
+    require(probe && SSL_CTX_set_alpn_protos(SSL_get_SSL_CTX(probe.get()), absent ? nullptr : unknown,
+                                             absent ? 0 : sizeof(unknown) - 1) == 0,
+            "test offer");
+    Pair rejected(client, server);
+    require(!rejected.establish() && !rejected.client.ready() && !rejected.server.ready(), "version downgrade");
+  }
+  Socket unbound;
+  bool rejected = false;
+  try {
+    auto invalid = Socket::from_local(unbound.fd());
+  } catch (const std::runtime_error&) { rejected = true; }
+  require(rejected, "unconnected socket");
+}
 struct Capture {
   Buffer wire{};
   size_t size;
@@ -20,6 +41,7 @@ struct Capture {
 };
 }  // namespace
 int main() {
+  version_tests();
   Lifetime life;
   require(!life.valid(life.deadline), "expiry");
   life.remaining = 0;

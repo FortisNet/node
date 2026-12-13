@@ -29,3 +29,8 @@ fuzz: | $(OUT)
 	$(OUT)/seed > $(OUT)/corpus/aggregate
 	$(FUZZ_CXX) $(CPPFLAGS) -std=c++20 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all tests/fuzz.cpp -o $(OUT)/fuzz
 	$(OUT)/fuzz -runs=100000 -seed=441 -max_len=2048 -artifact_prefix=$(OUT)/ $(OUT)/corpus
+
+.PHONY: fortiswire
+fortiswire: $(OUT)/fortiswire
+$(OUT)/fortiswire: src/fortiswire.cpp $(wildcard include/*.hpp) | $(OUT)
+	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
