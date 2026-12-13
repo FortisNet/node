@@ -638,6 +638,37 @@ bool drain_quota(Journal& journal) {
   return false;
 }
 
+void test_sync_json_storage() {
+  Journal journal;
+  snprintf(journal.directory, sizeof(journal.directory), "%s/json-sizes", g_root);
+  mkdir(journal.directory, 0700);
+  if (!open_journal(&journal, false)) return fail("JSON sizes", "cannot open journal");
+  auto status = [&](const Bytes& body) {
+    Bytes request, response;
+    request.Text("POST /v1/sync HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nauthorization: Bearer ");
+    request.Text(device('A')->token);
+    char header[128];
+    snprintf(header, sizeof(header), "\r\ncontent-type: application/json\r\nContent-Length: %zu\r\n\r\n", body.size);
+    request.Text(header);
+    request.Append(body.data, body.size);
+    Parsed parsed;
+    return dispatch(*journal.router, request, &response) && parse_response(response, &parsed) ? parsed.status : -1;
+  };
+  Bytes padded;
+  padded.Text("{}");
+  while (padded.size < 96) padded.Text(" ");
+  CHECK(status(padded) == 200, "inline token storage boundary");
+  padded.Text(" ");
+  CHECK(status(padded) == 200, "heap token storage boundary");
+  padded.Text("!");
+  CHECK(status(padded) == 400, "malformed JSON after inline boundary");
+  Bytes dense;
+  dense.Text("{\"extra\":[0");
+  for (int i = 1; i < 8192; ++i) dense.Text(",0");
+  dense.Text("]}");
+  CHECK(status(dense) == 413, "large inputs retain the token limit");
+}
+
 void replay_oracle(const tj::Value* fixture) {
   const tj::Value* groups = tj::Get(fixture, "groups");
   const tj::Value* cases = tj::Get(fixture, "cases");
@@ -1196,6 +1227,7 @@ int main(int argc, char** argv) try {
     return 2;
   }
   replay_oracle(fixture);
+  test_sync_json_storage();
   test_journal_concurrency();
   test_crash_images();
   test_scope_isolation();
