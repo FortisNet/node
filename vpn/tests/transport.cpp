@@ -8,62 +8,65 @@ struct Capture {
   Buffer wire{};
   size_t size;
   explicit Capture(Pair& pair) {
-    require(pair.link.b.readable(100),"capture timeout");
-    int n=recv(pair.link.b.fd(),wire.data(),wire.size(),0);
-    require(n>0 && n<=1472,"wire size");
-    size=n;
+    require(pair.link.b.readable(100), "capture timeout");
+    int n = recv(pair.link.b.fd(), wire.data(), wire.size(), 0);
+    require(n > 0 && n <= 1472, "wire size");
+    size = n;
   }
   void deliver(Pair& pair) const {
-    require(send(pair.link.a.fd(),wire.data(),size,0)==ssize_t(size),"inject own test datagram");
-    require(pair.link.b.readable(100),"delivery timeout");
+    require(send(pair.link.a.fd(), wire.data(), size, 0) == ssize_t(size), "inject own test datagram");
+    require(pair.link.b.readable(100), "delivery timeout");
   }
 };
-}
+}  // namespace
 int main() {
   Lifetime life;
-  require(!life.valid(life.deadline),"expiry");
-  life.remaining=0;
-  require(!life.valid(Time::now()),"counter limit");
-  std::array<Byte,16384> scratch{};
+  require(!life.valid(life.deadline), "expiry");
+  life.remaining = 0;
+  require(!life.valid(Time::now()), "counter limit");
+  std::array<Byte, 16384> scratch{};
   Pool pool;
-  std::array<Packet,1> q{synthetic(pool,0,1429)};
+  std::array<Packet, 1> q{synthetic(pool, 0, 1429)};
   Buffer record{};
-  auto size=encode(pool,q,forward,single,record).length;
-  auto payload=Bytes(record).first(size);
-  for(auto suite:{Suite::aes128,Suite::aes256,Suite::chacha}) {
-    Credentials client("client",suite),server("server",suite),outsider("outsider",suite);
-    Pair bad(outsider,server);
-    require(!bad.establish() && !bad.client.write(payload),"wrong client");
-    Pair wrong(client,outsider);
-    require(!wrong.establish(),"wrong server");
-    Pair pair(client,server);
-    require(!pair.client.write(payload),"unauthenticated");
-    require(pair.establish(),"handshake");
-    require(!pair.client.write(record),"MTU");
-    require(pair.client.write(payload),"write");
+  auto size = encode(pool, q, forward, single, record).length;
+  auto payload = Bytes(record).first(size);
+  for (auto suite : {Suite::aes128, Suite::aes256, Suite::chacha}) {
+    Credentials client("client", suite), server("server", suite), outsider("outsider", suite);
+    Pair bad(outsider, server);
+    require(!bad.establish() && !bad.client.write(payload), "wrong client");
+    Pair wrong(client, outsider);
+    require(!wrong.establish(), "wrong server");
+    Pair pair(client, server);
+    require(!pair.client.write(payload), "unauthenticated");
+    require(pair.establish(), "handshake");
+    require(!pair.client.write(record), "MTU");
+    require(pair.client.write(payload), "write");
     Capture first(pair);
-    auto modified=first;
-    modified.wire[modified.size-1]^=1;
+    auto modified = first;
+    modified.wire[modified.size - 1] ^= 1;
     modified.deliver(pair);
-    require(pair.server.read(scratch).empty(),"modified ciphertext");
-    require(pair.client.write(payload),"second write");
+    require(pair.server.read(scratch).empty(), "modified ciphertext");
+    require(pair.client.write(payload), "second write");
     Capture second(pair);
     second.deliver(pair);
-    require(decode(pair.server.read(scratch),forward).count==1,"out of order");
+    require(decode(pair.server.read(scratch), forward).count == 1, "out of order");
     first.deliver(pair);
-    require(decode(pair.server.read(scratch),forward).count==1,"earlier authentic record");
+    require(decode(pair.server.read(scratch), forward).count == 1, "earlier authentic record");
     first.deliver(pair);
-    require(pair.server.read(scratch).empty(),"replay");
-    require(pair.server.write(payload) && pair.link.a.readable(100) && pair.client.read(scratch).size()==size,"reverse");
-    Pair renewed(client,server);
-    require(renewed.establish(),"fresh handshake");
+    require(pair.server.read(scratch).empty(), "replay");
+    require(pair.server.write(payload) && pair.link.a.readable(100) && pair.client.read(scratch).size() == size,
+            "reverse");
+    Pair renewed(client, server);
+    require(renewed.establish(), "fresh handshake");
     first.deliver(renewed);
-    require(renewed.server.read(scratch).empty(),"old session");
-    require(renewed.client.write(payload) && renewed.link.b.readable(100) && renewed.server.read(scratch).size()==size,"new session");
+    require(renewed.server.read(scratch).empty(), "old session");
+    require(
+        renewed.client.write(payload) && renewed.link.b.readable(100) && renewed.server.read(scratch).size() == size,
+        "new session");
     pair.client.retire();
-    require(!pair.client.write(payload),"retired");
+    require(!pair.client.write(payload), "retired");
   }
-  Credentials c("client",Suite::aes128),s("server",Suite::chacha);
-  require(!Pair(c,s).establish(),"no common suite");
+  Credentials c("client", Suite::aes128), s("server", Suite::chacha);
+  require(!Pair(c, s).establish(), "no common suite");
   puts("mutual auth, full MTU, tamper, reorder, replay, renewal and cipher checks passed");
 }

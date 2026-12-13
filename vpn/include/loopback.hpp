@@ -16,8 +16,8 @@ inline void require(bool ok, const char* reason) {
 class Socket {
   static int open_socket() {
 #ifdef __APPLE__
-    int fd=socket(AF_INET,SOCK_DGRAM,0);
-    if(fd>=0 && (fcntl(fd,F_SETFD,FD_CLOEXEC)<0 || fcntl(fd,F_SETFL,O_NONBLOCK)<0)) {
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd >= 0 && (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || fcntl(fd, F_SETFL, O_NONBLOCK) < 0)) {
       close(fd);
       return -1;
     }
@@ -27,6 +27,7 @@ class Socket {
 #endif
   }
   int fd_ = open_socket();
+
  public:
   Socket() { require(fd_ >= 0, "socket"); }
   Socket(const Socket&) = delete;
@@ -34,14 +35,14 @@ class Socket {
   ~Socket() { close(fd_); }
   int fd() const { return fd_; }
   bool readable(int timeout_ms) const {
-    pollfd descriptor{fd_,POLLIN,0};
-    return poll(&descriptor,1,timeout_ms)==1 && (descriptor.revents&POLLIN);
+    pollfd descriptor{fd_, POLLIN, 0};
+    return poll(&descriptor, 1, timeout_ms) == 1 && (descriptor.revents & POLLIN);
   }
   sockaddr_in bind_local() const {
     sockaddr_in address{};
     address.sin_family = AF_INET;
 #ifdef __APPLE__
-    address.sin_len=sizeof(address);
+    address.sin_len = sizeof(address);
 #endif
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t n = sizeof(address);
@@ -51,7 +52,8 @@ class Socket {
   }
   void connect_local(const sockaddr_in& peer) const {
     require(peer.sin_addr.s_addr == htonl(INADDR_LOOPBACK) &&
-            connect(fd_, reinterpret_cast<const sockaddr*>(&peer), sizeof(peer)) == 0, "connect");
+                connect(fd_, reinterpret_cast<const sockaddr*>(&peer), sizeof(peer)) == 0,
+            "connect");
   }
 };
 struct Link {
@@ -62,4 +64,4 @@ struct Link {
     b.connect_local(left);
   }
 };
-}
+}  // namespace vpn::lab
