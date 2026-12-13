@@ -1,11 +1,47 @@
 #include "session.hpp"
 #include "point_state.hpp"
+#include "point_lease.hpp"
 #include "fixture.hpp"
 #include <cstdio>
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+void lease_tests() {
+  using namespace vpn::point;
+  std::array<bool, 256> used{};
+  for (unsigned i = 1; i <= max_devices; ++i) {
+    auto route = lease_route(i);
+    auto host = route.source.back();
+    require(!used[host] && host != 0 && host != 2 && host != 255 && route.destination.back() == 2, "unique lease");
+    used[host] = true;
+    Assignment client(false, 0), server(true, i);
+    require(!server.observe(0, false) && !client.observe(0, true), "unassigned device");
+    require(server.observe(0, true) && client.observe(server.slot(), true) &&
+            server.observe(client.slot(), false), "lease confirmation");
+    const Byte other = i == 1 ? 2 : 1;
+    require(!client.observe(other, false) && !server.observe(other, false) &&
+            !client.observe(0, false) && !server.observe(255, false) && client.slot() == i, "lease rewriting");
+  }
+  for (unsigned slot : {0u, unsigned(max_devices) + 1, 255u, 257u}) {
+    try {
+      (void)lease_route(slot);
+      throw std::runtime_error("invalid slot accepted");
+    } catch (const std::invalid_argument&) {}
+  }
+  Pool packets;
+  auto packet = synthetic(packets, 0, 100, lease_route(2));
+  Buffer wire;
+  const std::span<const Packet> one(&packet, 1);
+  require(!encode(packets, one, lease_route(1), single, wire).count, "outbound cross-slot spoof");
+  auto encoded = encode(packets, one, lease_route(2), single, wire);
+  auto record = Bytes(wire).first(encoded.length);
+  require(decode(record, lease_route(2)).count == 1 && !decode(record, lease_route(1)).count,
+          "inbound cross-slot spoof");
+  Assignment client(false, 0);
+  require(!client.observe(max_devices + 1, true) && !client.slot(), "bad lease offer");
+}
 void point_tests() {
+  lease_tests();
   using namespace std::chrono_literals;
   using Event = PointState::Event;
   const auto now = Time::now();
@@ -36,6 +72,10 @@ void point_tests() {
   Credentials client("client", Suite::aes128), server("server", Suite::aes128);
   Credentials point_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::point);
   Credentials point_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::point);
+  Credentials pool_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::pool);
+  Credentials pool_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::pool);
+  Pair old_client(point_client, pool_server), old_server(pool_client, point_server), pool(pool_client, pool_server);
+  require(!old_client.establish() && !old_server.establish() && pool.establish(), "pool ALPN isolation");
   Pair wrong(client, point_server), reverse_wrong(point_client, server), good(point_client, point_server);
   require(!wrong.establish() && !reverse_wrong.establish() && good.establish(), "separate ALPN");
 }

@@ -6,7 +6,7 @@ if test "$#" = 1; then
   test -s "$1" || { echo "Missing paired measurements" >&2; exit 2; }
   samples="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 else
-  samples=docs/benchmarks/point/paired.csv
+  samples=docs/benchmarks/pool/fixed.csv
 fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -20,7 +20,7 @@ make build/fortis_node
 python3 -B tests/retired_routes_test.py
 python3 -B vpn/tests/compare_report_test.py
 python3 -B -m unittest discover -s vpn/bench -p 'test*report.py'
-for matrix in worker/paired shared/paired shared/paired2 point/paired; do
+for matrix in worker/paired shared/paired shared/paired2 point/paired pool/paired pool/fixed; do
   python3 -B vpn/bench/segment_report.py "docs/benchmarks/$matrix.csv" > "$tmp/paired.md"
   cmp "$tmp/paired.md" "docs/benchmarks/$matrix.md"
 done
@@ -30,11 +30,13 @@ for mode in test asan fuzz; do sh vpn/lab.sh "$mode"; done
 test -f .deps/openssl-3.5.10.tar.gz
 sh vpn/build-fortiswire.sh "$tmp/package"
 FW_BATCH_TEST=auto sh vpn/tests/fortiswire.sh "$tmp/package"
-FW_FLUTTER_TEST=0 sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
+for pool in 0 1; do
+  FW_POOL_TEST=$pool FW_FLUTTER_TEST=0 sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
+done
 cat "$tmp/package/SHA256SUMS"
 if test "$#" = 0; then
   grep '  fortiswire$' "$tmp/package/SHA256SUMS" > "$tmp/worker.sha256"
-  if ! cmp "$tmp/worker.sha256" docs/benchmarks/point/worker.sha256; then
+  if ! cmp "$tmp/worker.sha256" docs/benchmarks/pool/worker.sha256; then
     echo "Worker changed. Supply a new paired CSV for this build." >&2
     exit 1
   fi

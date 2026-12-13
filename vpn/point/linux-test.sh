@@ -9,10 +9,12 @@ network=fw-point-$(basename "$tmp" | tr . -)
 image=${BUILDER:-fortis-kernel-toolchain-qualification:20261202}
 a=
 b=
+c=
 created=
 cleanup() {
   if test -n "$a"; then docker rm -f "$a" >/dev/null || true; fi
   if test -n "$b"; then docker rm -f "$b" >/dev/null || true; fi
+  if test -n "$c"; then docker rm -f "$c" >/dev/null || true; fi
   if test -n "$created"; then docker network rm "$network" >/dev/null || true; fi
   rm -rf "$tmp"
 }
@@ -50,6 +52,10 @@ addr() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddres
 client=$(addr "$a")
 server=$(addr "$b")
 test -n "$client" && test -n "$server" && test "$server" != "$client"
+if test "${FW_POOL_TEST:-0}" = 1; then
+  . ./point/pool-test.sh
+  exit 0
+fi
 start_server() {
   docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired "$1" 41202 "$2" 2>daemon.log' sh "$server" "$client"
 }

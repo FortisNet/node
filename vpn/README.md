@@ -1,8 +1,10 @@
 # FortisWire VPN laboratory
 
+[Test concurrent device reservations](point/README.md#concurrent-clients) with independent client pins and private routes. See the [fixed-worker regression check](../docs/benchmarks/pool/README.md).
+
 [Run the Flutter private link lab](point/README.md) for two separately authenticated Linux peers, a private route, DNS and a TCP echo test.
 
-[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/worker/README.md) cover the kernel control and automatic processing versus batching alone. The [qualification check](../docs/security/fortiswire-qualification.md) checks the [new ARM64 measurements](../docs/benchmarks/point/README.md) against the worker hash and the existing 1% budget.
+[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/worker/README.md) cover the kernel control and automatic processing versus batching alone. The [qualification check](../docs/security/fortiswire-qualification.md) checks the [new ARM64 measurements](../docs/benchmarks/pool/README.md) against the worker hash and the existing 1% budget.
 
 [Build and verify the WireGuard-free Linux lab and native node](../docs/deployment/fortiswire.md).
 

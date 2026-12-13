@@ -32,6 +32,8 @@ fuzz: | $(OUT)
 
 .PHONY: fortiswire
 fortiswire: $(OUT)/fortiswire
+# The fixed-route binary does not implement the pool control extension.
+$(OUT)/fortiswire: override CPPFLAGS += -DFORTISWIRE_FIXED_PROFILES
 $(OUT)/fortiswire: src/fortiswire.cpp $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
 

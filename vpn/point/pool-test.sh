@@ -1,0 +1,80 @@
+# Sourced by linux-test.sh with two existing containers and a private network.
+set -eu
+test -n "$a" && test -n "$b" && test -n "$tmp"
+c=$(start)
+second=$(addr "$c")
+# Use a second leaf signed by the same CA with the same SAN.
+docker exec "$b" sh -ec 'cp client.pem client-1.pem; cp client.pem client-2.pem'
+docker exec "$b" sh -ec '
+  if timeout 2 ./fortiswired --pool "$1" 41202 "$2" "$3" 2>duplicate.log; then exit 1; fi
+  grep -q "duplicate client certificate" duplicate.log
+' sh "$server" "$client" "$second"
+docker exec -i "$b" sh -ec 'cat > client-2.pem' <"$tmp/alternate.pem"
+install_role "$c" client fortis-link
+docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired --pool "$1" 41202 "$2" "$3" 2>daemon.log' sh "$server" "$client" "$second"
+docker exec -d "$b" python3 -B /point/pool_check.py dns 0 192.0.2.1
+docker exec -d "$b" python3 -B /point/pool_check.py dns 1 192.0.2.3
+agent() {
+  docker exec -d "$1" sh -ec 'exec python3 -B /point/agent.py client --pool --binary ./fortis-link --credentials . --local "$1" 41301 --peer "$2" "$3" --tun --control /run/fw/control 2>agent.log' sh "$2" "$server" "$3"
+}
+await_file() {
+  for attempt in $(seq 1 70); do
+    if docker exec "$1" test -e "$2"; then return; fi
+    sleep .1
+  done
+  docker exec "$b" cat daemon.log
+  docker exec "$1" sh -c 'cat agent.log exercise.log'
+  exit 1
+}
+exercise() {
+  docker exec "$1" rm -f finish live closed
+  docker exec -d "$1" sh -ec 'exec python3 -B /point/pool_check.py exercise "$1" 2>exercise.log' sh "$2"
+  await_file "$1" live
+}
+probe() {
+  docker exec "$1" sh -ec 'rm -f ok; touch probe'
+  await_file "$1" ok
+}
+finish() {
+  docker exec "$1" touch finish
+  await_file "$1" closed
+}
+agent "$a" "$client" 41202
+agent "$c" "$second" 41203
+exercise "$a" 192.0.2.1
+# The first client's identity must fail on the second slot.
+await_file "$c" control
+docker exec "$c" python3 -B /point/pool_check.py reject
+docker exec "$b" grep -q "peer pin" daemon.log
+probe "$a"
+for suffix in pem key; do
+  docker exec -i "$c" sh -ec 'umask 077; cat > "client.$1"' sh "$suffix" <"$tmp/alternate.$suffix"
+done
+sleep .5
+exercise "$c" 192.0.2.3
+probe "$a"
+probe "$c"
+finish "$a"
+probe "$c"
+docker exec "$b" test ! -e /sys/class/net/fwpoint0
+docker exec "$b" test -e /sys/class/net/fwpoint1
+exercise "$a" 192.0.2.1
+probe "$c"
+finish "$c"
+probe "$a"
+finish "$a"
+if test "${FW_FLUTTER_TEST:-0}" = 1; then
+  python3 -B point/relay.py "$a" "$PWD/../../app-vpn"
+fi
+# Terminating the supervisor must also release two active tunnels.
+for id in "$a" "$c"; do
+  docker exec "$id" sh -ec 'rm -f active closed'
+  docker exec -d "$id" python3 -B /point/linux_check.py loss
+  await_file "$id" active
+done
+docker exec "$b" sh -ec 'kill -TERM "$(cat daemon.pid)"'
+await_file "$a" closed
+await_file "$c" closed
+docker exec "$b" test ! -e /sys/class/net/fwpoint0
+docker exec "$b" test ! -e /sys/class/net/fwpoint1
+echo "Two isolated clients passed certificate rejection, concurrent DNS, independent reconnect and cleanup"

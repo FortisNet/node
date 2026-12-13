@@ -57,8 +57,8 @@ def open_tun():
         raise
 
 
-def configure(server):
-    local, peer = (SERVER, CLIENT) if server else (CLIENT, SERVER)
+def configure(server, client=CLIENT):
+    local, peer = (SERVER, client) if server else (client, SERVER)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as control:
         for cmd, address in ((0x8916, local), (0x891c, "255.255.255.255"), (0x8918, peer)):
             req = struct.pack("16sH2x4s16x", DEVICE, socket.AF_INET, socket.inet_aton(address))
@@ -86,7 +86,10 @@ def link(args, control=None):
             stack.enter_context(packet)
             stack.enter_context(adapter)
         os.set_blocking(packet.fileno(), False)
-        cmd = [args.binary, args.role, *args.local, *args.peer, str(packet.fileno())]
+        pooled = getattr(args, "pool", False)
+        if pooled and (server or not args.tun):
+            raise ValueError("pool requires a Linux TUN client")
+        cmd = [args.binary, "pool-client" if pooled else args.role, *args.local, *args.peer, str(packet.fileno())]
         worker = subprocess.Popen(cmd, cwd=args.credentials, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, bufsize=0, pass_fds=(packet.fileno(),))
         try:
@@ -94,10 +97,18 @@ def link(args, control=None):
             packet.close()
             wait_state(worker, b"P", 13, control)
             if args.tun:
-                configure(server)
+                client = CLIENT
+                if pooled:
+                    if not select.select([worker.stdout], [], [], 1)[0]:
+                        raise ConnectionError("missing address assignment")
+                    slot = int.from_bytes(worker.stdout.read(1), "big")
+                    if not 1 <= slot <= 32:
+                        raise ConnectionError("invalid address assignment")
+                    client = f"192.0.2.{1 if slot == 1 else slot + 1}"
+                configure(server, client)
                 adapter = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
                 adapter.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, DEVICE + b"\0")
-                adapter.bind((SERVER, 53) if server else (CLIENT, 0))
+                adapter.bind((SERVER, 53) if server else (client, 0))
                 if not server:
                     adapter.connect((SERVER, 53))
             worker.stdin.write(b"G")
@@ -200,7 +211,10 @@ def main():
     parser.add_argument("--peer", nargs=2, required=True)
     parser.add_argument("--control")
     parser.add_argument("--tun", action="store_true")
+    parser.add_argument("--pool", action="store_true")
     args = parser.parse_args()
+    if args.pool and (not args.tun or args.role != "client"):
+        parser.error("--pool requires client --tun")
     args.binary = args.binary.resolve(strict=True)
     if bool(args.control) != (args.role == "client"):
         parser.error("only the client requires --control")

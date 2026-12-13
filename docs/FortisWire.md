@@ -159,3 +159,19 @@ Controls repeat every 200 ms during setup and once per second while active. Setu
 The Linux client agent creates an exclusive nonpersistent TUN called `fwpoint0` and passes ownership of its final descriptor to the worker. In its own namespace the server supervisor creates a matching interface and retains a descriptor until worker shutdown. With both pins verified it sets MTU 1420 and a point-to-point route between 192.0.2.1 and 192.0.2.2. The packet codec limits direction, addresses and IPv4 transport to TCP or UDP. Transmit uses one packet per record. Receive accepts validated records within the Balanced count and MTU limits without padding. No shared supervisor, adaptive segmentation, public listener, NAT, default route or host resolver changes are involved. The [supervised worker measurements](benchmarks/point/README.md) apply only to that other executable.
 
 The Linux client queries the peer directly on UDP 53 for the synthetic A record `fortis.test`. The separate portable diagnostic uses a datagram socket pair and a constructed IP packet without creating an interface. Both modes can exercise encrypted transport. Only the Linux TUN test routes kernel-generated traffic. Flutter runs on the control host and has no permission to specify keys, endpoints or routes through this interface.
+
+## Pooled point profile
+
+The optional [pool mode](../vpn/point/README.md#concurrent-clients) uses the existing DTLS, mutual certificate, liveness and packet checks. The ALPN is exactly `fortiswire/pool/1`, prefixed by the length byte 0x11 in the offer. Both roles enforce that selection. Fixed point clients and pooled listeners reject each other. The supervised binary excludes pool negotiation.
+
+### Address assignment
+
+Each encrypted control record has the seven bytes of the private point profile followed by a one-byte device slot at offset 7. The total length is eight bytes. The server sends its configured slot, 1 through 32, starting with the first control. A client initially sends zero only in the pinned phase without an acknowledgement. Once it receives a valid server slot it echoes that slot. A server rejects any other nonzero value. A client rejects zero, out-of-range values and subsequent changes. The ordinary sequence, role, phase and acknowledgement checks still apply.
+
+The client worker sends P followed by the slot byte on the private supervisor channel. The agent validates the slot before configuring TUN. Neither side forwards before the two grants. Slot 1 maps to 192.0.2.1 and subsequent slots to 192.0.2.3 through 192.0.2.33. The gateway is 192.0.2.2. Each worker validates both addresses on every outgoing and incoming packet with the [lease route](../vpn/include/point_lease.hpp). The server selects the route from its reservation. No client-supplied address becomes a route.
+
+### Ownership and scope
+
+The [Linux daemon](../vpn/src/fortiswired.cpp) reserves a consecutive port per device and rejects duplicate certificate pins, privileged ports, range overflow and more than 32 devices. It binds all ports before starting any supervisor. Each supervisor closes the other listeners and owns an individual transient TUN for its active peer. An ordinary authentication failure or disconnect returns only that supervisor to its listening state. Losing a supervisor terminates the group. A new connection requires a new handshake, even on the same reservation.
+
+The configuration supplies a stable ordering, pins and outer IPv4 constraints. The client learns its private address at connection time. Changing device order changes reservations on restart. The lab supplies no persistent allocation database, account enrollment, live revocation or default internet route.

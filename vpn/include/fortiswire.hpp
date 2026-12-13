@@ -5,11 +5,24 @@
 
 namespace vpn::fortiswire {
 // One exact ALPN offer per connection, with no automatic profile fallback.
-enum class Profile { supervised, point };
+enum class Profile {
+  supervised,
+  point,
+#ifndef FORTISWIRE_FIXED_PROFILES
+  pool,
+#endif
+};
 inline constexpr std::string_view supervised{"\x0c" "fortiswire/1"};
 inline constexpr std::string_view point{"\x12" "fortiswire/point/1"};
+inline constexpr std::string_view pool{"\x11" "fortiswire/pool/1"};
+static_assert(pool[0] + 1u == pool.size());
 static_assert(supervised[0] + 1u == supervised.size() && point[0] + 1u == point.size());
-inline constexpr auto offer(Profile profile) { return profile == Profile::point ? point : supervised; }
+inline constexpr auto offer(Profile profile) {
+#ifndef FORTISWIRE_FIXED_PROFILES
+  if (profile == Profile::pool) return pool;
+#endif
+  return profile == Profile::point ? point : supervised;
+}
 template <Profile profile>
 inline int select(SSL*, const unsigned char** out, unsigned char* length, const unsigned char* in, unsigned int size,
                   void*) {
@@ -20,7 +33,11 @@ inline int select(SSL*, const unsigned char** out, unsigned char* length, const 
   return SSL_TLSEXT_ERR_OK;
 }
 inline bool configure(SSL_CTX* ctx, Profile profile) {
-  SSL_CTX_set_alpn_select_cb(ctx, profile == Profile::point ? select<Profile::point> : select<Profile::supervised>, nullptr);
+  auto callback = profile == Profile::point ? select<Profile::point> : select<Profile::supervised>;
+#ifndef FORTISWIRE_FIXED_PROFILES
+  if (profile == Profile::pool) callback = select<Profile::pool>;
+#endif
+  SSL_CTX_set_alpn_select_cb(ctx, callback, nullptr);
   auto wire = offer(profile);
   return SSL_CTX_set_alpn_protos(ctx, reinterpret_cast<const unsigned char*>(wire.data()), wire.size()) == 0;
 }

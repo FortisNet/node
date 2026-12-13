@@ -4,6 +4,8 @@ Experimental, private test endpoints only. No WireGuard interoperability or publ
 
 The sections below define the supervised profile. The [private point profile](../FortisWire.md#private-point-profile) uses a separate ALPN identifier, the 18 ASCII bytes `fortiswire/point/1` prefixed by 0x12. It adds encrypted control records and independently configured endpoints. Both profiles enforce exact negotiation. A connection cannot switch between them.
 
+The [pooled profile](../FortisWire.md#pooled-point-profile) has a separate 17-byte ALPN identifier and an eight-byte encrypted control payload. A server reservation determines the route. The single-peer and supervised profiles retain their original framing.
+
 ## Version agreement
 
 The client must offer exactly one ALPN protocol, the 12 ASCII bytes `fortiswire/1` prefixed by the length byte 0x0c. The server selects that value. Both roles require the selected value before admitting the session. Missing ALPN, a different version and extra offers are incompatible. This is a private lab identifier with no claim of registration. Earlier unversioned lab peers require an update on both ends. The name can be visible during setup. The independent TLS stream experiment remains outside this datagram negotiation.

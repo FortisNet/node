@@ -1,5 +1,6 @@
 # VPN engineering log
 
+- [Pooled point links](vpn/point/README.md#concurrent-clients) • Two clients can use distinct pinned sessions with server-assigned addresses. The lab reserves one UDP port per device.
 - [Native Linux supervisor](vpn/point/README.md#native-linux-server) • One configured client can reconnect on a new UDP port. The Node OS gateway test exercises translation to a private test backend. Internet exit and production service startup remain disabled.
 - [Point link](vpn/point/README.md) • A Flutter dashboard drives private DNS and real TUN connectivity between Linux containers. Desktop traffic is unaffected.
 

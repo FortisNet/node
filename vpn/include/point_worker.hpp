@@ -3,6 +3,7 @@
 // The supervisor passes a nonblocking packet descriptor and controls stdin.
 #include "session.hpp"
 #include "point_state.hpp"
+#include "point_lease.hpp"
 #include <charconv>
 #include <cstdio>
 #include <csignal>
@@ -69,14 +70,18 @@ inline void restrict_worker(int packets) {
   require(packets > 2 && flags >= 0 && (flags & O_NONBLOCK), "packet adapter required");
 }
 
-inline void transfer(bool server, Socket& sock, int packets) {
-  Credentials credentials(server ? "server" : "client", Suite::aes128, BufferMode::compact, fortiswire::Profile::point);
-  PeerCertificate expected(server ? "client.pem" : "server.pem");
+inline void transfer(bool server, Socket& sock, int packets, bool pooled = false, Byte slot = 0,
+                     const PeerCertificate* pinned = nullptr) {
+  Assignment assignment(server, server && !pooled ? 1 : slot);
+  const auto profile = pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
+  Credentials credentials(server ? "server" : "client", Suite::aes128, BufferMode::compact, profile);
+  std::optional<PeerCertificate> expected;
+  if (!pinned) pinned = &expected.emplace(server ? "client.pem" : "server.pem");
   Endpoint ep(credentials, sock, server);
   handshake(ep, sock.fd());
-  require(ep.authorized_peer(expected), "peer pin");
+  require(ep.authorized_peer(*pinned), "peer pin");
   auto route = server ? Route{outbound.destination, outbound.source} : outbound;
-  const Route reverse{route.destination, route.source};
+  Route reverse{route.destination, route.source};
   const auto start = Time::now();
   auto next = start;
   PointState state(server, start);
@@ -84,11 +89,19 @@ inline void transfer(bool server, Socket& sock, int packets) {
   Pool pool;
   Buffer encoded;
   std::array<Byte, 16384> scratch{};
+  auto send_control = [&](bool closing = false) {
+    auto control = state.message(closing);
+    if (!pooled) return ep.write(control);
+    std::array<Byte, 8> extended{};
+    std::copy(control.begin(), control.end(), extended.begin());
+    extended.back() = assignment.slot();
+    return ep.write(extended);
+  };
   while (ep.ready()) {
     auto now = Time::now();
     require(state.valid(now), "lease or peer expired");
     if (now >= next) {
-      require(ep.write(state.message()), "control write");
+      require(send_control(), "control write");
       next = now + (state.active() ? 1s : 200ms);
     }
     pollfd fds[]{{0, POLLIN, 0}, {sock.fd(), POLLIN, 0}, {state.active() ? packets : -1, POLLIN, 0}};
@@ -101,7 +114,7 @@ inline void transfer(bool server, Socket& sock, int packets) {
     if (fds[0].revents) {
       char command{};
       if (read(0, &command, 1) != 1 || command == 'X') {
-        ep.write(state.message(true));
+        send_control(true);
         return;
       }
       require(command == 'G' && state.grant(), "invalid grant");
@@ -112,8 +125,21 @@ inline void transfer(bool server, Socket& sock, int packets) {
       auto data = ep.read(scratch);
       if (data.empty()) continue;
       if (data[0] == 2) {
+        if (pooled) {
+          require(data.size() == 8 && assignment.observe(data[7], data[2] == 0 && read16(data, 5) == 0),
+                  "invalid assignment");
+          data = data.first(7);
+        }
         switch (state.observe(data, now)) {
-          case Event::configure: notify('P'); break;
+          case Event::configure:
+            if (pooled) {
+              auto assigned = lease_route(assignment.slot());
+              route = server ? Route{assigned.destination, assigned.source} : assigned;
+              reverse = Route{route.destination, route.source};
+            }
+            notify('P');
+            if (pooled && !server) notify(char(assignment.slot()));
+            break;
           case Event::ready: notify('R'); next = now; break;
           case Event::stop: return;
           case Event::none: break;

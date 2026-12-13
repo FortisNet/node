@@ -1,5 +1,6 @@
 # VPN measurements
 
+- [Concurrent client build](docs/benchmarks/pool/README.md) • Two 72-observation matrices for the fixed worker. The initial build missed two comparisons. The retained build passed all four.
 - [Supervised worker after profile separation](docs/benchmarks/point/README.md) • 72 observations passed the local mixed budget. The single-packet link still needs independent measurements.
 
 - [Shared routing and direct receive](docs/benchmarks/shared/README.md) • 10,000 peers completed a synthetic exchange. The retained 72-observation matrix missed the one-queue duplex budget by 0.02 percentage points.

@@ -41,3 +41,31 @@ FORTIS_LINK="$PWD/vpn/build/fortis-link" python3 -B vpn/point/test_agent.py
 ```
 
 This uses a datagram socket pair in place of TUN. Tests cover malformed local commands, reconnect and rejection of a different certificate with the same approved name. It grants no route. All credentials here are disposable lab fixtures. Keep the controllers out of release images.
+
+## Concurrent clients
+
+Run from the Node checkout on the same disposable Docker engine. The second command includes Flutter controller and dashboard tests.
+
+```sh
+FW_POOL_TEST=1 sh vpn/point/linux-test.sh
+FW_POOL_TEST=1 FW_FLUTTER_TEST=1 sh vpn/point/linux-test.sh
+```
+
+The [pool test](pool-test.sh) starts two Linux clients on an internal bridge. The first keeps sending DNS requests during a rejected login on the other slot. Both clients must receive replies on their own interfaces. Disconnecting the first must leave the second running. The test reconnects the first, disconnects the second and checks the first again. Finally, it stops the server while both clients are active and checks all four TUN interfaces disappear.
+
+### Provisioning and limits
+
+The test invokes `fortiswired --pool LOCAL BASE_PORT CLIENT_IP ...`. There are 1 to 32 reservations. Entry number N starts at 1 and uses the following values.
+
+| Resource | Assignment |
+|---|---|
+| UDP listener | BASE_PORT + N − 1, from 1024 through 65535 |
+| Pinned certificate | `client-N.pem` from the server credential directory |
+| Source filter | The corresponding CLIENT_IP argument. Multiple entries may share an outer IP |
+| Server TUN | `fwpoint0` for entry 1, `fwpoint1` for entry 2, and so on |
+| Inner address | 192.0.2.1 for entry 1 and 192.0.2.(N + 1) for subsequent entries |
+| Inner peer | 192.0.2.2 |
+
+The server checks for repeated pins and binds every listener before starting supervisors. The server also needs its own `server.pem`, `server.key` and `ca.pem`. Client credential filenames remain unchanged. Use `--pool` with the Linux client agent and set the peer port to the assigned listener. The client learns its address inside the encrypted session. No address or key is supplied by Flutter. The existing single-peer profile stays available without this option.
+
+Reservations stay stable only while the ordered configuration stays fixed. Stop the pool before changing the list or rotating pins. The server creates one supervisor per entry and one additional worker per connecting or active peer. A worker exit releases only that peer's route. An unexpected supervisor exit stops the group. This bounded test design has no shared public listener, live enrollment or production revocation service. The capacity limit is a configuration bound. The integration suite exercises two concurrent devices.

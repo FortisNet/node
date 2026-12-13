@@ -72,6 +72,7 @@ class PeerCertificate {
     cert_.reset(PEM_read_bio_X509(file.get(), nullptr, nullptr, nullptr));
     require(bool(cert_), "peer certificate");
   }
+  bool same_pin(const PeerCertificate& other) const { return matches(other.cert_.get()); }
   bool matches(const X509* cert) const { return cert && cert_ && X509_cmp(cert_.get(), cert) == 0; }
 };
 
