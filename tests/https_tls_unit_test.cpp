@@ -249,6 +249,39 @@ void application_admission_and_health() {
     }
   }
 }
+void application_slot_reuse() {
+  Certificates certificates;
+  const auto config = certificates.Load();
+  HttpWorkerPool workers;
+  Ingress ingress;
+  ingress.domain = "localhost";
+  ingress.ip = "127.0.0.1";
+  ingress.pool = &workers;
+  ingress.application_requests = 2;
+  auto submit = [&](size_t index, bool expected) {
+    Session session(config, certificates, "localhost");
+    Require(session.Handshake(ingress), "admission TLS handshake");
+    session.Send("/app");
+    ingress.connections[index] = std::move(session.server);
+    ingress.Advance(*ingress.connections[index]);
+    Require(ingress.connections[index]->reactor_response != expected, "application admission decision");
+    if (!expected) Require(session.Response().starts_with("HTTP/1.1 503 "), "refuse overload");
+    workers.count = 0;  // Simulate worker dequeue. Finish still owns the release.
+  };
+  submit(0, true);
+  Require(ingress.available_admissions == 1, "one remaining application slot");
+  workers.stopping = true;
+  submit(1, false);
+  Require(ingress.available_admissions == 1, "failed enqueue preserves capacity");
+  workers.stopping = false;
+  submit(2, true);
+  submit(3, false);
+  ingress.connections[0]->Finish();
+  submit(4, true);
+  submit(5, false);
+  ingress.connections[2]->Finish();
+  ingress.connections[4]->Finish();
+}
 struct Listener {
   int fd = ListenOnPort(0, 16);
   sockaddr_in address{};
@@ -361,6 +394,7 @@ int main() {
   suite.Run("hybrid key exchange preferred with classical fallback", hybrid_key_exchange);
   suite.Run("bounded oldest-first handshake queue", handshake_queue_limits);
   suite.Run("application limits/isolated health", application_admission_and_health);
+  suite.Run("admission saturation and completion before reap", application_slot_reuse);
   suite.Run("startup configuration/failure cleanup", startup_configuration);
   suite.Run("reload signals/shutdown ownership", signals_and_shutdown_interrupt);
   return suite.Finish("https_tls_unit_test");

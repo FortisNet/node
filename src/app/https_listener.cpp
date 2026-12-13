@@ -330,6 +330,7 @@ bool Ingress::Configure(const HttpsLimits& limits) {
   rates = std::vector<Rate>(limits.max_connections * kRateEntriesPerConnection);
   per_client_connections = limits.max_connections_per_address;
   application_requests = limits.max_connections - kConnectionReserve;
+  available_admissions = 0;
   handshakes = HandshakeLimit(limits.max_connections);
   keep_alive_idle_ms = limits.keep_alive_idle_seconds * 1000ULL;
   return true;
@@ -518,17 +519,25 @@ void Ingress::Dispatch(Connection& connection) {
     if (!health->Dispatch(connection.fd, connection.peer.c_str())) connection.Finish();
     return;
   }
-  size_t admitted = 0;
-  for (const auto& other : connections)
-    if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++admitted;
+  // Only this reactor admits requests. Workers can only increase capacity,
+  // so consume known free slots and recount on exhaustion. A completed
+  // request frees its slot even before the next Reap.
+  if (!available_admissions) {
+    size_t admitted = 0;
+    for (const auto& other : connections)
+      if (other && other->phase == Phase::Dispatched && !other->reactor_response) ++admitted;
+    if (admitted < application_requests) available_admissions = application_requests - admitted;
+  }
   base::LockGuard lock(pool->mutex);
   // The worker reads reactor_response only after this lock is released.
   connection.reactor_response = false;
-  if (admitted >= application_requests || connection.peer.size() >= INET_ADDRSTRLEN ||
+  if (!available_admissions || connection.peer.size() >= INET_ADDRSTRLEN ||
       !QueueHttpConnection(pool, connection.fd, connection.peer.c_str())) {
     connection.reactor_response = true;
     Answer(connection, 503, "Service Unavailable");
+    return;
   }
+  --available_admissions;
 }
 
 void Ingress::Advance(Connection& connection) {

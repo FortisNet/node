@@ -179,6 +179,7 @@ struct Ingress {
   // Fixed after Configure: the reactor never resizes these while it serves.
   size_t per_client_connections = kPerClientConnections;
   size_t application_requests = kApplicationRequests;
+  size_t available_admissions = 0;  // Reactor-only lower bound on free application slots.
   size_t handshakes = kHandshakes;
   uint64_t keep_alive_idle_ms = HttpsLimits{}.keep_alive_idle_seconds * 1000ULL;
   std::vector<std::unique_ptr<Connection>> connections = std::vector<std::unique_ptr<Connection>>(kConnections);
