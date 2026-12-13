@@ -1,0 +1,118 @@
+#pragma once
+#include "loopback.hpp"
+#include "record.hpp"
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#include <chrono>
+#include <memory>
+#include <string>
+
+namespace vpn::lab {
+enum class Suite { aes128,aes256,chacha };
+inline const char* name(Suite s) {
+  switch(s) {
+    case Suite::aes128:return "ECDHE-ECDSA-AES128-GCM-SHA256";
+    case Suite::aes256:return "ECDHE-ECDSA-AES256-GCM-SHA384";
+    case Suite::chacha:return "ECDHE-ECDSA-CHACHA20-POLY1305";
+  }
+  throw std::invalid_argument("unknown suite");
+}
+class Credentials {
+  std::unique_ptr<SSL_CTX,decltype(&SSL_CTX_free)> ctx_{SSL_CTX_new(DTLS_method()),SSL_CTX_free};
+ public:
+  Credentials(const std::string& role,Suite suite) {
+    auto* ctx=ctx_.get();
+    require(ctx && SSL_CTX_set_min_proto_version(ctx,DTLS1_2_VERSION)==1 &&
+            SSL_CTX_set_max_proto_version(ctx,DTLS1_2_VERSION)==1 &&
+            SSL_CTX_set_cipher_list(ctx,name(suite))==1 &&
+            SSL_CTX_load_verify_locations(ctx,"ca.pem",nullptr)==1 &&
+            SSL_CTX_use_certificate_file(ctx,(role+".pem").c_str(),SSL_FILETYPE_PEM)==1 &&
+            SSL_CTX_use_PrivateKey_file(ctx,(role+".key").c_str(),SSL_FILETYPE_PEM)==1 &&
+            SSL_CTX_check_private_key(ctx)==1,"credentials");
+    SSL_CTX_set_verify(ctx,SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT,nullptr);
+    SSL_CTX_set_verify_depth(ctx,1);
+    SSL_CTX_set_session_cache_mode(ctx,SSL_SESS_CACHE_OFF);
+    SSL_CTX_set_options(ctx,SSL_OP_NO_TICKET|SSL_OP_NO_RENEGOTIATION|SSL_OP_NO_QUERY_MTU);
+  }
+  SSL* create() const { return SSL_new(ctx_.get()); }
+};
+
+using Time=std::chrono::steady_clock;
+struct Lifetime {
+  Time::time_point deadline=Time::now()+std::chrono::minutes(5);
+  uint32_t remaining=1u<<20;
+  bool valid(Time::time_point now) const { return remaining && now<deadline; }
+};
+
+// Thread confined. The connected socket selects a peer, mutual TLS proves its identity.
+class Endpoint {
+  std::unique_ptr<SSL,decltype(&SSL_free)> ssl_;
+  Lifetime lifetime_;
+  bool retired_=false;
+  bool retry(int result) {
+    int err=SSL_get_error(ssl_.get(),result);
+    if(err==SSL_ERROR_WANT_READ || err==SSL_ERROR_WANT_WRITE) return true;
+    retired_=true;
+    return false;
+  }
+ public:
+  Endpoint(const Credentials& credentials,const Socket& socket,bool server):ssl_(credentials.create(),SSL_free) {
+    auto* ssl=ssl_.get();
+    sockaddr_in addr{};
+    socklen_t len=sizeof(addr);
+    require(ssl && getpeername(socket.fd(),reinterpret_cast<sockaddr*>(&addr),&len)==0,"peer");
+    BIO* bio=BIO_new_dgram(socket.fd(),BIO_NOCLOSE);
+    require(bio,"BIO");
+    SSL_set_bio(ssl,bio,bio);
+    require(BIO_ctrl_set_connected(bio,&addr)>0 && DTLS_set_link_mtu(ssl,1500)>0 &&
+            SSL_set1_host(ssl,server?"client.test":"server.test")==1,"peer binding");
+    if(server) SSL_set_accept_state(ssl); else SSL_set_connect_state(ssl);
+  }
+  bool ready() const {
+    return !retired_ && lifetime_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
+           SSL_get_verify_result(ssl_.get())==X509_V_OK;
+  }
+  bool step() {
+    if(retired_) return false;
+    if(ready()) return true;
+    ERR_clear_error();
+    int n=SSL_do_handshake(ssl_.get());
+    return n==1 || retry(n);
+  }
+  size_t capacity() const { return ready()?std::min(max_plain,DTLS_get_data_mtu(ssl_.get())):0; }
+  bool write(Bytes plain) {
+    if(plain.empty() || plain.size()>capacity()) return false;
+    ERR_clear_error();
+    int n=SSL_write(ssl_.get(),plain.data(),int(plain.size()));
+    // Never retry with a different buffer after an incomplete DTLS write.
+    if(n!=int(plain.size())) { retired_=true; return false; }
+    --lifetime_.remaining;
+    return true;
+  }
+  // Read a full TLS plaintext to reject oversize input instead of accepting a truncated prefix.
+  Bytes read(std::span<Byte,16384> scratch) {
+    if(!ready()) return {};
+    ERR_clear_error();
+    int n=SSL_read(ssl_.get(),scratch.data(),int(scratch.size()));
+    if(n<=0) { retry(n); return {}; }
+    if(size_t(n)>max_plain) return {};
+    return scratch.first(n);
+  }
+  void retire() { retired_=true; }
+};
+
+struct Pair {
+  Link link;
+  Endpoint client,server;
+  Pair(const Credentials& c,const Credentials& s):client(c,link.a,false),server(s,link.b,true) {}
+  bool establish() {
+    for(int i=0;i<64;++i) {
+      if(!client.step() || !server.step()) break;
+      if(client.ready() && server.ready()) return true;
+    }
+    client.retire();
+    server.retire();
+    return false;
+  }
+};
+}

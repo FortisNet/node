@@ -14,3 +14,5 @@ $(OUT)/crypto: bench/crypto.cpp $(HEADERS) | $(OUT)
 CPPFLAGS += -Itests
 $(OUT)/unit: tests/unit.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
+$(OUT)/transport: tests/transport.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
