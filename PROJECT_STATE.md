@@ -31,3 +31,7 @@ Linux test, ASan/UBSan, three TSan runs, 100,000 libFuzzer inputs, native macOS 
 ## Matched kernel comparison
 
 [Comparison](docs/benchmarks/matched/README.md) on the vpn branch with the node code at 2c85cca and benchmark harness ce4a8d3. The main and size groups ran before adding the equal-rate train group. 25,765,710 timed packets passed application delivery checks. A pilot timeout, CPU sampling limits and RAM attribution are described in the [method](docs/benchmarks/matched/method.md). No live configuration or protocol changes. Next validation requires independent staging endpoints.
+
+## Session scale
+
+Buffer policy 10acb6e and harness 2df74f6. [Three trials per mode and size](docs/benchmarks/scale/README.md) passed through 10,000 connected peers. Linux unit and integration tests, ASan/UBSan, three TSan stress runs, macOS tests and report tests passed. Additional ASan/UBSan checks exercised pinned OpenSSL with transport, worker and both 100-peer modes. The library itself was uninstrumented. Separate physical host testing awaits named staging hosts and traffic ceilings.

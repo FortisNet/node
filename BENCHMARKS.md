@@ -11,3 +11,7 @@
 - [Metadata budget](docs/benchmarks/slots.csv). Adding carrier choice initially increased slot size to 56 bytes at 2f6a68a. At 209180a the two compact policy fields reduced this to 40 bytes, or 4,000,000 slot bytes for 100,000 entries. Actual established association memory is far greater.
 - [209180a confirmation](docs/benchmarks/209180a/). The grouped mixed TUN result held at +35.8% inner throughput and −26.4% CPU cores per Gb/s versus the same C++ engine with individual AES-128 records. The kernel reference is a different workload.
 - [Matched Fortis versus native WireGuard](docs/benchmarks/matched/README.md) • 84 measurements, three trials across four modes and seven workloads. Independent Fortis endpoint threads replace the earlier synchronous pump. Includes raw counters, validation, an interactive offline report and a separate 100 Mb/s CPU check. Treat guest ticks as estimates and memory as a whole-pair container delta.
+
+## Session scale
+
+[Results and reproduction](docs/benchmarks/scale/README.md) for 18 local runs with pinned OpenSSL 3.5.10. Compact buffers reduced median incremental server RSS at 10,000 authenticated peers by 106.9 MiB idle and 55.8 MiB after traffic. The earlier pair measurement combined both endpoints under a different OpenSSL build. Use the within-run controls here.

@@ -13,3 +13,7 @@
 | Measurement bias | Raw trials, warmups, quantiles, separate kernel numbers | Short local tests, same CPU for both endpoints, no production NIC or CPU/power counters. |
 | Test keys | Temporary directories, generated at run time, no customer secrets | Local test credentials are files, unsuitable for a real device. Only use isolated machines. |
 - Guest CPU tick accounting undercounts short periodic work. In the matched test, the evenly paced Fortis result fell below process CPU. Use the separate long-train check as a directional estimate. Cgroup memory is a whole-container measurement, not a total of all kernel peer allocations.
+
+## Scale limits
+
+One connected UDP socket per peer consumes descriptors and local ports. [10,000 sessions](docs/benchmarks/scale/README.md) used 20,000 loopback ports across the two roles. The test reuses identities and runs in fixed order. Unique credentials, adversarial churn, socket queues under loss, long idle intervals and memory peaks remain unmeasured. Avoid extrapolating a production client limit.
