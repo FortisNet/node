@@ -31,6 +31,13 @@ class PointState {
     using namespace std::chrono_literals;
     return now < start_ + 4min && now < last_ack_ + 6s && (active_ || now < start_ + 6s);
   }
+  // Received records are a lower bound on peer writes when packets are lost.
+  bool refresh_due(Instant now, uint32_t writes_left, uint32_t received) const {
+    using namespace std::chrono_literals;
+    constexpr uint32_t reserve = 1u << 16;
+    return !server_ && active_ && valid(now) &&
+           (now >= start_ + 210s || writes_left <= reserve || received >= (1u << 20) - reserve);
+  }
   bool grant() {
     if (!offered_ || granted_) return false;
     granted_ = true;

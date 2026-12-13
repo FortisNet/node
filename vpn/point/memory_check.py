@@ -28,7 +28,7 @@ def worker_cpu_us():
     return round(1e6 * (usage.ru_utime + usage.ru_stime))
 
 
-def run(binary):
+def run(binary, burst=False):
     with contextlib.ExitStack() as cleanup:
         reservations = [cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) for _ in range(2)]
         for sock in reservations:
@@ -58,28 +58,36 @@ def run(binary):
         for i in range(2):
             adapters[i].send(datagram(i == 0, 45000, bytes(1392)) + bytes(256))
         timings = []
-        measured = 10000
+        measured = 2500 if burst else 10000
         for n in range(200 + measured):
             size = (28, 64, 128, 512, 1024, 1420)[n % 6]
             packets = [datagram(server, 45000, bytes([n % 256]) * (size - 28)) for server in (True, False)]
             start = time.perf_counter_ns()
-            for adapter, data in zip(adapters, packets):
-                adapter.send(data)
-            for i, adapter in enumerate(adapters):
-                if adapter.recv(2048) != packets[1 - i]:
-                    raise RuntimeError("packet mismatch")
+            if burst:
+                for _ in range(8):
+                    adapters[0].send(packets[0])
+                for _ in range(8):
+                    if adapters[1].recv(2048) != packets[0]:
+                        raise RuntimeError("burst packet mismatch")
+            else:
+                for adapter, data in zip(adapters, packets):
+                    adapter.send(data)
+                for i, adapter in enumerate(adapters):
+                    if adapter.recv(2048) != packets[1 - i]:
+                        raise RuntimeError("packet mismatch")
             if n >= 200:
                 timings.append(time.perf_counter_ns() - start)
         return [*(stack_kib(proc.pid) for proc in workers), int(statistics.median(timings)), sorted(timings)[measured * 99 // 100 - 1]]
 
 
 if __name__ == "__main__":
-    first, before, second, after = sys.argv[1:]
+    burst = sys.argv[1:2] == ["--burst"]
+    first, before, second, after = sys.argv[2:] if burst else sys.argv[1:]
     out = csv.writer(sys.stdout, lineterminator="\n")
     out.writerow(["trial", "build", "server_stack_kib", "client_stack_kib", "pair_p50_ns", "pair_p99_ns", "workers_cpu_us"])
     for trial in range(1, 7):
         builds = [(first, before), (second, after)]
         for mode, binary in (builds if trial % 2 else reversed(builds)):
             start = worker_cpu_us()
-            metrics = run(binary)
+            metrics = run(binary, burst)
             out.writerow([trial, mode, *metrics, worker_cpu_us() - start])

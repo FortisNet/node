@@ -1,0 +1,3 @@
+uptime_s,ifindex,cpu_us,memory_bytes,rx_bytes,tx_bytes,rx_packets,tx_packets,rx_drops,tx_drops,rx_errors,tx_errors
+162616.04,11,1994187,9621504,2929114,74643361,50029,93192,0,0,0,0
+162676.05,11,2230008,10014720,3504040,78315606,53535,98357,0,0,0,0

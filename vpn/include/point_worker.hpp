@@ -47,6 +47,7 @@ struct Supervisor {
   int input = STDIN_FILENO;
   int output = STDOUT_FILENO;
   std::string directory;
+  bool mobile = false;
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -118,9 +119,20 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     extended.back() = assignment.slot();
     return ep.write(extended);
   };
+  uint32_t received = 0;
+  // Only opportunistically drain a nonblocking adapter. A duplex wakeup
+  // gets one record per direction. No packet waits for a batch to fill.
+  Drain drain;
+  const auto flags = fcntl(packets, F_GETFL);
+  const bool burst = flags >= 0 && (flags & O_NONBLOCK);
   while (ep.ready()) {
     auto now = Time::now();
     require(state.valid(now), "lease or peer expired");
+    if (supervisor.mobile && state.refresh_due(now, ep.writes_left(), received)) {
+      require(send_control(true), "close before refresh");
+      supervisor.notify('N');
+      return;
+    }
     if (now >= next) {
       require(send_control(), "control write");
       next = now + state.control_interval(now);
@@ -145,6 +157,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     if (fds[1].revents & POLLIN) {
       auto data = ep.read(scratch);
       if (data.empty()) continue;
+      ++received;
       if (data[0] == 2) {
         if (pooled) {
           require(data.size() == 8 && assignment.observe(data[7], data[2] == 0 && read16(data, 5) == 0),
@@ -161,7 +174,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
             supervisor.notify('P');
             if (pooled && !server) supervisor.notify(char(assignment.slot()));
             break;
-          case Event::ready: supervisor.notify('R'); next = now; break;
+          case Event::ready:
+            if (supervisor.mobile) supervisor.notify(ep.negotiated_suite() == name(Suite::aes128) ? 'A' : 'C');
+            supervisor.notify('R');
+            next = now;
+            break;
           case Event::stop: return;
           case Event::none: break;
         }
@@ -184,15 +201,23 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       // Keep the IPv4 header aligned for checksum and address reads.
       auto frame = std::span(scratch).subspan<16 - single_header>();
       auto buf = frame.subspan<single_header, max_packet>();
-      auto len = read(packets, buf.data(), buf.size());
-      if (len < 0 && (errno == EINTR || errno == EAGAIN)) continue;
-      require(len > 0, "adapter closed");
-      if (size_t(len) > inner_mtu) continue;
-      auto outbound_route = route;
-      if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) continue;
-      if (finish_checksum) finish_tcp_checksum(buf.first(len));
-      auto record = encode_single_in_place(frame.first(single_header + len), outbound_route);
-      if (!record.empty()) require(ep.write(record), "packet send");
+      const size_t budget = burst && !fds[1].revents ? std::min<size_t>(4, drain.limit) : 1;
+      size_t ready = 0;
+      for (; ready < budget; ++ready) {
+        auto len = read(packets, buf.data(), buf.size());
+        if (len < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) break;
+        require(len > 0, "adapter closed");
+        if (size_t(len) > inner_mtu) continue;
+        auto outbound_route = route;
+        if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) continue;
+        if (finish_checksum) finish_tcp_checksum(buf.first(len));
+        auto record = encode_single_in_place(frame.first(single_header + len), outbound_route);
+        if (!record.empty()) require(ep.write(record), "packet send");
+      }
+      if (burst && !fds[1].revents) {
+        drain.observe(ready);
+        drain.limit = std::min<size_t>(4, drain.limit);
+      }
     }
   }
   throw std::runtime_error("session ended");

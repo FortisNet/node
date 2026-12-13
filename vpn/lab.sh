@@ -4,12 +4,12 @@ set -eu
 cd "$(dirname "$0")"
 mode=${1:-test}
 case "$mode" in
-  test|asan|tsan|stress|segments|engine|dispatch|churn) ;;
+  test|renewal|asan|tsan|stress|segments|engine|dispatch|churn) ;;
   bench) test -n "${2:-}" || { echo "provide a new output directory" >&2; exit 2; }
          mkdir "$2"; output=$(cd "$2" && pwd) ;;
   fuzz) exec docker run --rm --network none --cap-drop ALL --user 65534:65534 \
       -v "$PWD:/lab:ro" -w /lab "${SANITIZER:-fortis-node-develop-sanitize:ubuntu26}" make OUT=/tmp/b fuzz ;;
-  *) echo "usage: sh lab.sh test|asan|tsan|stress|segments|engine|dispatch|churn|fuzz|bench [new-directory]" >&2; exit 2 ;;
+  *) echo "usage: sh lab.sh test|renewal|asan|tsan|stress|segments|engine|dispatch|churn|fuzz|bench [new-directory]" >&2; exit 2 ;;
 esac
 keys=$(mktemp -d)
 trap 'rm -rf "$keys"' EXIT
@@ -21,12 +21,14 @@ run() {
     "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" sh -ec "$1"
 }
 case "$mode" in
+  renewal)
+    run 'make -s OUT=/tmp/b /tmp/b/mobile; cd /keys; FW_LONG_RENEWAL=1 /tmp/b/mobile' ;;
   test|asan)
     flags=""
     if test "$mode" = asan; then
       flags='-std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
     fi
-    run "make -sj4 OUT=/tmp/b ${flags:+CXXFLAGS=\"$flags\"} all; cd /keys; /tmp/b/segmented; /tmp/b/unit; /tmp/b/receiver; /tmp/b/renew; /tmp/b/worker; /tmp/b/transport; /tmp/b/stream; /tmp/b/stress" ;;
+    run "make -sj4 OUT=/tmp/b ${flags:+CXXFLAGS=\"$flags\"} all; cd /keys; /tmp/b/segmented; /tmp/b/unit; /tmp/b/receiver; /tmp/b/renew; /tmp/b/worker; /tmp/b/transport; /tmp/b/mobile; /tmp/b/stream; /tmp/b/stress" ;;
   tsan)
     run 'make -s OUT=/tmp/b CXXFLAGS="-std=c++20 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer" /tmp/b/stress /tmp/b/receiver
          cd /keys; for i in 1 2 3; do /tmp/b/receiver; /tmp/b/stress 32; done' ;;

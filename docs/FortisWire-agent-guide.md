@@ -137,3 +137,22 @@ The [guard](../vpn/bench/guard_mixed.py) compares unrounded medians for one and 
 5. **Product and assurance.** Test physical phones and desktop adapters, secure storage, background operation and rollback. Run multi-day churn, independent interoperability, security and privacy reviews. Evaluate DTLS 1.3 separately with versioned compatibility tests.
 
 See the [engineering queue](../TASKS.md) for additional experiments. Treat targets as proposals until measured. When changing a protocol invariant, update its tests, [specification](protocol/specification.md), [manual](FortisWire.md) and affected sibling documentation together. Refresh this guide's evidence links when a newer result supersedes one above.
+
+## Ten release phases and evidence gaps
+
+Updated 13 December 2026. Use Node OS `3c177ee` and Flutter `f954346` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/mobile/README.md) cover point workers and a local gateway.
+
+| Phase | Implemented or exercised | Still required for release |
+|---|---|---|
+| 1. Continuity | Timed and record-based early retirement with a new pinned handshake on a retained adapter. Run `sh vpn/lab.sh renewal`. | Prove uninterrupted TCP, reordering and key replacement through sleep, handoff and heavy loss. |
+| 2. Identity | Disposable mutual authentication without a password. The Linux pool can suspend an individual slot. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
+| 3. Routing | Restricted IPv4, DNS policy and independent Android route checks. | IPv6 transport, DNS fallback, path MTU, ICMP and leak tests across failure modes. |
+| 4. Server | Bounded nonblocking reads, duplex fairness, isolation and overload checks. | Bring shared scheduling into the real exit after multi-client qualification. One device still uses a dedicated worker. |
+| 5. Android | Local ARM64 emulator, negotiated cipher, recovery and verified HTTPS. | Physical devices, production signing, protected profile storage and always-on behavior. |
+| 6. Kernel | Generic network capabilities retained. Read-only queue, drop and cgroup sampling in the isolated gateway. | Boot the release image and measure real NICs, IRQs and offloads per provider before tuning. |
+| 7. Other platforms | Desktop debug FFI and isolated Linux route tests. | Implement and qualify native system tunnels for macOS, iOS, Windows and Linux with platform signing and permissions. |
+| 8. Resources | Background Flutter polling stops. Fresh status on resume and bounded recovery. | Device energy, thermal, memory and connection quality under field conditions. |
+| 9. Endurance | Repeated paired point measurements, local DNS/HTTPS forwarding and gateway loss. | Multi-day tests across provider hardware, architectures and network changes. |
+| 10. Assurance | Debug and release FFI export checks, fuzzing, sanitizers and negative admission tests. | Independent review, remediation, rollback rehearsal and a controlled beta. |
+
+For the emulator, run `sh tool/fortiswire-android.sh --local` from the Flutter checkout. A successful local exit-IP match can also occur over direct routing. Require independent VPN/DNS checks, gateway counters and a negative outage probe. For the separate desktop path run `sh tool/test-native.sh`, then `FW_FLUTTER_TEST=1 sh tool/fortiswire-internet.command`. Keep these local tests separate from any deployment.

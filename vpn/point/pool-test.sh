@@ -66,6 +66,18 @@ finish "$a"
 if test "${FW_FLUTTER_TEST:-0}" = 1; then
   python3 -B point/relay.py "$a" "$PWD/../../app-vpn"
 fi
+# Revoke an active slot, refuse its next handshake and leave its sibling live.
+docker exec "$a" rm -f active closed
+docker exec -d "$a" python3 -B /point/linux_check.py loss
+await_file "$a" active
+exercise "$c" 192.0.2.3
+docker exec "$b" touch revoked-1
+await_file "$a" closed
+docker exec "$b" test ! -e /sys/class/net/fwpoint0
+docker exec "$a" python3 -B /point/pool_check.py reject
+probe "$c"
+docker exec "$b" rm revoked-1
+finish "$c"
 # Terminating the supervisor must also release two active tunnels.
 for id in "$a" "$c"; do
   docker exec "$id" sh -ec 'rm -f active closed'

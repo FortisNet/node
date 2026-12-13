@@ -160,6 +160,7 @@ class Endpoint {
     retired_ = true;
     return false;
   }
+  uint32_t writes_left() const { return lifetime_.remaining; }
   size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
   bool write(Bytes plain) {
     if (plain.empty() || plain.size() > capacity()) return false;

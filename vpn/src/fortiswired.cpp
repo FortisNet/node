@@ -5,6 +5,7 @@
 #include <net/if.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <vector>
 
 namespace {
@@ -88,6 +89,14 @@ struct Child {
   }
 };
 
+// Operator-owned credential directory. A marker of any type (even a
+// dangling symlink) denies the slot. Unexpected lookup errors fail closed.
+bool admitted(unsigned index) {
+  struct stat info{};
+  auto marker = "revoked-" + std::to_string(index + 1);
+  return lstat(marker.c_str(), &info) < 0 && errno == ENOENT;
+}
+
 void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool internet) {
   Adapter tun(index);
   int pair[2];
@@ -117,13 +126,14 @@ void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool interne
   File channel(std::exchange(supervisor.fd, -1));
   auto deadline = Time::now() + 13s;
   char expected = 'P';
-  while (!stopping && Time::now() < deadline) {
+  while (!stopping && Time::now() < deadline && admitted(index)) {
     pollfd event{channel.fd, POLLIN, 0};
     auto n = poll(&event, 1, 200);
     if (!n || (n < 0 && errno == EINTR)) continue;
     char value{};
     if (n < 0 || event.revents != POLLIN || read(channel.fd, &value, 1) != 1 ||
         !expected || value != expected || stopping) break;
+    if (!admitted(index)) break;
     if (value == 'P') {
       tun.activate(index + 1);
       if (send(channel.fd, "G", 1, MSG_NOSIGNAL) != 1) break;
@@ -153,6 +163,11 @@ void service(Device& device, unsigned index) {
     auto n = poll(&event, 1, 500);
     if (!n || (n < 0 && errno == EINTR)) continue;
     require(n > 0 && event.revents == POLLIN, "listen poll");
+    if (!admitted(index)) {
+      unsigned char discard{};
+      recv(device.udp->fd(), &discard, 1, 0);
+      continue;
+    }
     if (!select_peer(*device.udp, device.allowed)) continue;
     auto earliest = Time::now() + 250ms;
     serve(*device.udp, index, device.pin ? &*device.pin : nullptr, device.internet);
