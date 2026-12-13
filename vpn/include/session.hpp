@@ -109,6 +109,8 @@ struct Pair {
     for(int i=0;i<64;++i) {
       if(!client.step() || !server.step()) break;
       if(client.ready() && server.ready()) return true;
+      pollfd fds[]={{link.a.fd(),POLLIN,0},{link.b.fd(),POLLIN,0}};
+      if(poll(fds,2,100)<=0) break;
     }
     client.retire();
     server.retire();

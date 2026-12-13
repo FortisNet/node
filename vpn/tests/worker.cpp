@@ -22,11 +22,11 @@ int main() {
     require(packets.size()==4,"delivery");
     for(size_t i=0;i<4;++i) require(std::ranges::equal(tx.view(items[i]),packets[i]),"content");
   };
-  require(left.transmit(a,tx,items)==4 && right.receive(b,check)==4,"bounded turn");
+  require(left.transmit(a,tx,items)==4 && link.link.b.readable(100) && right.receive(b,check)==4,"bounded turn");
   require(left.transmit(a,tx,items)==4,"drop fixture");
   Buffer lost{};
-  require(recv(link.link.b.fd(),lost.data(),lost.size(),0)>0,"controlled loss");
-  require(left.transmit(a,tx,items)==4 && right.receive(b,check)==4,"resume after loss");
+  require(link.link.b.readable(100) && recv(link.link.b.fd(),lost.data(),lost.size(),0)>0,"controlled loss");
+  require(left.transmit(a,tx,items)==4 && link.link.b.readable(100) && right.receive(b,check)==4,"resume after loss");
   require(left.revoke(a) && !left.transmit(a,tx,items),"revoked");
   auto next=left.admit(0,{forward,expiry,balanced},std::make_unique<Endpoint>(std::move(replacement.client)));
   require(next && next.generation!=a.generation && !left.revoke(a),"generation");

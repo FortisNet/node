@@ -8,12 +8,14 @@ struct Capture {
   Buffer wire{};
   size_t size;
   explicit Capture(Pair& pair) {
-    int n=recv(pair.link.b.fd(),wire.data(),wire.size(),MSG_TRUNC);
+    require(pair.link.b.readable(100),"capture timeout");
+    int n=recv(pair.link.b.fd(),wire.data(),wire.size(),0);
     require(n>0 && n<=1472,"wire size");
     size=n;
   }
   void deliver(Pair& pair) const {
     require(send(pair.link.a.fd(),wire.data(),size,0)==ssize_t(size),"inject own test datagram");
+    require(pair.link.b.readable(100),"delivery timeout");
   }
 };
 }
@@ -52,12 +54,12 @@ int main() {
     require(decode(pair.server.read(scratch),forward).count==1,"earlier authentic record");
     first.deliver(pair);
     require(pair.server.read(scratch).empty(),"replay");
-    require(pair.server.write(payload) && pair.client.read(scratch).size()==size,"reverse");
+    require(pair.server.write(payload) && pair.link.a.readable(100) && pair.client.read(scratch).size()==size,"reverse");
     Pair renewed(client,server);
     require(renewed.establish(),"fresh handshake");
     first.deliver(renewed);
     require(renewed.server.read(scratch).empty(),"old session");
-    require(renewed.client.write(payload) && renewed.server.read(scratch).size()==size,"new session");
+    require(renewed.client.write(payload) && renewed.link.b.readable(100) && renewed.server.read(scratch).size()==size,"new session");
     pair.client.retire();
     require(!pair.client.write(payload),"retired");
   }

@@ -24,6 +24,9 @@ void exercise(int rounds) {
       // Change application data without touching the IPv4 header.
       record[n.length-1]=Byte(i);
       require(pair.client.write(Bytes(record).first(n.length)),"write");
+#ifdef __APPLE__
+      require(pair.link.b.readable(1000),"delayed loopback");
+#endif
       if(i%31==0) {
         Buffer lost;
         require(recv(pair.link.b.fd(),lost.data(),lost.size(),0)>0,"loss");
