@@ -24,6 +24,48 @@ struct Channel {
     return out.first(r.length);
   }
 };
+struct DrainChannel : Channel {
+  mutable size_t queries = 0;
+  size_t writes = 0;
+  bool advance = false;
+  size_t capacity() const {
+    ++queries;
+    return 140;
+  }
+  bool write(Bytes frame) {
+    require(frame.size() <= 140 && decode(frame, forward).count == 2, "drain record budget");
+    ++writes;
+    if (advance) Manual::value += std::chrono::seconds(1);
+    return true;
+  }
+};
+
+void drain_tests() {
+  Worker<DrainChannel, Manual> worker(1, 1);
+  Pool pool;
+  std::array<Packet, max_batch + 1> items{};
+  for (size_t i = 0; i < max_batch; ++i) items[i] = synthetic(pool, i, 64);
+  auto batch = std::span(items).first(max_batch);
+  Lease lease{forward, Manual::now() + std::chrono::seconds(1), balanced};
+  auto h = worker.admit(0, lease, std::make_unique<DrainChannel>());
+  require(h && !worker.transmit_drain(h, pool, {}) && !worker.transmit_drain(h, pool, items) &&
+              !worker.transmit_drain({2, 0, h.generation}, pool, batch), "bounded owner drain");
+  require(worker.transmit_drain(h, pool, batch) && worker.counters().sent == max_batch, "complete drain");
+  require(worker.configure(h, [](DrainChannel& channel) {
+    require(channel.queries == 1 && channel.writes == max_batch / 2, "single capacity lookup");
+  }), "drain still active");
+  items[2] = synthetic(pool, 2, 64, reverse);
+  require(!worker.transmit_drain(h, pool, batch) && worker.counters().sent == max_batch + 2 &&
+              worker.counters().malformed == 1, "deny wrong route after valid prefix");
+  items[2] = synthetic(pool, 2, 64);
+  require(worker.revoke(h), "drain revocation");
+  auto next = worker.admit(0, lease, std::make_unique<DrainChannel>());
+  require(!worker.transmit_drain(h, pool, batch) &&
+              worker.configure(next, [](DrainChannel& channel) { channel.advance = true; }), "stale drain");
+  require(!worker.transmit_drain(next, pool, batch) && worker.counters().sent == max_batch + 4 &&
+              worker.counters().write_failures == 1 && !worker.current(0), "expiry between records");
+}
+
 void shared_pool_tests() {
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   Pair one(c, s), two(c, s);
@@ -93,6 +135,7 @@ void expiry_tests() {
 int main() {
   static_assert(Worker<Endpoint>::slot_bytes <= 48, "per-session metadata budget");
   expiry_tests();
+  drain_tests();
   shared_pool_tests();
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   Pair link(c, s), replacement(c, s);

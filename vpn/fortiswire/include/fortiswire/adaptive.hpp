@@ -16,13 +16,18 @@ struct Shape {
 enum class Mode { economy, balanced, performance };
 class Adaptive {
   Mode mode_ = Mode::economy;
+  bool mixed_ = false;
   unsigned credit_ = 0, sparse_ = 0;
 
  public:
+  // A short mixed turn lets the opposite direction run while the peer
+  // is still sending. Uniform traffic keeps the full segmentation budget.
+  size_t limit(size_t budget) const { return mixed_ ? std::min(size_t{8}, budget) : budget; }
   Mode mode() const { return mode_; }
   void idle() { *this = {}; }
   // Separate entry and exit thresholds. Never wait for more packets.
   bool observe(Shape sample) {
+    if (sample.count > 1) mixed_ = !sample.uniform;
     if (sample.count <= 1) {
       if (++sparse_ >= 8) {
         idle();

@@ -6,7 +6,7 @@ if test "$#" = 1; then
   test -s "$1" || { echo "Missing paired measurements" >&2; exit 2; }
   samples="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 else
-  samples=docs/benchmarks/hardware/repeat.csv
+  samples=docs/benchmarks/duplex/repeat.csv
 fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -20,7 +20,7 @@ make build/fortis_node
 python3 -B tests/retired_routes_test.py
 python3 -B vpn/tests/compare_report_test.py
 python3 -B -m unittest discover -s vpn/bench -p 'test*report.py'
-for matrix in worker/paired shared/paired shared/paired2 point/paired pool/paired pool/fixed hardware/paired hardware/repeat; do
+for matrix in worker/paired shared/paired shared/paired2 point/paired pool/paired pool/fixed hardware/paired hardware/repeat duplex/paired duplex/repeat; do
   python3 -B vpn/bench/segment_report.py "docs/benchmarks/$matrix.csv" > "$tmp/paired.md"
   cmp "$tmp/paired.md" "docs/benchmarks/$matrix.md"
 done
@@ -37,11 +37,12 @@ done
 cat "$tmp/package/SHA256SUMS"
 if test "$#" = 0; then
   grep '  fortiswire$' "$tmp/package/SHA256SUMS" > "$tmp/worker.sha256"
-  if ! cmp "$tmp/worker.sha256" docs/benchmarks/hardware/worker.sha256; then
+  if ! cmp "$tmp/worker.sha256" docs/benchmarks/duplex/worker.sha256; then
     echo "Worker changed. Supply a new paired CSV for this build." >&2
     exit 1
   fi
 fi
+if test "$#" = 0; then python3 -B vpn/bench/guard_mixed.py docs/benchmarks/duplex/paired.csv; fi
 echo "Local correctness checks passed. Evaluating mixed throughput in $samples"
 python3 -B vpn/bench/guard_mixed.py "$samples"
 echo "External review and deployment qualification remain open."

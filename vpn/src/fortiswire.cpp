@@ -133,7 +133,7 @@ void run(bool server, Processing policy) {
     if (pending_rx || (fds[1].revents & POLLIN)) {
       // Drain only already available records. Always return to control and
       // the opposite direction after a bounded number of nonblocking reads.
-      auto limit = batch ? receive.limit : 1;
+      auto limit = automatic ? rx.limit(receive.limit) : batch ? receive.limit : 1;
       Shape shape;
       size_t records = 0;
       for (; records < limit; ++records) {
@@ -158,7 +158,7 @@ void run(bool server, Processing policy) {
       if (!pool) pool = std::make_unique<Pool>();
       Shape shape;
       size_t count = 0;
-      const size_t limit = batch ? transmit.limit : balanced.limit;
+      const size_t limit = automatic ? tx.limit(transmit.limit) : batch ? transmit.limit : balanced.limit;
       for (size_t i = 0; i < limit; ++i) {
         auto& b = pool->writable(i);
         auto len = read(tun, b.data(), b.size());
@@ -177,10 +177,14 @@ void run(bool server, Processing policy) {
         if (group) accelerate();
       }
       group = group && io->begin();
-      while (!ready.empty()) {
-        auto sent = worker.transmit(handle, *pool, ready);
-        require(sent > 0, "send failed");
-        ready = ready.subspan(sent);
+      if (automatic && count > 1) {
+        require(worker.transmit_drain(handle, *pool, ready), "drain failed");
+      } else {
+        while (!ready.empty()) {
+          auto sent = worker.transmit(handle, *pool, ready);
+          require(sent > 0, "send failed");
+          ready = ready.subspan(sent);
+        }
       }
       if (group) require(Time::now() < deadline && io->finish(), "batch send failed");
     }

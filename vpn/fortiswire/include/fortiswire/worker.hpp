@@ -117,6 +117,23 @@ class Worker {
     s->session.reset();
     return true;
   }
+ private:
+  size_t send_record(Slot& slot, size_t budget, const Pool& pool, std::span<const Packet> ready) {
+    auto r = encode(pool, ready, slot.lease.outbound, slot.lease.policy, std::span(plain_).first(budget));
+    if (!r.count) {
+      ++counters_.malformed;
+      return 0;
+    }
+    if (Timer::now() >= slot.lease.until || !slot.session->write(Bytes(plain_).first(r.length))) {
+      ++counters_.write_failures;
+      slot.session.reset();
+      return 0;
+    }
+    counters_.sent += r.count;
+    return r.count;
+  }
+
+ public:
   // Process at most one record per turn. The caller owns the remaining descriptors.
   size_t transmit(Handle h, const Pool& pool, std::span<const Packet> ready) {
     Slot* s = find(h);
@@ -124,19 +141,26 @@ class Worker {
       ++counters_.denied;
       return 0;
     }
-    auto budget = std::min(max_plain, s->session->capacity());
-    auto r = encode(pool, ready, s->lease.outbound, s->lease.policy, std::span(plain_).first(budget));
-    if (!r.count) {
-      ++counters_.malformed;
-      return 0;
+    return send_record(*s, std::min(max_plain, s->session->capacity()), pool, ready);
+  }
+
+  // One owner, no callbacks or handover within a drain. The transport must
+  // enforce its current capacity and lifetime on each write. A failure can
+  // follow an already sent prefix, so the caller must never replay the drain.
+  bool transmit_drain(Handle h, const Pool& pool, std::span<const Packet> ready) {
+    if (ready.empty() || ready.size() > max_batch) return false;
+    Slot* s = find(h);
+    if (!s) {
+      ++counters_.denied;
+      return false;
     }
-    if (Timer::now() >= s->lease.until || !s->session->write(Bytes(plain_).first(r.length))) {
-      ++counters_.write_failures;
-      s->session.reset();
-      return 0;
+    const auto budget = std::min(max_plain, s->session->capacity());
+    while (!ready.empty()) {
+      auto sent = send_record(*s, budget, pool, ready);
+      if (!sent) return false;
+      ready = ready.subspan(sent);
     }
-    counters_.sent += r.count;
-    return r.count;
+    return true;
   }
   // A synchronous, non-reentrant consumer may borrow views only for this call.
   template <class Consumer>

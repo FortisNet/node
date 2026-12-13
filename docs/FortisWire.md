@@ -76,7 +76,7 @@ The [session code](../vpn/include/session.hpp) checks that the dual-suite config
 
 **Upgrade both ends together.** An older AES-only binary can still talk to an accelerated peer. It cannot connect to a ChaCha-only peer. Without a common suite, setup fails without retrying under a different policy.
 
-The [handshake tests](../vpn/tests/transport.cpp) cover all four combinations across all four DTLS profiles. The [primitive measurements](benchmarks/recheck/ciphers.md) and [worker measurements](benchmarks/point/memory.md) explain the performance tradeoff. With ARM CPU features restricted in the lab, ChaCha reduced combined worker CPU by 24–30%. The [qualification report](benchmarks/hardware/README.md) records two narrow duplex throughput misses. Physical phone battery use and sustained cross-host performance remain unverified.
+The [handshake tests](../vpn/tests/transport.cpp) cover all four combinations across all four DTLS profiles. The [primitive measurements](benchmarks/recheck/ciphers.md) and [worker measurements](benchmarks/point/memory.md) explain the performance tradeoff. With ARM CPU features restricted in the lab, ChaCha reduced combined worker CPU by 24–30%. The [original throughput misses](benchmarks/hardware/README.md) prompted a [duplex scheduling change](benchmarks/duplex/README.md). Physical phone battery use and sustained cross-host performance remain unverified.
 
 ### Supporting references
 
@@ -164,6 +164,8 @@ The send buffer can hold 32 × 1,472 bytes and the receive buffer 65,536 bytes. 
 
 The [controller](../vpn/fortiswire/include/fortiswire/adaptive.hpp) observes counts and lengths of valid packets in a bounded turn. It reads no application payloads. Send and receive have separate state. Each [drain](../vpn/include/packet.hpp) starts at four, doubles on a full turn and halves at quarter occupancy or less, within one to 32. Send budgets count inner packets and receive budgets count decrypted records. A drain never waits to fill up.
 
+After a mixed-size turn, automatic mode caps the next turn in that direction at eight packets on transmit or eight records on receive. A uniform multi-packet turn removes that cap. The worker reuses the session lookup and encoding budget within one send turn. Every record retains its lease and transport checks. [Two paired runs](benchmarks/duplex/README.md) improved duplex throughput by 4.9–10.0% over batch-only mode, at a cost of 1.1–9.0% more worker CPU per packet.
+
 | Scheduling mode | Selection | Behaviour |
 |---|---|---|
 | Economy | Startup, eight consecutive turns of zero or one packet, or idle reset | Ordinary sends, no wait for batching, longer poll timeout after inactivity |
@@ -210,7 +212,7 @@ The [automatic processing report](benchmarks/adaptive/README.md) includes raw re
 
 ## 8. Release boundary
 
-The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental. The cipher is selected at handshake. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
+The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental. The cipher is selected at handshake. Prioritise duplex CPU cost and tail latency before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
 
 ## Private point profile
 
@@ -279,6 +281,8 @@ The Android Debug client uses the same exit worker and certificate checks as the
 The Android VPN service holds the original TUN descriptor and passes a duplicate to the worker. The client reserves slot 1 in this lab. It sets the app route before transport setup, protects only the outer UDP socket, and waits for the authenticated slot before granting packet delivery. A connection requires the ready event and a separate HTTPS check for the verified UI state. If the worker exits, the service retains the original descriptor to prevent app fallback while the service remains alive. Explicit disconnect closes the control channel and releases the retained descriptor even when the system still holds a service binding. This does not provide an OS-enforced always-on policy.
 
 ### Android emulator routing and recovery
+
+The [London staging report](benchmarks/duplex/android.md) covers automatic AES-128-GCM and a ChaCha20-Poly1305-only gateway with the same Flutter APK. Both passed five independent exit-IP checks and recovered after a gateway outage. The initial AES HTTPS check needed a retry.
 
 The disposable emulator can apply the VPN to all Android apps in the test user. In this mode the builder omits the per-app allowlist and marks the network metered. The debug launcher limits bandwidth to reduce incidental background downloads. The outer DTLS socket stays protected from the VPN route. Android installs the IPv4 default and blocks IPv6. The gateway still enforces its staging DNS and HTTPS restrictions.
 

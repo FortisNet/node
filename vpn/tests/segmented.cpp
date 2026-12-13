@@ -20,12 +20,16 @@ void transitions() {
   }
   require(control.mode() == Mode::economy, "initial mode");
   for (int i = 0; i < 64; ++i) require(!control.observe(mixed), "mixed traffic");
-  require(control.mode() == Mode::balanced, "mixed mode");
+  require(control.mode() == Mode::balanced && control.limit(max_batch) == 8 &&
+              control.limit(2) == 2, "mixed turns respect both budgets");
+  require(!control.observe(sparse) && control.limit(max_batch) == 8, "one packet cannot classify a burst");
   require(!control.observe(uniform) && !control.observe(uniform) && control.observe(uniform), "promotion");
-  require(!control.observe(mixed) && control.mode() == Mode::performance, "isolated change");
+  require(control.limit(max_batch) == max_batch, "uniform turns regain full budget");
+  require(!control.observe(mixed) && control.mode() == Mode::performance && control.limit(max_batch) == 8,
+          "shorten mixed turns before offload demotion");
   require(!control.observe(mixed) && control.mode() == Mode::balanced, "demotion");
   for (int i = 0; i < 8; ++i) require(!control.observe(sparse), "sparse");
-  require(control.mode() == Mode::economy, "quiet mode");
+  require(control.mode() == Mode::economy && control.limit(max_batch) == max_batch, "quiet mode");
   for (int i = 0; i < 100; ++i) { require(!control.observe(uniform) && !control.observe(mixed), "oscillation"); }
   control.idle();
   require(control.mode() == Mode::economy && !control.observe(uniform), "reset");

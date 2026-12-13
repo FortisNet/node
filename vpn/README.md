@@ -6,7 +6,7 @@
 
 [Run the Flutter private link lab](point/README.md) for two separately authenticated Linux peers, a private route, DNS and a TCP echo test.
 
-[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Matched measurements](../docs/benchmarks/recheck/README.md) cover native WireGuard, throughput, CPU, latency, memory and loopback byte counts. See [cipher tests](../docs/benchmarks/recheck/ciphers.md) and the [earlier processing policy comparison](../docs/benchmarks/worker/README.md). The [qualification check](../docs/security/fortiswire-qualification.md) checks the [hardware policy measurements](../docs/benchmarks/hardware/README.md) against the worker hash and the existing 1% budget.
+[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Matched measurements](../docs/benchmarks/recheck/README.md) cover native WireGuard, throughput, CPU, latency, memory and loopback byte counts. See [cipher tests](../docs/benchmarks/recheck/ciphers.md) and the [earlier processing policy comparison](../docs/benchmarks/worker/README.md). The [qualification check](../docs/security/fortiswire-qualification.md) checks the [duplex measurements](../docs/benchmarks/duplex/README.md) against the worker hash and the existing 1% budget.
 
 [Build and verify the WireGuard-free Linux lab and native node](../docs/deployment/fortiswire.md).
 
