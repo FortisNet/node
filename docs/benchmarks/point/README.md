@@ -1,3 +1,5 @@
+For the single-packet worker used by the Flutter test path, see [point memory, latency and cipher results](memory.md).
+
 # Supervised worker regression check, 13 December 2026
 
 [All 72 observations](paired.csv) · [Medians including CPU, PSS and latency](paired.md) · [Grouping counters](counters.txt)

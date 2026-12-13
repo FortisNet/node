@@ -5,7 +5,33 @@
 
 using namespace vpn;
 using namespace vpn::lab;
+void single_record_tests() {
+  Pool pool;
+  Buffer reference{}, storage;
+  for (size_t size = 28; size <= inner_mtu; ++size) {
+    auto item = synthetic(pool, 0, size);
+    auto expected = encode(pool, std::span(&item, 1), forward, single, reference);
+    storage.fill(0xa5);
+    std::ranges::copy(pool.view(item), storage.begin() + single_header);
+    auto frame = std::span(storage).first(single_header + size);
+    auto actual = encode_single_in_place(frame, forward);
+    require(expected.count == 1 && actual.data() == storage.data() &&
+                std::ranges::equal(actual, Bytes(reference).first(expected.length)) &&
+                storage[frame.size()] == 0xa5, "single record parity and bounds");
+    require(encode_single_in_place(frame, reverse).empty(), "wrong outbound route");
+    frame[single_header + 10] ^= 1;
+    require(encode_single_in_place(frame, forward).empty(), "corrupt IP checksum");
+  }
+  for (size_t n = 0; n < single_header + 28; ++n)
+    require(encode_single_in_place(std::span(storage).first(n), forward).empty(), "short single record");
+  auto oversized = synthetic(pool, 0, inner_mtu + 1);
+  std::ranges::copy(pool.view(oversized), storage.begin() + single_header);
+  require(encode_single_in_place(std::span(storage).first(single_header + oversized.length), forward).empty(),
+          "oversized single record");
+}
+
 int main() {
+  single_record_tests();
   cpu_set_t allowed;
   CPU_ZERO(&allowed);
   for (int i : {1, 3, 5, 7, 11}) CPU_SET(i, &allowed);

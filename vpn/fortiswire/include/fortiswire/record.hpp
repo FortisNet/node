@@ -50,6 +50,20 @@ struct Decoded {
   size_t count = 0;
 };
 
+// Single-packet adapters read directly after the record and member headers.
+// Only the exact bytes read may be passed here. No padding or payload copy.
+inline constexpr size_t single_header = 6;
+inline Bytes encode_single_in_place(std::span<Byte> record, const Route& route) {
+  if (record.size() < single_header || record.size() > single_header + inner_mtu) return {};
+  auto packet = record.subspan(single_header);
+  if (!route.permits(packet)) return {};
+  record[0] = 1;
+  record[1] = 1;
+  write16(record, 2, 0);
+  write16(record, 4, uint16_t(packet.size()));
+  return record;
+}
+
 // Input slots belong to a single session. Output must not alias the pool.
 inline Encoded encode(const Pool& pool, std::span<const Packet> ready, const Route& route, Policy policy,
                       std::span<Byte> out) {

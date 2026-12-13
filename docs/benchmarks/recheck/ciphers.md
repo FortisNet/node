@@ -19,6 +19,8 @@ With normal acceleration, AES-128-GCM was **2.29× as fast as ChaCha on the drop
 
 **Tunnel impact.** In a [separate historical forwarding experiment](../matched/summary.csv), mixed bursts of 64 with one packet per record reached 1.714 Gb/s with AES-128-GCM and 1.423 with ChaCha, about 17% slower. The batched AES path reached 2.315 Gb/s. That lab used a different implementation from today's supervised worker. Neither the primitive test nor that historical comparison measures the Flutter exit. If crypto consumes half the processing time, even tripling its speed would increase overall throughput by at most 1.5× with the other costs unchanged.
 
+The [point worker experiment](../point/memory.md) also compares both suites with real DTLS sessions and packet adapters. Restricting ARM acceleration reduced the advantage from 4.63× at the primitive level to a 24–30% worker CPU saving for ChaCha in the aligned point worker.
+
 ## Security and deployment decision
 
 The packaged profile pins `ECDHE-ECDSA-AES128-GCM-SHA256`. This suite is among the [IETF recommendations for TLS 1.2](https://datatracker.ietf.org/doc/html/rfc9325#section-4.2). The lab's `ECDHE-ECDSA-CHACHA20-POLY1305` is a standardized [DTLS 1.2 alternative](https://datatracker.ietf.org/doc/html/rfc7905#section-2). It preserves ECDHE key exchange and ECDSA authentication. Both options supply authenticated encryption with a full 128-bit tag. [ChaCha20-Poly1305](https://datatracker.ietf.org/doc/html/rfc8439#section-2.8) uses a 256-bit key and 96-bit nonce. The two constructions have different usage bounds. Key length alone does not establish the strength of the entire connection.

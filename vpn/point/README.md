@@ -2,6 +2,8 @@
 
 Use this lab to test connecting and disconnecting from Flutter with real certificate checks and encrypted TCP and UDP. Two Linux network namespaces run on **one Docker host**. The desktop controls the test client. Its traffic never enters this tunnel.
 
+[Point worker memory, latency and cipher measurements](../../docs/benchmarks/point/memory.md)
+
 ## Run
 
 Start in the Node checkout. Use a disposable Docker engine with Linux TUN and the cached lab builder from the [VPN lab](../README.md). The host needs Python 3.10+, OpenSSL, tar and Docker. For the last two commands, keep the Flutter checkout at `../app-vpn`, with desktop tooling and packages installed. On macOS open the normal preview once to create its sandbox if needed.

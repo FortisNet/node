@@ -109,9 +109,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   auto next = start;
   PointState state(server, start);
   using Event = PointState::Event;
-  Pool pool;
-  Buffer encoded;
-  std::array<Byte, 16384> scratch{};
+  alignas(16) std::array<Byte, 16384> scratch{};
   auto send_control = [&](bool closing = false) {
     auto control = state.message(closing);
     if (!pooled) return ep.write(control);
@@ -180,17 +178,21 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       }
     }
     if (fds[2].revents & POLLIN) {
-      auto& buf = pool.writable(0);
+      // Inbound views have all been delivered synchronously. Keep headroom
+      // beyond the MTU so a truncated oversized datagram is still rejected.
+      static_assert(max_packet > inner_mtu);
+      // Keep the IPv4 header aligned for checksum and address reads.
+      auto frame = std::span(scratch).subspan<16 - single_header>();
+      auto buf = frame.subspan<single_header, max_packet>();
       auto len = read(packets, buf.data(), buf.size());
       if (len < 0 && (errno == EINTR || errno == EAGAIN)) continue;
       require(len > 0, "adapter closed");
       if (size_t(len) > inner_mtu) continue;
-      Packet item{0, uint16_t(len)};
       auto outbound_route = route;
       if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) continue;
-      if (finish_checksum) finish_tcp_checksum(std::span(buf).first(len));
-      auto r = encode(pool, std::span(&item, 1), outbound_route, single, encoded);
-      if (r.count) require(ep.write(Bytes(encoded).first(r.length)), "packet send");
+      if (finish_checksum) finish_tcp_checksum(buf.first(len));
+      auto record = encode_single_in_place(frame.first(single_header + len), outbound_route);
+      if (!record.empty()) require(ep.write(record), "packet send");
     }
   }
   throw std::runtime_error("session ended");
