@@ -25,3 +25,5 @@ FortisWire v1 intentionally rejects unversioned lab peers. ALPN makes the protoc
 The multi-queue supervisor creates independent associations in one VM. Worker loss, ordering during queue changes and synchronized lease revocation across hosts remain open. GRO requires explicit datagram boundary recovery. Kernel crypto acceleration and physical NIC offload were not measured.
 
 [UDP segmentation](docs/benchmarks/udp-live/README.md) reserves about 110 KiB per enabled worker and raised mixed two-queue burst p99. NIC behavior and sustained loss remain untested.
+
+[Automatic mode](docs/benchmarks/adaptive/README.md) raised one-queue mixed burst p99 from 145.250 to 176.334 µs. GRO deactivation with queued traffic broke delivery in a transition test. Keep it enabled until teardown. Drained group replacement cannot establish continuous availability or atomic cutover.

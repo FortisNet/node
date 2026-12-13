@@ -16,10 +16,15 @@ CASES = {
 
 
 def report(rows):
+    rows = list(rows)
+    fields = {name for row in rows for name in ("adaptive", "segments") if name in row}
+    if len(fields) != 1:
+        raise ValueError("missing or ambiguous processing mode")
+    mode_field = fields.pop()
     groups = {(q, case, mode): {} for q in (1, 2) for case in CASES for mode in (0, 1)}
     for row in rows:
         case = row["width"], row["fixed_size"]
-        key = row["queues"], case, row["segments"]
+        key = row["queues"], case, row.get(mode_field)
         if (key not in groups or row["flows"] != row["width"] or row["batch"] != 1
                 or row["pinned"] or (row["rounds"], row["bytes"]) != CASES[case][1:]):
             raise ValueError("incompatible workload")
@@ -30,7 +35,7 @@ def report(rows):
     if any(len(group) != 3 for group in groups.values()):
         raise ValueError("incomplete matrix")
     lines = ["# Encrypted UDP measurements", "",
-             "Each pair shows the three-trial median for batch / segments. Changes compare medians.", "",
+             f"Each pair shows the three-trial median for batch / {mode_field}. Changes compare medians.", "",
              "| Queues | Traffic | Gbit/s | Change | Worker cores | CPU µs/packet | CPU change/packet | PSS MiB | p50 µs | p99 µs |",
              "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for q in (1, 2):

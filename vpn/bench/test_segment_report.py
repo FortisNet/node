@@ -13,6 +13,13 @@ class SegmentReport(unittest.TestCase):
     def test_published_results(self):
         self.assertEqual(report(reversed(self.rows)) + "\n", (DATA / "measurements.md").read_text())
 
+    def test_automatic_mode(self):
+        data = DATA.parent / "adaptive"
+        rows = load(data / "results.csv")
+        self.assertEqual(report(rows) + "\n", (data / "measurements.md").read_text())
+        with self.assertRaises(ValueError):
+            report(rows[:-1] + self.rows[-1:])
+
     def test_relative_changes(self):
         for row in self.rows:
             row.update(wall_ns=200000 >> row["segments"], worker_ns=100000 >> row["segments"],

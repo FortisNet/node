@@ -14,4 +14,6 @@ Follow the [dependency map](docs/deployment/fortiswire.md) before removing the l
 
 ## Linux acceleration follow-up
 
-Validate the [queue choices](docs/benchmarks/queues/README.md) at equal offered load on independent staging hosts. Test fail-closed group renewal and partial worker loss. Repeat the [encrypted segmentation trials](docs/benchmarks/udp-live/README.md) with asymmetric offloads, MTU changes and NIC loss. Keep the ordinary datagram path for sparse traffic and unsupported kernels.
+Validate the [queue choices](docs/benchmarks/queues/README.md) at equal offered load on independent staging hosts. Extend the [drained group tests](vpn/tests/group.cpp) to continuous traffic and independent hosts. Measure loss during transition and bound failure detection time. Repeat the [encrypted segmentation trials](docs/benchmarks/udp-live/README.md) with asymmetric offloads, MTU changes and NIC loss. Keep the ordinary datagram path for sparse traffic and unsupported kernels.
+
+Investigate [automatic mode](docs/benchmarks/adaptive/README.md) one-queue duplex throughput and mixed p99, repeat with reversed case order, and measure idle memory across many sockets. Keep cross-host operation gated on independent staging and review.

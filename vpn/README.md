@@ -1,5 +1,7 @@
 # FortisWire VPN laboratory
 
+[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/adaptive/README.md) compare automatic processing with adaptive batching.
+
 [Build and verify the WireGuard-free Linux lab and optional native node](../docs/deployment/fortiswire.md).
 
 This C++20 experiment is a separate build. Nothing in the node executable starts a VPN listener, creates devices or changes a production lease. Use [the specification](../docs/protocol/specification.md), [threat model](../docs/security/threat-model.md), [evidence](../docs/benchmarks/results.md) and [project log](../PROJECT_STATE.md) together.

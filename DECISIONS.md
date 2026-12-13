@@ -13,3 +13,5 @@
 - Prefer one adaptive queue for efficiency experiments and two for high multi-flow load. Keep affinity optional, sparse defaults intact and UDP segmentation isolated pending transport integration. [Tradeoffs](docs/benchmarks/queues/README.md).
 
 Keep [encrypted UDP segmentation](docs/benchmarks/udp-live/README.md) opt-in for uniform bursts. Prefer adaptive batching for mixed traffic. No kernel patch or WireGuard dependency was added.
+
+The [automatic lab default](docs/FortisWire.md) supersedes the earlier opt-in recommendation for uniform bursts. Defer BIO installation until promotion, keep GRO enabled once selected and release buffers on idle. Use --batch for controlled comparisons. Keep fixed cipher policy and OS scheduling.

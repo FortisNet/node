@@ -29,3 +29,5 @@ The [Linux ARM64 lab package](docs/deployment/fortiswire.md) at 814ca6d was 6,12
 [Queue and UDP measurements](docs/benchmarks/queues/README.md). Across 64 flows, adaptive single-queue CPU fell from 3.164 to 2.700 µs per packet. Two unpinned adaptive queues reached 3.056 Gbit/s at 3.407 µs per packet. The independent segmentation benchmark excludes live crypto.
 
 [Encrypted segmentation](docs/benchmarks/udp-live/README.md) increased one-queue throughput by 10.1% and reduced CPU per packet by 27.5% at 1,400 bytes. Mixed bursts were slightly slower.
+
+[Automatic processing](docs/benchmarks/adaptive/README.md) verified 5,996,544 timed packets. Two queues reached 6.422 Gbit/s at 1,400 bytes with 23.5% lower CPU time per packet than --batch. One-queue mixed duplex throughput fell 3.4%.

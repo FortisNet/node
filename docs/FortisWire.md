@@ -1,0 +1,123 @@
+# FortisWire v1
+
+**Status — Linux laboratory implementation.** FortisWire carries inner IP packets over authenticated DTLS datagrams. The application defines framing, peer admission, permitted routes and processing policy. OpenSSL implements DTLS. Linux supplies TUN interfaces, UDP sockets, scheduling and optional datagram offloads. The executable runs in userspace and needs neither the WireGuard driver nor a FortisWire kernel module.
+
+This document describes the packaged worker in [fortiswire.cpp](../vpn/src/fortiswire.cpp). The [wire specification](protocol/specification.md), [threat model](security/threat-model.md) and [deployment inventory](deployment/fortiswire.md) cover related work. Labels such as Economy describe local scheduling decisions. They have no on-wire value.
+
+## 1. Boundaries and ownership
+
+The [supervisor](../vpn/tests/supervisor.cpp) runs in a disposable network namespace. It creates two transient point-to-point TUN interfaces and connects two loopback UDP sockets. A client and server process each own one DTLS association per queue. The [launcher](../vpn/tests/child.hpp) drops capabilities and sets no-new-privileges before executing a role. The test roles share a filesystem. Their separate working directories are a convenience for loading fixture credentials, not an isolation boundary.
+
+| Worker descriptor | Contract | Used for |
+|---|---|---|
+| 3 | Connected, nonblocking IPv4 UDP with both addresses on 127.0.0.1 and nonzero ports | DTLS handshake and protected data. Duplicated privately on startup |
+| 4 | Nonblocking TUN with IFF_TUN and IFF_NO_PI, named lab1 or lab2 | Inner IPv4 packets without a TUN prefix |
+| 5 | Connected local AF_UNIX SOCK_SEQPACKET channel | Supervisor readiness, activation, lease ceiling and shutdown |
+
+The worker cannot select a remote address or create a route. The lab has no Internet gateway, public listener, device provisioning service or production node integration.
+
+## 2. Admission and lifetime
+
+1. Each role loads `ca.pem`, its role certificate and key, and an independently provisioned exact peer certificate. The [fixture](../vpn/tests/credentials.sh) makes disposable ECDSA P-256 identities. The expected peer name is `server.test` or `client.test`.
+2. The [endpoint](../vpn/include/session.hpp) uses DTLS 1.2 with mutual X.509 authentication. The packaged executable fixes `ECDHE-ECDSA-AES128-GCM-SHA256`. Other suites exist for experiments. The executable does not negotiate performance modes by changing suites. Ticket use, session caching and renegotiation are disabled.
+3. [ALPN](../vpn/include/fortiswire.hpp) carries the single 12-byte ASCII identifier `fortiswire/1` with a one-byte length of 0x0c. Both roles check the result. Missing, additional or incompatible offers fail setup. OpenSSL schedules handshake retransmissions. The worker allows up to 64 steps within four seconds.
+4. After chain, name and protocol checks, the worker compares the peer certificate to its local pin. Each worker sends one ASCII R on the private channel. The supervisor waits for all roles to be ready before granting activation. A peer with the right name and a different certificate fails this test.
+5. Each worker waits up to four seconds. The local [activation command](../vpn/include/activation.hpp) is ASCII G alone or G followed by an eight-byte signed native-endian steady-clock expiry in nanoseconds. This optional field is private to processes on the same host and ABI. An expired, malformed or oversized grant is rejected. A dated grant can shorten the four-minute local lease. No control bytes are sent to the DTLS peer.
+6. The [worker](../vpn/include/worker.hpp) admits a route, policy and expiry under a handle containing owner, slot and generation. Stale, revoked, expired and wrong-owner handles cannot configure or forward. Closing the control channel stops the worker. A separate transport lifetime limits each endpoint to five minutes from construction or 1,048,576 successful application writes. These are lab limits.
+
+DTLS owns key establishment, authentication tags, sequence numbers and replay processing. FortisWire adds no custom cipher or independent packet-number scheme. The application does not retransmit lost inner datagrams. Traffic sizes, timing and setup metadata remain observable. This implementation makes no traffic-analysis resistance claim.
+
+## 3. Application record
+
+The [codec](../vpn/include/record.hpp) emits one plaintext per DTLS application write. All multibyte fields in this table use unsigned network byte order.
+
+| Offset | Size | Meaning |
+|---|---:|---|
+| 0 | 1 | Version 1 |
+| 1 | 1 | Number of inner packets |
+| 2 | 2 | Trailing zero padding length |
+| 4 onward | 2 per member | Inner IP packet length, immediately followed by that packet |
+| End | Declared padding | Zero bytes only |
+
+The general codec accepts up to 16 members. The executable fixes the Balanced **record policy** at one to four members and zero padding in every scheduling mode. Its maximum plaintext is the smaller of 1,435 bytes and the DTLS data MTU. A single 1,420-byte packet needs 1,426 bytes. Two 512-byte packets need 1,032 bytes. The encoder stops before a member would exceed the budget. A receiver validates the complete record before handing any borrowed packet views to the TUN writer.
+
+The lab routes 192.0.2.1 to 192.0.2.2 and the reverse. The route guard checks IPv4 version and fixed 20-byte header, total length, nonzero TTL, header checksum, allowed addresses and fragmentation flags. It permits UDP with matching length or TCP with valid header bounds. The worker enforces a 1,420-byte TUN limit. The guard does not independently verify transport checksums. IPv6, IP options, fragments and ICMP are outside this lab profile.
+
+## 4. Linux packet path
+
+```text
+Sender kernel       IPv4 route -> TUN queue
+Sender userspace    read -> route check -> pack -> DTLS write -> optional GSO batch
+Linux UDP           connected socket -> loopback -> peer socket
+Receiver userspace  optional GRO split -> DTLS read -> validate members -> TUN write
+Receiver kernel     IPv4 input -> receiving application
+```
+
+### TUN and queues
+
+The [fixture](../vpn/bench/tun_fixture.hpp) opens /dev/net/tun, creates an exclusive interface with TUNSETIFF and configures addresses, point-to-point destination and MTU. Multiple queues use IFF_MULTI_QUEUE and separate descriptors on the same device. The generator runs in the same isolated namespace. The worker checks its assigned interface with TUNGETIFF. Linux routes inner packets through these interfaces. TUN remains packet based and the worker performs a separate write for each delivered packet. See the [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html).
+
+Each additional queue gets an independent connected socket pair, client, server and handshake. No association shares DTLS state across threads. The [benchmark placement helper](../vpn/bench/placement.hpp) can pin workers to allowed CPUs and reserve a generator CPU. Automatic processing leaves worker placement to Linux.
+
+### UDP segmentation and receive aggregation
+
+The [datagram BIO filter](../vpn/include/segmented_io.hpp) is inserted only on an authenticated association. In automatic mode it is installed on first demand. It handles ciphertext. The [Linux UDP interface](https://man7.org/linux/man-pages/man7/udp.7.html) provides two separate operations.
+
+- **UDP_SEGMENT on sendmsg.** Within one bounded drain the filter collects adjacent datagrams with identical ciphertext lengths from one association. A change of length, the 32-datagram limit or the end of the turn flushes the batch. Linux receives the segment length as ancillary data. A single datagram takes the ordinary send path. The filter never combines keys, sessions or plaintext across records.
+- **UDP_GRO on receive.** recvmsg supplies an aggregate and ancillary segment length. The filter reconstructs each original datagram before passing it to OpenSSL. A shorter last segment is allowed. Missing metadata means a single datagram. Truncated payloads or control data, invalid lengths and unexpected metadata are discarded. A pending slice triggers a nonblocking poll so control messages still have priority.
+
+A rejected segmented send with ENOPROTOOPT, EOPNOTSUPP, EINVAL or EMSGSIZE disables segmentation for that association and retries the original ciphertext separately. Partial or ambiguous results terminate the batch without replay. Failure to enable GRO leaves ordinary receives available. After GRO succeeds it stays on until teardown. Disabling it while an aggregate was queued caused a delivery failure in testing. The idle path instead releases storage only when no unread slice remains.
+
+The send buffer can hold 32 × 1,472 bytes and the receive buffer 65,536 bytes. Together they reserve 110 KiB when both are allocated. Idle release returns the allocations to the allocator. Process RSS may remain elevated. There is also a separate fixed [packet pool](../vpn/include/packet.hpp) of 32 × 1,500 bytes per worker, codec scratch space, OpenSSL state and kernel socket memory. The path still copies data and makes no zero-copy or hardware-offload guarantee.
+
+## 5. Automatic processing
+
+The [controller](../vpn/include/adaptive.hpp) observes counts and lengths of valid packets in a bounded turn. It reads no application payloads. Send and receive have separate state. Each [drain](../vpn/include/packet.hpp) starts at four, doubles on a full turn and halves at quarter occupancy or less, within one to 32. Send budgets count inner packets and receive budgets count decrypted records. A drain never waits to fill up.
+
+| Scheduling mode | Selection | Behaviour |
+|---|---|---|
+| Economy | Startup, eight consecutive turns of zero or one packet, or idle reset | Ordinary sends, no wait for batching, longer poll timeout after inactivity |
+| Balanced | Multiple packets without sustained uniform demand | Adaptive drains and ordinary sends |
+| Performance | Sustained same-size bursts | Attempt GSO only on uniform multi-packet sends. Enable GRO on receive promotion |
+
+The score begins at zero and saturates at eight. A uniform turn of at least four packets earns two points. Mixed lengths cost two points and smaller uniform turns cost one. Performance starts at six and ends at two or below. An isolated mixed burst bypasses GSO immediately even before demotion. These are testable heuristics. They do not classify traffic by application, measure CPU utilisation directly or promise a latency target.
+
+After an active worker encounters a 100 ms idle poll, both controllers and drain budgets reset and unused offload buffers are released. The idle polling timeout becomes one second, bounded by the lease. Data and control readiness wake the poll immediately. No timer delays the first packet to collect a batch.
+
+| Invocation after role | Processing |
+|---|---|
+| No flag or `--auto` | Automatic mode with lazy BIO and buffer allocation |
+| `--batch` | Adaptive drains without the offload filter |
+| `--segments` | Adaptive drains with the offload filter installed at setup |
+| `--scalar` | Previous control with one receive record and up to four outgoing packets per poll turn |
+
+## 6. Group renewal and failure handling
+
+The [group supervisor fixture](../vpn/tests/group.hpp) exercises local coordination. The [scenario](../vpn/tests/group.cpp) pauses injection and verifies all expected deliveries before changing topology. The standalone worker cannot resize its TUN device independently.
+
+- **Queue demand.** The fixture supplies actual offered burst width and flow count to QueueDemand. Three consecutive samples with at least 32 outstanding packets, eight flows and five available CPUs select two queues. Eight consecutive samples with at most four outstanding packets, at most one flow or fewer than five CPUs select one. Changes recreate the disposable topology at a drained boundary. This is a controlled test of the policy, not live flow migration.
+- **Renewal.** Replacement processes authenticate on fresh UDP pairs before the old group is stopped. They wait for activation on the existing TUN queues. The supervisor stops the old workers, then grants the replacements the same absolute expiry. It never copies DTLS state. This test assumes the same fixture credentials and route throughout.
+- **Worker loss.** On a failed channel health check the supervisor shuts down every channel before waiting for child exits. The test kills one worker and rebuilds the topology with new TUN queues, sockets and handshakes under the original expiry. Detection occurs when the test polls. Activation messages are sequential. This is neither atomic distributed activation nor uninterrupted recovery under live load.
+- **Expiry.** A dated grant cannot exceed the local four-minute ceiling. The short-lease test verifies shutdown even when idle. A real authority for issuance, revocation and renewal remains a deployment prerequisite.
+
+## 7. Reproduction and evidence
+
+Run from the node checkout with [Docker prerequisites](../vpn/README.md), a disposable Linux network namespace, /dev/net/tun and the verified OpenSSL archive. The package script requires a new destination. The lab grants NET_ADMIN inside its isolated container to the supervisor. Do not launch these fixtures on a production network.
+
+```sh
+set -eu
+out=$(mktemp -d)
+sh vpn/build-fortiswire.sh "$out/package"
+sh vpn/tests/fortiswire.sh "$out/package"
+sh vpn/lab.sh test
+sh vpn/lab.sh asan
+FW_QUEUE_RUN=adaptive sh vpn/tests/fortiswire.sh "$out/package" > "$out/results.csv" 2> "$out/run.log"
+python3 -B vpn/bench/segment_report.py "$out/results.csv" > "$out/measurements.md"
+python3 -B -m unittest discover -s vpn/bench -p 'test_*.py'
+```
+
+The [automatic processing report](benchmarks/adaptive/README.md) includes raw results, counter interpretation and regressions. The [offload tests](../vpn/tests/segmented.cpp) cover transitions, buffered slices, forced unsupported operation, oversize metadata, replay, partial sends and idle release. [Ownership tests](../vpn/tests/worker.cpp) exercise stale and wrong-worker handles.
+
+## 8. Release boundary
+
+No kernel image, system service, firewall, DNS policy or production build has been changed. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, cross-host operation, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental and cipher choice remains fixed. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
