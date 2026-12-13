@@ -30,12 +30,12 @@ docker run -e FW_BATCH_TEST="${FW_BATCH_TEST:-0}" -e FW_QUEUE_RUN="${FW_QUEUE_RU
   for role in client server; do
     cp /keys/ca.pem /keys/client.pem /keys/server.pem "/keys/$role.key" "$role/"
   done
-  if test "$FW_QUEUE_RUN" = segments; then
+  if test "$FW_QUEUE_RUN" = segments || test "$FW_QUEUE_RUN" = adaptive; then
     make -s -C /lab OUT=/tmp/b /tmp/b/queues
-    echo segments,fixed_size,trial,queues,pinned,batch,width,flows,rounds,bytes,wall_ns,worker_ns,generator_ns,pss_bytes,p50_ns,p99_ns,max_lane_ns
+    echo "$FW_QUEUE_RUN",fixed_size,trial,queues,pinned,batch,width,flows,rounds,bytes,wall_ns,worker_ns,generator_ns,pss_bytes,p50_ns,p99_ns,max_lane_ns
     for trial in 1 2 3; do
-      modes="reference segments"
-      if test "$trial" = 2; then modes="segments reference"; fi
+      modes="reference $FW_QUEUE_RUN"
+      if test "$trial" = 2; then modes="$FW_QUEUE_RUN reference"; fi
       for queues in 1 2; do
         for mode in $modes; do ./queues "$queues" auto "$trial" "$mode"; done
       done
@@ -57,5 +57,7 @@ docker run -e FW_BATCH_TEST="${FW_BATCH_TEST:-0}" -e FW_QUEUE_RUN="${FW_QUEUE_RU
     exit 0
   fi
   ./supervisor normal
+  make -s -C /lab OUT=/tmp/b /tmp/b/group
+  ./group
   cp /keys/alternate.pem server/client.pem
   ./supervisor mismatch'

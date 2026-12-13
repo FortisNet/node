@@ -91,6 +91,14 @@ class Worker {
     s->session = std::move(replacement);
     return {owner_, current.slot, ++s->generation};
   }
+  // Synchronous owner-only configuration. No transport pointer escapes the call.
+  template <class Configure>
+  bool configure(Handle h, Configure apply) {
+    Slot* slot = find(h);
+    if (!slot) return false;
+    apply(*slot->session);
+    return true;
+  }
   bool revoke(Handle h) {
     Slot* s = find(h);
     if (!s) return false;

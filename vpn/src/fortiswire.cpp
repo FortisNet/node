@@ -1,3 +1,5 @@
+#include "activation.hpp"
+#include "adaptive.hpp"
 // Supervised Linux lab process. It cannot create a tunnel, install a route,
 // discover a remote host or switch to a different transport.
 #include "segmented_io.hpp"
@@ -22,7 +24,10 @@ void validate_fds(bool server) {
           "invalid TUN");
   sockaddr_storage local{};
   socklen_t len = sizeof(local);
-  require(getpeername(control, reinterpret_cast<sockaddr*>(&local), &len) == 0 && local.ss_family == AF_UNIX,
+  int type = 0;
+  socklen_t size = sizeof(type);
+  require(getpeername(control, reinterpret_cast<sockaddr*>(&local), &len) == 0 && local.ss_family == AF_UNIX &&
+              getsockopt(control, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_SEQPACKET,
           "local supervisor required");
 }
 
@@ -43,7 +48,17 @@ void handshake(Endpoint& ep, int fd) {
   throw std::runtime_error("handshake deadline");
 }
 
-void run(bool server, bool batch, bool segments) {
+enum class Processing { scalar, batch, segments, automatic };
+Processing processing(std::string_view option) {
+  if (option == "--auto") return Processing::automatic;
+  if (option == "--batch") return Processing::batch;
+  if (option == "--segments") return Processing::segments;
+  if (option == "--scalar") return Processing::scalar;
+  throw std::runtime_error("unknown processing policy");
+}
+void run(bool server, Processing policy) {
+  const bool automatic = policy == Processing::automatic, segments = policy == Processing::segments,
+             batch = policy != Processing::scalar;
   validate_fds(server);
   auto socket = Socket::from_local(udp);
   close(udp);
@@ -56,41 +71,77 @@ void run(bool server, bool batch, bool segments) {
   Worker<Endpoint> worker(server ? 2 : 1, 1);
   auto route = server ? Route{client_path.destination, client_path.source} : client_path;
   auto deadline = Time::now() + std::chrono::minutes(4);
-  auto handle = worker.admit(0, {route, deadline, balanced}, std::move(ep));
-  require(handle && send(control, "R", 1, MSG_NOSIGNAL) == 1, "ready");
+  require(send(control, "R", 1, MSG_NOSIGNAL) == 1, "ready");
   // The local controller waits for BOTH certificate checks. A failed peer
   // cannot leave one side forwarding, even if its DTLS handshake succeeded.
   pollfd activation{control, POLLIN, 0};
-  char command[2]{};
-  require(poll(&activation, 1, 4000) == 1 && activation.revents == POLLIN &&
-              recv(control, command, sizeof(command), 0) == 1 && command[0] == 'G',
-          "activation denied");
+  Grant command{};
+  require(poll(&activation, 1, 4000) == 1 && activation.revents == POLLIN, "activation denied");
+  auto length = recv(control, command.data(), command.size(), MSG_TRUNC);
+  auto expiry = approved(command, length, deadline, Time::now());
+  require(expiry.has_value(), "activation denied");
+  deadline = *expiry;
+  auto handle = worker.admit(0, {route, deadline, balanced}, std::move(ep));
+  require(bool(handle), "admission denied");
+  // Install the BIO only after sustained demand, on the owning thread.
+  auto accelerate = [&] {
+    if (!io)
+      require(
+          worker.configure(handle, [&](Endpoint& endpoint) { io = SegmentedIo::attach(endpoint, ::sendmsg, false); }),
+          "inactive endpoint");
+  };
   Pool pool;
   std::array<Packet, max_batch> pending;
   Drain transmit, receive;
+  Adaptive tx, rx;
+  bool sleeping = automatic;
   while (Time::now() < deadline) {
     pollfd fds[] = {{control, POLLIN, 0}, {socket.fd(), POLLIN, 0}, {tun, POLLIN, 0}};
     // A GRO read can leave complete datagrams buffered after the socket
     // becomes empty. Still check the supervisor between bounded turns.
     bool pending_rx = io && io->pending();
-    int n = poll(fds, 3, pending_rx ? 0 : 100);
+    auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Time::now()).count();
+    int timeout = std::clamp<int>(remaining, 0, sleeping ? 1000 : 100);
+    int n = poll(fds, 3, pending_rx ? 0 : timeout);
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "poll");
-    if (fds[0].revents) break;
+    if (fds[0].revents || Time::now() >= deadline) break;
     require(!worker.sweep(1), "session expired");
     for (auto& f : fds) require(!(f.revents & (POLLERR | POLLNVAL | POLLHUP)), "descriptor lost");
+    if (automatic) {
+      if (!pending_rx && !n) {
+        if (io) io->idle();
+        tx.idle();
+        rx.idle();
+        transmit = receive = Drain{};
+        sleeping = true;
+        continue;
+      }
+      sleeping = false;
+    }
     if (pending_rx || (fds[1].revents & POLLIN)) {
       // Drain only already available records. Always return to control and
       // the opposite direction after a bounded number of nonblocking reads.
       auto limit = batch ? receive.limit : 1;
+      Shape shape;
       size_t records = 0;
       for (; records < limit; ++records) {
-        if (!worker.receive(handle, [](std::span<const Bytes> packets) {
-              for (auto p : packets) require(write(tun, p.data(), p.size()) == ssize_t(p.size()), "TUN write");
+        if (!worker.receive(handle, [&](std::span<const Bytes> packets) {
+              for (auto p : packets) {
+                if (automatic) shape.add(p.size());
+                require(p.size() <= 1420 && write(tun, p.data(), p.size()) == ssize_t(p.size()), "TUN write");
+              }
             }))
           break;
       }
       if (batch) receive.observe(records);
+      if (automatic) {
+        rx.observe(shape);
+        if (rx.mode() == Mode::performance) {
+          accelerate();
+          io->enable_gro();
+        }
+      }
     }
     if (fds[2].revents & POLLIN) {
       size_t count = 0;
@@ -104,8 +155,14 @@ void run(bool server, bool batch, bool segments) {
       }
       if (batch) transmit.observe(count);
       auto ready = std::span(pending).first(count);
-      bool group = io && count > 1;
-      if (group) io->begin();
+      bool group = segments && count > 1;
+      if (automatic) {
+        Shape shape;
+        for (auto p : ready) shape.add(p.length);
+        group = tx.observe(shape);
+        if (group) accelerate();
+      }
+      group = group && io->begin();
       while (!ready.empty()) {
         auto sent = worker.transmit(handle, pool, ready);
         require(sent > 0, "send failed");
@@ -128,11 +185,9 @@ int main(int argc, char** argv) {
       std::puts("FortisWire lab v1 (fortiswire/1)");
       return 0;
     }
-    bool segments = argc == 3 && !std::strcmp(argv[2], "--segments");
-    bool batch = segments || (argc == 3 && !std::strcmp(argv[2], "--batch"));
-    require((argc == 2 || batch) && (!std::strcmp(argv[1], "client") || !std::strcmp(argv[1], "server")),
+    require((argc == 2 || argc == 3) && (!std::strcmp(argv[1], "client") || !std::strcmp(argv[1], "server")),
             "expected client or server");
-    run(!std::strcmp(argv[1], "server"), batch, segments);
+    run(!std::strcmp(argv[1], "server"), argc == 2 ? Processing::automatic : processing(argv[2]));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FortisWire stopped: %s\n", e.what());
     return 1;

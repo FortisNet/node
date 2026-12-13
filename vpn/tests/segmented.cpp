@@ -1,3 +1,4 @@
+#include "adaptive.hpp"
 #include "segmented_io.hpp"
 #include "fixture.hpp"
 #include <cstdio>
@@ -7,6 +8,53 @@ namespace {
 ssize_t unsupported(int, const msghdr*, int) {
   errno = EOPNOTSUPP;
   return -1;
+}
+void transitions() {
+  static_assert(sizeof(Adaptive) * 2 + sizeof(SegmentedIo) < 16384);
+  Adaptive control;
+  Shape uniform, mixed, sparse;
+  sparse.add(1400);
+  for (int i = 0; i < 16; ++i) {
+    uniform.add(1400);
+    mixed.add(i % 2 ? 512 : 1400);
+  }
+  require(control.mode() == Mode::economy, "initial mode");
+  for (int i = 0; i < 64; ++i) require(!control.observe(mixed), "mixed traffic");
+  require(control.mode() == Mode::balanced, "mixed mode");
+  require(!control.observe(uniform) && !control.observe(uniform) && control.observe(uniform), "promotion");
+  require(!control.observe(mixed) && control.mode() == Mode::performance, "isolated change");
+  require(!control.observe(mixed) && control.mode() == Mode::balanced, "demotion");
+  for (int i = 0; i < 8; ++i) require(!control.observe(sparse), "sparse");
+  require(control.mode() == Mode::economy, "quiet mode");
+  for (int i = 0; i < 100; ++i) { require(!control.observe(uniform) && !control.observe(mixed), "oscillation"); }
+  control.idle();
+  require(control.mode() == Mode::economy && !control.observe(uniform), "reset");
+}
+void switching(Credentials& c, Credentials& s) {
+  Pair pair(c, s);
+  require(pair.establish(), "establish");
+  auto tx = SegmentedIo::attach(pair.client, ::sendmsg, false);
+  auto rx = SegmentedIo::attach(pair.server, ::sendmsg, false);
+  std::array<Byte, 512> data{};
+  std::array<Byte, 16384> scratch{};
+  for (int pass = 0; pass < 4; ++pass) {
+    require(!tx->reserved() && !rx->reserved(), "idle allocation");
+    rx->enable_gro();
+    bool group = tx->begin();
+    for (int i = 0; i < 16; ++i) {
+      data[0] = Byte(i);
+      require(pair.client.write(data), "write");
+    }
+    if (group) require(tx->finish(), "flush");
+    for (int i = 0; i < 16; ++i) {
+      if (i == pass) rx->idle();
+      data[0] = Byte(i);
+      require(std::ranges::equal(pair.server.read(scratch), data), "transition delivery");
+    }
+    require(!rx->pending() && pair.server.read(scratch).empty(), "extra transition delivery");
+    tx->idle();
+    rx->idle();
+  }
 }
 void metadata() {
   msghdr msg{};
@@ -89,7 +137,7 @@ void exercise(Credentials& c, Credentials& s, SegmentedIo::Sender sender) {
   }
   require(!rx->pending() && pair.server.read(scratch).empty(), "extra data");
   printf("grouped=%lu split=%lu fallback=%lu\n", tx->stats().grouped, rx->stats().split, tx->stats().fallback);
-  if (sender == unsupported) require(tx->stats().fallback == 1 && !tx->stats().grouped, "fallback");
+  if (sender == unsupported) require(tx->stats().fallback == 1 && !tx->stats().grouped && !tx->begin(), "fallback");
   else
     require(tx->stats().grouped == 32 || (!tx->stats().grouped && tx->stats().fallback == 1),
             "grouping or unsupported kernel");
@@ -97,6 +145,8 @@ void exercise(Credentials& c, Credentials& s, SegmentedIo::Sender sender) {
 }  // namespace
 int main() {
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
+  transitions();
+  switching(c, s);
   metadata();
   failures(c, s);
   loss(c, s);

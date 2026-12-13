@@ -17,8 +17,11 @@ class SegmentedIo {
   Sender send_;
   bool collecting_ = false, gso_ = true, gro_ = false, failed_ = false;
   Stats stats_{};
-  std::array<Byte, mtu * max_batch> tx_;
-  std::array<Byte, 65536> rx_;
+  using Tx = std::array<Byte, mtu * max_batch>;
+  std::unique_ptr<Tx> tx_;
+  using Rx = std::array<Byte, 65536>;
+  std::unique_ptr<Rx> rx_;
+  bool gro_supported_ = true;
   size_t stride_ = 0, used_ = 0, offset_ = 0, available_ = 0, part_ = 0;
   explicit SegmentedIo(int fd, Sender sender) : fd_(fd), send_(sender) {}
   bool emit() {
@@ -26,7 +29,7 @@ class SegmentedIo {
     auto bytes = std::exchange(used_, 0u);
     if (bytes > stride_ && gso_) {
       alignas(cmsghdr) unsigned char ctrl[CMSG_SPACE(sizeof(uint16_t))]{};
-      iovec span{tx_.data(), bytes};
+      iovec span{tx_->data(), bytes};
       msghdr msg{};
       msg.msg_iov = &span;
       msg.msg_iovlen = 1;
@@ -50,21 +53,21 @@ class SegmentedIo {
       ++stats_.fallback;
     }
     for (size_t i = 0; i < bytes; i += stride_)
-      if (send(fd_, tx_.data() + i, stride_, MSG_NOSIGNAL) != ssize_t(stride_)) return false;
+      if (send(fd_, tx_->data() + i, stride_, MSG_NOSIGNAL) != ssize_t(stride_)) return false;
     return true;
   }
   bool append(const char* data, size_t n) {
     if (!n || n > mtu || failed_) return false;
     if (used_ && (stride_ != n || used_ == max_batch * stride_) && !emit()) return false;
     stride_ = n;
-    std::memcpy(tx_.data() + used_, data, n);
+    std::memcpy(tx_->data() + used_, data, n);
     used_ += n;
     return true;
   }
   int read_one(char* out, int capacity) {
     if (!pending()) {
       alignas(cmsghdr) unsigned char ctrl[CMSG_SPACE(sizeof(int))]{};
-      iovec span{rx_.data(), rx_.size()};
+      iovec span{rx_->data(), rx_->size()};
       msghdr msg{};
       msg.msg_iov = &span;
       msg.msg_iovlen = 1;
@@ -90,7 +93,7 @@ class SegmentedIo {
       errno = EAGAIN;
       return -1;
     }
-    std::memcpy(out, rx_.data() + offset_, len);
+    std::memcpy(out, rx_->data() + offset_, len);
     offset_ += len;
     return int(len);
   }
@@ -103,6 +106,13 @@ class SegmentedIo {
       int n = BIO_read(BIO_next(b), out, len);
       BIO_copy_next_retry(b);
       return n;
+    }
+    if (!io.rx_) {
+      io.rx_.reset(new (std::nothrow) Rx);
+      if (!io.rx_) {
+        errno = ENOMEM;
+        return -1;
+      }
     }
     int n = io.read_one(out, len);
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) BIO_set_retry_read(b);
@@ -180,15 +190,39 @@ class SegmentedIo {
     BIO_push(filter.get(), base);
     auto* top = filter.release();
     SSL_set_bio(ssl, top, top);
-    int on = 1;
-    io->gro_ = allow_gro && setsockopt(io->fd_, IPPROTO_UDP, UDP_GRO, &on, sizeof(on)) == 0;
+    if (allow_gro) io->enable_gro();
     return io;
+  }
+  // Never toggle GRO off mid-session. A queued aggregate can lose its
+  // boundary metadata. Only release storage after consuming the last slice.
+  void enable_gro() {
+    if (failed_ || gro_ || !gro_supported_) return;
+    rx_.reset(new (std::nothrow) Rx);
+    int on = 1;
+    gro_ = rx_ && setsockopt(fd_, IPPROTO_UDP, UDP_GRO, &on, sizeof(on)) == 0;
+    if (!gro_) {
+      gro_supported_ = false;
+      rx_.reset();
+    }
+  }
+  size_t reserved() const { return (tx_ ? sizeof(Tx) : 0) + (rx_ ? sizeof(Rx) : 0); }
+  void idle() {
+    require(!collecting_, "unfinished UDP batch");
+    tx_.reset();
+    if (!pending()) rx_.reset();
   }
   bool pending() const { return offset_ < available_; }
   const Stats& stats() const { return stats_; }
-  void begin() {
+  bool begin() {
     require(!failed_ && !collecting_, "invalid UDP batch");
+    if (!gso_) return false;
+    if (!tx_) tx_.reset(new (std::nothrow) Tx);
+    if (!tx_) {
+      gso_ = false;
+      return false;
+    }
     collecting_ = true;
+    return true;
   }
   bool finish() {
     if (!collecting_ || failed_) return false;

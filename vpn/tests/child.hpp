@@ -1,4 +1,5 @@
 #pragma once
+#include "activation.hpp"
 #include "loopback.hpp"
 #include <sched.h>
 #include <sys/wait.h>
@@ -10,7 +11,7 @@ namespace vpn::lab {
 struct Child {
   int channel = -1;
   pid_t pid = -1;
-  Child(const char* role, int udp, int tun, int cpu = -1, bool batch = false, bool segments = false) {
+  Child(const char* role, int udp, int tun, int cpu = -1, const char* policy = nullptr) {
     int pair[2];
     require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) == 0, "control");
     pid = fork();
@@ -30,7 +31,7 @@ struct Child {
       __user_cap_header_struct hdr{_LINUX_CAPABILITY_VERSION_3, 0};
       __user_cap_data_struct caps[2]{};
       if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || syscall(SYS_capset, &hdr, caps) || chdir(role)) _exit(122);
-      execl("../fortiswire", "fortiswire", role, segments ? "--segments" : batch ? "--batch" : nullptr, nullptr);
+      execl("../fortiswire", "fortiswire", role, policy, nullptr);
       _exit(123);
     }
     close(pair[1]);
@@ -43,6 +44,10 @@ struct Child {
     return poll(&f, 1, 6000) == 1 && recv(channel, &c, 1, 0) == 1 && c == 'R';
   }
   void activate() { require(send(channel, "G", 1, MSG_NOSIGNAL) == 1, "activation"); }
+  void activate(Steady::time_point expiry) {
+    auto command = grant(expiry);
+    require(send(channel, command.data(), command.size(), MSG_NOSIGNAL) == ssize_t(command.size()), "dated activation");
+  }
   int stop() {
     close(channel);
     int status = 0;

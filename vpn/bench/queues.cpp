@@ -12,9 +12,8 @@ constexpr unsigned flows = 64;
 struct Lane {
   Link link;
   Child server, client;
-  Lane(int left, int right, int cpu_a, int cpu_b, bool batch, bool segments)
-      : server("server", link.b.fd(), right, cpu_b, batch, segments),
-        client("client", link.a.fd(), left, cpu_a, batch, segments) {
+  Lane(int left, int right, int cpu_a, int cpu_b, const char* policy)
+      : server("server", link.b.fd(), right, cpu_b, policy), client("client", link.a.fd(), left, cpu_a, policy) {
     require(server.ready() && client.ready(), "lane handshake");
   }
 };
@@ -148,7 +147,8 @@ int main(int argc, char** argv) {
   unsigned count = Tun::checked_count(std::stoul(argv[1]));
   bool pinned = std::string_view(argv[2]) == "pinned";
   bool segments = std::string_view(argv[4]) == "segments";
-  bool experiment = segments || std::string_view(argv[4]) == "reference";
+  bool automatic = std::string_view(argv[4]) == "adaptive";
+  bool experiment = automatic || segments || std::string_view(argv[4]) == "reference";
   bool batch = experiment || std::string_view(argv[4]) == "batch";
   require((pinned || std::string_view(argv[2]) == "auto") && (batch || std::string_view(argv[4]) == "normal"),
           "policy");
@@ -156,10 +156,11 @@ int main(int argc, char** argv) {
   require(sched_getaffinity(0, sizeof(allowed), &allowed) == 0, "allowed CPUs");
   Placement placement(allowed, count, pinned);
   Tun left(1, count), right(2, count);
+  const char* policy = automatic ? "--auto" : segments ? "--segments" : batch ? "--batch" : "--scalar";
   std::vector<std::unique_ptr<Lane>> lanes;
   for (unsigned i = 0; i < count; ++i)
-    lanes.push_back(std::make_unique<Lane>(left.fd(i), right.fd(i), placement.worker(i, false),
-                                           placement.worker(i, true), batch, segments));
+    lanes.push_back(
+        std::make_unique<Lane>(left.fd(i), right.fd(i), placement.worker(i, false), placement.worker(i, true), policy));
   for (auto& lane : lanes) {
     lane->server.activate();
     lane->client.activate();
@@ -174,13 +175,13 @@ int main(int argc, char** argv) {
   if (experiment) {
     for (unsigned size : {0, 64, 512, 1400}) {
       traffic.fixed_size = size;
-      std::printf("%u,%u,", unsigned(segments), size);
+      std::printf("%u,%u,", unsigned(segments || automatic), size);
       measure(traffic, lanes, pinned, batch, trial, 64, 64);
     }
     traffic.fixed_size = 0;
-    std::printf("%u,0,", unsigned(segments));
+    std::printf("%u,0,", unsigned(segments || automatic));
     measure(traffic, lanes, pinned, batch, trial, 32, 32);
-    std::printf("%u,0,", unsigned(segments));
+    std::printf("%u,0,", unsigned(segments || automatic));
     measure(traffic, lanes, pinned, batch, trial, 1, 1);
   } else {
     measure(traffic, lanes, pinned, batch, trial, 1, 1);

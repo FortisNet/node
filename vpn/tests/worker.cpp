@@ -68,6 +68,11 @@ void expiry_tests() {
   auto b = worker.admit(1, lease, std::make_unique<Channel>());
   auto c = worker.admit(2, lease, std::make_unique<Channel>());
   require(a && b && c && worker.sweep(0) == 0, "active");
+  unsigned configured = 0;
+  auto apply = [&](Channel&) { ++configured; };
+  require(worker.configure(a, apply) && !worker.configure({9, 0, a.generation}, apply) &&
+              !worker.configure({a.worker, a.slot, a.generation + 1}, apply) && configured == 1,
+          "configuration ownership");
   Pool pool;
   Packet p = synthetic(pool, 0, 64);
   require(!worker.transmit(a, pool, std::span(&p, 1)) && worker.counters().write_failures == 1 && !worker.revoke(a),
@@ -77,6 +82,7 @@ void expiry_tests() {
   require(worker.sweep(1) == 0 && worker.sweep(1) == 1 && worker.sweep(1) == 1 && worker.sweep(3) == 0,
           "bounded idle expiry");
   require(!worker.transmit(c, pool, std::span(&p, 1)), "stale lease");
+  require(!worker.configure(a, apply) && !worker.configure(c, apply) && configured == 1, "stale configuration");
 }
 }  // namespace
 int main() {
