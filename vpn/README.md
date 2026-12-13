@@ -49,3 +49,7 @@ python3 -B vpn/bench/compare_report.py < /tmp/vpn-comparison.csv > /tmp/vpn-summ
 python3 -B vpn/bench/compare_html.py < /tmp/vpn-comparison.csv > /tmp/vpn-comparison.html
 python3 -B vpn/tests/compare_report_test.py
 ```
+
+### Session scale
+
+Use [the isolated scale runner](../docs/benchmarks/scale/README.md) for a paired memory comparison at 100, 1,000 and 10,000 simultaneous authenticated sessions. It builds pinned OpenSSL 3.5.10 from the local archive. This test needs no TUN device or network capabilities.
