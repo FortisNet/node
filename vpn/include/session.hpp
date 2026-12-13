@@ -57,6 +57,20 @@ struct Lifetime {
   bool valid(Time::time_point now) const { return remaining && now < deadline; }
 };
 
+class PeerCertificate {
+  std::unique_ptr<X509, decltype(&X509_free)> cert_{nullptr, X509_free};
+
+ public:
+  // Provisioned by the test controller, never learned from a connection.
+  explicit PeerCertificate(const char* path) {
+    std::unique_ptr<BIO, decltype(&BIO_free)> file(BIO_new_file(path, "r"), BIO_free);
+    require(bool(file), "peer certificate file");
+    cert_.reset(PEM_read_bio_X509(file.get(), nullptr, nullptr, nullptr));
+    require(bool(cert_), "peer certificate");
+  }
+  bool matches(const X509* cert) const { return cert && cert_ && X509_cmp(cert_.get(), cert) == 0; }
+};
+
 // Thread confined. The connected socket selects a peer, mutual TLS proves its identity.
 class Endpoint {
   friend struct Pair;
@@ -145,6 +159,10 @@ class Endpoint {
     }
     if (size_t(n) > max_plain) return {};
     return scratch.first(n);
+  }
+  int owned_fd() const { return owned_ ? owned_->fd() : -1; }
+  bool authorized_server(const PeerCertificate& expected) const {
+    return ready() && SSL_is_server(ssl_.get()) && expected.matches(SSL_get0_peer_certificate(ssl_.get()));
   }
   bool same_association(const Endpoint& next) const {
     if (!ready() || !next.ready()) return false;

@@ -26,10 +26,10 @@ case "$mode" in
     if test "$mode" = asan; then
       flags='-std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
     fi
-    run "make -sj4 OUT=/tmp/b ${flags:+CXXFLAGS=\"$flags\"} all; cd /keys; /tmp/b/unit; /tmp/b/renew; /tmp/b/worker; /tmp/b/transport; /tmp/b/stream; /tmp/b/stress" ;;
+    run "make -sj4 OUT=/tmp/b ${flags:+CXXFLAGS=\"$flags\"} all; cd /keys; /tmp/b/unit; /tmp/b/receiver; /tmp/b/renew; /tmp/b/worker; /tmp/b/transport; /tmp/b/stream; /tmp/b/stress" ;;
   tsan)
-    run 'make -s OUT=/tmp/b CXXFLAGS="-std=c++20 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer" /tmp/b/stress
-         cd /keys; for i in 1 2 3; do /tmp/b/stress 32; done' ;;
+    run 'make -s OUT=/tmp/b CXXFLAGS="-std=c++20 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer" /tmp/b/stress /tmp/b/receiver
+         cd /keys; for i in 1 2 3; do /tmp/b/receiver; /tmp/b/stress 32; done' ;;
   churn)
     run 'make -s OUT=/tmp/b /tmp/b/churn; cd /keys
          echo peers,idle_s,renewals,delivered,base_fds,live_fds,final_fds,initial_peak_kib,final_peak_kib
