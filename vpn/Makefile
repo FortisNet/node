@@ -7,3 +7,5 @@ $(OUT):
 	mkdir -p $@
 $(OUT)/baseline: bench/baseline.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
+$(OUT)/batch: bench/batch.cpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
