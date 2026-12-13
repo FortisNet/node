@@ -17,3 +17,5 @@
 ## Scale limits
 
 One connected UDP socket per peer consumes descriptors and local ports. [10,000 sessions](docs/benchmarks/scale/README.md) used 20,000 loopback ports across the two roles. The test reuses identities and runs in fixed order. Unique credentials, adversarial churn, socket queues under loss, long idle intervals and memory peaks remain unmeasured. Avoid extrapolating a production client limit.
+
+The [receiver tests](docs/benchmarks/lifecycle/README.md) use connected loopback sockets and pre-authorised identities. They do not solve public admission, distributed handover or revocation. One socket per endpoint still limits capacity. Busy readiness sets can regress CPU efficiency. The one-minute idle test does not establish long-term stability or NAT survival.

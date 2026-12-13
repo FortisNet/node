@@ -35,3 +35,7 @@ Linux test, ASan/UBSan, three TSan runs, 100,000 libFuzzer inputs, native macOS 
 ## Session scale
 
 Buffer policy 10acb6e and harness 2df74f6. [Three trials per mode and size](docs/benchmarks/scale/README.md) passed through 10,000 connected peers. Linux unit and integration tests, ASan/UBSan, three TSan stress runs, macOS tests and report tests passed. Additional ASan/UBSan checks exercised pinned OpenSSL with transport, worker and both 100-peer modes. The library itself was uninstrumented. Separate physical host testing awaits named staging hosts and traffic ceilings.
+
+## Lifecycle milestone
+
+[Reproduction, evidence and outstanding gates](docs/benchmarks/lifecycle/README.md). cefa40d adds socket ownership and renewal, 9f6145e drives DTLS setup timers, bc44cff adds certificate-bound epoll dispatch, 26279e8 measures it and 961b8a8 checks TCP continuity. Three churn runs returned to baseline descriptor counts. A separate stress run covered 80,000 sequential associations across four owners. The lab remains isolated. Release and deployment are blocked.

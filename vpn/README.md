@@ -53,3 +53,7 @@ python3 -B vpn/tests/compare_report_test.py
 ### Session scale
 
 Use [the isolated scale runner](../docs/benchmarks/scale/README.md) for a paired memory comparison at 100, 1,000 and 10,000 simultaneous authenticated sessions. It builds pinned OpenSSL 3.5.10 from the local archive. This test needs no TUN device or network capabilities.
+
+### Lifecycle and scheduling
+
+[Verification and remaining release gates](../docs/benchmarks/lifecycle/README.md) cover the pinned Linux receiver, expiry, DTLS retransmission, fair scheduling, churn, resource exhaustion and TCP continuity. Use `sh vpn/lab.sh churn` and `sh vpn/lab.sh dispatch` to produce the two CSV inputs for `vpn/bench/lifecycle_report.py`.

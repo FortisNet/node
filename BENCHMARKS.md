@@ -15,3 +15,7 @@
 ## Session scale
 
 [Results and reproduction](docs/benchmarks/scale/README.md) for 18 local runs with pinned OpenSSL 3.5.10. Compact buffers reduced median incremental server RSS at 10,000 authenticated peers by 106.9 MiB idle and 55.8 MiB after traffic. The earlier pair measurement combined both endpoints under a different OpenSSL build. Use the within-run controls here.
+
+## Lifecycle and sparse dispatch
+
+[Data and method](docs/benchmarks/lifecycle/README.md). Across 1,000 connected peers the measured epoll receive CPU delta versus poll was −96.2%, −78.6%, −31.7% and +4.8% for 1, 10, 100 and 1,000 ready peers. Three 512-peer trials completed 24,576 renewals in total. Three TCP trials retained the application connection through two renewals each.
