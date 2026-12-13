@@ -1,0 +1,7 @@
+# Batching across layers
+
+[Tailscale’s first report](https://tailscale.com/blog/throughput-improvements) and [follow-up](https://tailscale.com/blog/more-throughput) describe Linux gains including above 10 Gb/s on their hardware. Their NICs, topology and workloads differ from our loopback setup. [Pinned symbols](sources.md) cover magicsock, the fork and upstream benchmarks.
+
+1. The TUN path uses handleGRO to check coalescing eligibility, packet order, transport headers and checksums before combining compatible TCP or UDP packets. Segmentation must restore valid checksums and lengths. Userspace must understand virtio headers before enabling this.
+2. RoutineEncryption consumes queued groups, with per-packet protection and per-peer sequential transmission. sendUDPBatch and StdNetBind amortise I/O. On transmit coalesceMessages forms compatible GSO groups. On receive fillReceivedPackets interprets segmentation metadata. Validate stride, last segment, truncation and buffer capacity. Fall back to ordinary datagrams if unsupported.
+3. Compare N send/recv operations with one sendmmsg/recvmmsg pair over N descriptors. Kernel batching changes neither wire boundaries nor the number of tags. GSO segments still carry distinct records. Combining independent inner packets into one authenticated record changes loss coupling and framing. Measure this separately. Drain what is ready immediately, cap batch work and never wait for a full vector on a sparse flow.
