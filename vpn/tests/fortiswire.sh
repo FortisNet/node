@@ -61,7 +61,7 @@ docker run -e FW_BATCH_TEST="${FW_BATCH_TEST:-0}" -e FW_QUEUE_RUN="${FW_QUEUE_RU
   ./group
   if test -x /package/fortis-link; then
     make -s -C /lab OUT=/tmp/b /tmp/b/point_guest
-    cp /package/fortis-link .
+    cp /package/fortis-link /package/fortiswired .
     ./point_guest
   fi
   cp /keys/alternate.pem server/client.pem

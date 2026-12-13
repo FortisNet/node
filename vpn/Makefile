@@ -39,3 +39,8 @@ $(OUT)/fortiswire: src/fortiswire.cpp $(wildcard fortiswire/include/fortiswire/*
 fortis-link: $(OUT)/fortis-link
 $(OUT)/fortis-link: src/link.cpp $(HEADERS) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+
+.PHONY: fortiswired
+fortiswired: $(OUT)/fortiswired
+$(OUT)/fortiswired: src/fortiswired.cpp $(HEADERS) | $(OUT)
+	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@

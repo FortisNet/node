@@ -6,7 +6,9 @@ import socket
 import sys
 import time
 
-from agent import CLIENT, SERVER, answer, query
+from types import SimpleNamespace
+
+from agent import CLIENT, SERVER, answer, query, link, verify_dns
 
 CONTROL = "/run/fw/control"
 TUN = Path("/sys/class/net/fwpoint0")
@@ -33,6 +35,41 @@ def connect():
     ctl.sendall(b"C")
     check(ctl.recv(1) == b"T", "no verified TUN link")
     return ctl
+
+
+def new_port(local, remote, reject):
+    args = SimpleNamespace(role="client", binary="./fortis-link", credentials=".", tun=True,
+                           local=(local, "41209"), peer=(remote, "41202"))
+    control, other = socket.socketpair()
+    with control, other:
+        try:
+            with link(args) as (worker, adapter):
+                check(not reject, "same-name certificate with a different pin was accepted")
+                verify_dns(worker, adapter, True, control)
+        except ConnectionError:
+            if not reject:
+                raise
+    wait_for(lambda: not TUN.exists(), "alternate port retained TUN")
+
+
+def dns():
+    # The synthetic responder belongs to the fixture, never to the daemon.
+    while True:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                index = socket.if_nametoindex("fwpoint0")
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"fwpoint0\0")
+                sock.bind((SERVER, 53))
+                sock.settimeout(.1)
+                while socket.if_nametoindex("fwpoint0") == index:
+                    try:
+                        data, addr = sock.recvfrom(1500)
+                    except socket.timeout:
+                        continue
+                    if addr[0] == CLIENT and data == query(data[:2]):
+                        sock.sendto(answer(data[:2]), addr)
+        except OSError:
+            time.sleep(.02)
 
 
 def echo():
@@ -87,7 +124,11 @@ def test():
 
 if __name__ == "__main__":
     check(os.getenv("FORTIS_DISPOSABLE_LAB") == "yes", "isolated tests only")
-    if sys.argv[1] == "echo":
+    if sys.argv[1] in ("new-port", "reject"):
+        new_port(sys.argv[2], sys.argv[3], sys.argv[1] == "reject")
+    elif sys.argv[1] == "dns":
+        dns()
+    elif sys.argv[1] == "echo":
         echo()
     elif sys.argv[1] == "loss":
         with connect() as connection:

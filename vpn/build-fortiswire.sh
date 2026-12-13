@@ -19,14 +19,15 @@ docker run --rm -e SOURCE_DATE_EPOCH=1796083200 --network none --cap-drop ALL --
   cd openssl-3.5.10
   ./Configure no-shared no-module no-dso no-tests no-apps no-docs
   make -sj6 build_libs
-  make -s -C /lab OUT=/tmp/b CPPFLAGS="-I$PWD/include" LDLIBS="-L$PWD -lssl -lcrypto" fortiswire fortis-link
+  make -s -C /lab OUT=/tmp/b CPPFLAGS="-I$PWD/include" LDLIBS="-L$PWD -lssl -lcrypto" fortiswire fortis-link fortiswired
   cp LICENSE.txt /out/OpenSSL-LICENSE.txt
   strip -o /out/fortiswire /tmp/b/fortiswire
   strip -o /out/fortis-link /tmp/b/fortis-link
+  strip -o /out/fortiswired /tmp/b/fortiswired
   cd /out
   ./fortiswire --version
-  readelf -d fortiswire fortis-link > /tmp/dynamic
+  readelf -d fortiswire fortis-link fortiswired > /tmp/dynamic
   grep NEEDED /tmp/dynamic > dependencies.txt
   if grep -Eiq "wireguard|libwg|libssl|libcrypto" dependencies.txt; then exit 1; fi
-  sha256sum fortiswire fortis-link OpenSSL-LICENSE.txt dependencies.txt > SHA256SUMS
+  sha256sum fortiswire fortis-link fortiswired OpenSSL-LICENSE.txt dependencies.txt > SHA256SUMS
   sha256sum -c SHA256SUMS'

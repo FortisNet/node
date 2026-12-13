@@ -21,11 +21,13 @@ root=$PWD
 (cd "$tmp"; sh "$root/tests/credentials.sh")
 if test "$#" = 1; then
   cp "$binary" "$tmp/fortis-link"
+  cp "$(dirname "$binary")/fortiswired" "$tmp/fortiswired"
 else
   docker run --rm --network none --cap-drop ALL --user 65534:65534 -v "$PWD:/lab:ro" -w /lab "$image" \
-    sh -ec 'make -s OUT=/tmp/test fortis-link; cat /tmp/test/fortis-link' >"$tmp/fortis-link"
+    sh -ec 'make -s OUT=/tmp/test fortis-link fortiswired; cd /tmp/test; tar cf - fortis-link fortiswired' >"$tmp/workers.tar"
+  tar xf "$tmp/workers.tar" -C "$tmp"
 fi
-chmod 755 "$tmp/fortis-link"
+chmod 755 "$tmp/fortis-link" "$tmp/fortiswired"
 docker network create --internal "$network" >/dev/null
 created=1
 start() {
@@ -39,21 +41,38 @@ b=$(start)
 tar_options=
 if tar --version | grep -q bsdtar; then tar_options=--no-xattrs; fi
 install_role() {
-  (cd "$tmp"; COPYFILE_DISABLE=1 tar $tar_options -cf - fortis-link ca.pem client.pem server.pem "$2.key") |
+  (cd "$tmp"; COPYFILE_DISABLE=1 tar $tar_options -cf - "$3" ca.pem client.pem server.pem "$2.key") |
     docker exec -i "$1" tar --no-same-owner -xf -
 }
-install_role "$a" client
-install_role "$b" server
+install_role "$a" client fortis-link
+install_role "$b" server fortiswired
 addr() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
 client=$(addr "$a")
 server=$(addr "$b")
 test -n "$client" && test -n "$server" && test "$server" != "$client"
-docker exec -d "$b" python3 -B /point/agent.py server --binary ./fortis-link --credentials . \
-  --local "$server" 41202 --peer "$client" 41201 --tun
-docker exec -d "$a" python3 -B /point/agent.py client --binary ./fortis-link --credentials . \
-  --local "$client" 41201 --peer "$server" 41202 --tun --control /run/fw/control
+start_server() {
+  docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired "$1" 41202 "$2" 2>daemon.log' sh "$server" "$client"
+}
+start_server
+docker exec -d "$b" python3 -B /point/linux_check.py dns
+start_client() {
+  docker exec -d "$a" python3 -B /point/agent.py client --binary ./fortis-link --credentials . \
+    --local "$client" "$1" --peer "$server" 41202 --tun --control /run/fw/control
+}
+start_client 41201
 docker exec -d "$b" python3 -B /point/linux_check.py echo
-docker exec "$a" python3 -B /point/linux_check.py test
+docker exec "$a" python3 -B /point/linux_check.py test || { docker exec "$b" cat daemon.log; exit 1; }
+docker exec "$b" test ! -e /sys/class/net/fwpoint0
+docker exec -i "$b" sh -ec 'mv client.pem approved.pem; cat > client.pem' <"$tmp/alternate.pem"
+docker exec "$a" python3 -B /point/linux_check.py reject "$client" "$server"
+docker exec "$b" grep -q "peer pin" daemon.log
+docker exec "$b" mv approved.pem client.pem
+sleep .5
+docker exec "$b" test ! -e /sys/class/net/fwpoint0
+docker exec "$a" python3 -B /point/linux_check.py new-port "$client" "$server"
+docker exec "$b" sh -ec 'test "$(grep -c "Private point active" daemon.log)" = 3'
+echo "Native server rejected a mismatched pin and reconnected on a new source port"
+sleep .5
 if test "${FW_FLUTTER_TEST:-0}" = run; then
   python3 -B point/relay.py "$a" "$PWD/../../app-vpn" run
   exit 0

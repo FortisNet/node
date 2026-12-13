@@ -1,5 +1,6 @@
 # VPN engineering log
 
+- [Native Linux supervisor](vpn/point/README.md#native-linux-server) • One configured client can reconnect on a new UDP port. The Node OS gateway test exercises translation to a private test backend. Internet exit and production service startup remain disabled.
 - [Point link](vpn/point/README.md) • A Flutter dashboard drives private DNS and real TUN connectivity between Linux containers. Desktop traffic is unaffected.
 
 - Shared destination routing passed [10,000 loopback associations](docs/benchmarks/shared/README.md). Flutter Debug accepts arbitrary sample keys for offline simulation. Release omits the hook.
