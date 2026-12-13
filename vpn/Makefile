@@ -10,7 +10,7 @@ all: $(addprefix $(OUT)/,$(TESTS))
 benchmarks: $(addprefix $(OUT)/,$(BENCHES))
 $(OUT):
 	mkdir -p $@
-$(OUT)/unit $(OUT)/baseline $(OUT)/batch: LDLIBS =
+$(OUT)/unit $(OUT)/control $(OUT)/baseline $(OUT)/batch: LDLIBS =
 $(OUT)/crypto: LDLIBS = -lcrypto
 LDLIBS = -lssl -lcrypto
 $(OUT)/%: tests/%.cpp $(HEADERS) | $(OUT)
