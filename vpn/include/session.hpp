@@ -17,6 +17,16 @@ inline const char* name(Suite s) {
   }
   throw std::invalid_argument("unknown suite");
 }
+inline void verify_peers(SSL_CTX* ctx, const std::string& role) {
+  require(SSL_CTX_load_verify_locations(ctx, "ca.pem", nullptr) == 1 &&
+              SSL_CTX_use_certificate_file(ctx, (role + ".pem").c_str(), SSL_FILETYPE_PEM) == 1 &&
+              SSL_CTX_use_PrivateKey_file(ctx, (role + ".key").c_str(), SSL_FILETYPE_PEM) == 1 &&
+              SSL_CTX_check_private_key(ctx) == 1,
+          "credentials");
+  SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+  SSL_CTX_set_verify_depth(ctx, 1);
+  SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
+}
 class Credentials {
   std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_{SSL_CTX_new(DTLS_method()), SSL_CTX_free};
 
@@ -25,15 +35,9 @@ class Credentials {
     auto* ctx = ctx_.get();
     require(ctx && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
-                SSL_CTX_set_cipher_list(ctx, name(suite)) == 1 &&
-                SSL_CTX_load_verify_locations(ctx, "ca.pem", nullptr) == 1 &&
-                SSL_CTX_use_certificate_file(ctx, (role + ".pem").c_str(), SSL_FILETYPE_PEM) == 1 &&
-                SSL_CTX_use_PrivateKey_file(ctx, (role + ".key").c_str(), SSL_FILETYPE_PEM) == 1 &&
-                SSL_CTX_check_private_key(ctx) == 1,
-            "credentials");
-    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
-    SSL_CTX_set_verify_depth(ctx, 1);
-    SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
+                SSL_CTX_set_cipher_list(ctx, name(suite)) == 1,
+            "datagram suite");
+    verify_peers(ctx, role);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
   SSL* create() const { return SSL_new(ctx_.get()); }
@@ -59,6 +63,7 @@ class Endpoint {
   }
 
  public:
+  static constexpr Carrier carrier = Carrier::datagram;
   Endpoint(const Credentials& credentials, const Socket& socket, bool server) : ssl_(credentials.create(), SSL_free) {
     auto* ssl = ssl_.get();
     sockaddr_in addr{};

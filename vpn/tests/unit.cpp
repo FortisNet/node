@@ -10,7 +10,7 @@ int main() {
   std::array<Packet, 32> queue{};
   for (size_t i = 0; i < queue.size(); ++i) queue[i] = synthetic(pool, i, 64);
   auto encode_all = [&](Policy p) { return encode(pool, queue, forward, p, record); };
-  require(!encode_all(restricted).count && !encode_all({17, 0}).count && !encode_all({2, 3}).count, "policy");
+  require(!encode_all({0, 0}).count && !encode_all({17, 0}).count && !encode_all({2, 3}).count, "policy");
   require(encode_all(ultra).count == 16 && encode_all(balanced).count == 4, "bounded aggregate");
   auto r = encode_all(enhanced);
   require(r.count == 4 && r.length == 384, "padding");

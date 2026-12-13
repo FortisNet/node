@@ -21,6 +21,7 @@ struct Lease {
   Route outbound;
   Clock::time_point until;
   Policy policy;
+  Carrier carrier = Carrier::datagram;
 };
 template <class Transport, class Timer = Clock>
 class Worker {
@@ -69,8 +70,8 @@ class Worker {
   }
   // Transport must already be mutually authenticated. Its bound socket outlives the lease.
   Handle admit(uint32_t index, Lease lease, std::unique_ptr<Transport> session) {
-    if (index >= slots_.size() || !session || !session->ready() || !lease.policy.supported() ||
-        lease.until <= Timer::now())
+    if (lease.carrier != Transport::carrier || index >= slots_.size() || !session || !session->ready() ||
+        !lease.policy.supported() || lease.until <= Timer::now())
       return {};
     Slot& s = slots_[index];
     if (s.generation == std::numeric_limits<uint64_t>::max()) return {};

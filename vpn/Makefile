@@ -3,7 +3,7 @@ CXXFLAGS ?= -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread
 CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
 HEADERS = $(wildcard include/*.hpp bench/*.hpp tests/*.hpp)
-TESTS = unit worker transport stress
+TESTS = unit worker transport stream stress
 BENCHES = baseline batch crypto tunnel privacy memory
 .PHONY: all check fuzz benchmarks
 all: $(addprefix $(OUT)/,$(TESTS))

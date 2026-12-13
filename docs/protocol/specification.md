@@ -31,6 +31,11 @@ The lab outer IPv4 MTU is 1,500. Reserve 28 IP/UDP bytes and at most 37 DTLS app
 | Ultra Performance | DTLS | up to 16 ready packets | none |
 | Balanced | DTLS | up to 4 ready packets | none |
 | Enhanced Privacy | DTLS | up to 4 ready packets | optional 128-byte buckets |
-| Restricted Network Connectivity | reserved for reviewed QUIC or TLS adapter | unavailable | fail closed |
+| Restricted Network Connectivity | explicit TLS 1.3 over local TCP | one | none |
 
 Profile choice is local and independent of authentication. Low latency uses one packet, throughput drains the largest ready prefix, energy mode must be evaluated on real clients before recommending settings. No dummy traffic. Interoperable transport negotiation, dynamic PMTU, roaming, IPv6 and congestion control require further design. See the [threat model](../security/threat-model.md).
+
+
+## Stream experiment
+
+Select the stream backend explicitly before admission. Use standard [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446), the same mutual certificate identities, a single TLS_AES_128_GCM_SHA256 suite, no tickets or early data and a fresh connection per session. Prefix each v1 plaintext with its unsigned two-byte big-endian byte length inside TLS. Reject lengths outside 34–1,435 before reading the body. Buffer at most one partial frame per session. Never deliver a partial frame. A fatal read, invalid length or incomplete write retires the connection. The lab does not implement retries under TCP backpressure. The backend cannot switch in an existing lease. TCP segmentation and head-of-line blocking change bandwidth, latency and loss behaviour. This profile does not imitate HTTP, bypass endpoint blocks or promise connectivity.

@@ -33,12 +33,13 @@ struct Route {
   }
 };
 
+enum class Carrier { datagram, stream };
 struct Policy {
   size_t limit;
   size_t bucket;
   bool supported() const { return limit && limit <= max_members && (bucket == 0 || bucket == 128); }
 };
-inline constexpr Policy single{1, 0}, ultra{16, 0}, balanced{4, 0}, enhanced{4, 128}, restricted{0, 0};
+inline constexpr Policy single{1, 0}, ultra{16, 0}, balanced{4, 0}, enhanced{4, 128};
 
 struct Encoded {
   size_t length = 0, count = 0;

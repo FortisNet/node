@@ -26,7 +26,7 @@ case "$mode" in
     if test "$mode" = asan; then
       flags='-std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
     fi
-    run "make -sj4 OUT=/tmp/b ${flags:+CXXFLAGS=\"$flags\"} all; cd /keys; /tmp/b/unit; /tmp/b/worker; /tmp/b/transport; /tmp/b/stress" ;;
+    run "make -sj4 OUT=/tmp/b ${flags:+CXXFLAGS=\"$flags\"} all; cd /keys; /tmp/b/unit; /tmp/b/worker; /tmp/b/transport; /tmp/b/stream; /tmp/b/stress" ;;
   tsan)
     run 'make -s OUT=/tmp/b CXXFLAGS="-std=c++20 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer" /tmp/b/stress
          cd /keys; for i in 1 2 3; do /tmp/b/stress 32; done' ;;

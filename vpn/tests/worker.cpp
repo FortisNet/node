@@ -12,6 +12,7 @@ struct Manual {
   static auto now() { return value; }
 };
 struct Channel {
+  static constexpr Carrier carrier = Carrier::datagram;
   bool ready() const { return true; }
   size_t capacity() const { return max_plain; }
   bool write(Bytes) { return false; }
@@ -26,6 +27,9 @@ struct Channel {
 void expiry_tests() {
   Worker<Channel, Manual> worker(3, 3);
   Lease lease{forward, Manual::now() + std::chrono::seconds(1), balanced};
+  auto wrong = lease;
+  wrong.carrier = Carrier::stream;
+  require(!worker.admit(0, wrong, std::make_unique<Channel>()), "no implicit transport fallback");
   auto a = worker.admit(0, lease, std::make_unique<Channel>());
   auto b = worker.admit(1, lease, std::make_unique<Channel>());
   auto c = worker.admit(2, lease, std::make_unique<Channel>());
