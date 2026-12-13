@@ -32,6 +32,20 @@ int main() {
   auto payload = Bytes(record).first(size);
   for (auto suite : {Suite::aes128, Suite::aes256, Suite::chacha}) {
     Credentials client("client", suite), server("server", suite), outsider("outsider", suite);
+    if (suite == Suite::aes128) {
+      Pair delayed(client, server);
+      require(delayed.client.step(), "initial flight");
+      Capture lost(delayed);
+      require(delayed.establish() && delayed.client.write(payload) && delayed.link.b.readable(500) &&
+                  std::ranges::equal(delayed.server.read(scratch), payload),
+              "handshake retransmission");
+      Pair expired(client, server);
+      require(expired.client.step(), "deadline flight");
+      Capture dropped(expired);
+      require(!expired.establish(Time::now() + std::chrono::milliseconds(10)) && !expired.client.step() &&
+                  !expired.server.step(),
+              "handshake deadline");
+    }
     Pair bad(outsider, server);
     require(!bad.establish() && !bad.client.write(payload), "wrong client");
     Pair wrong(client, outsider);

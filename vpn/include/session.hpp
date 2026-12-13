@@ -4,6 +4,7 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <chrono>
+#include <cerrno>
 #include <memory>
 #include <optional>
 #include <string>
@@ -107,6 +108,19 @@ class Endpoint {
 #endif
     return true;
   }
+  // Let OpenSSL schedule retransmissions. The caller owns the overall deadline.
+  Time::time_point wakeup(Time::time_point deadline) const {
+    timeval t{};
+    if (!ssl_ || retired_ || !DTLSv1_get_timeout(ssl_.get(), &t)) return deadline;
+    return std::min(deadline, Time::now() + std::chrono::seconds(t.tv_sec) + std::chrono::microseconds(t.tv_usec));
+  }
+  bool on_timeout() {
+    if (!ssl_ || retired_) return false;
+    ERR_clear_error();
+    if (DTLSv1_handle_timeout(ssl_.get()) >= 0) return true;
+    retired_ = true;
+    return false;
+  }
   size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
   bool write(Bytes plain) {
     if (plain.empty() || plain.size() > capacity()) return false;
@@ -161,12 +175,18 @@ struct Pair {
   }
 
  public:
-  bool establish() {
-    for (int i = 0; i < 64; ++i) {
+  bool establish(Time::time_point deadline = Time::now() + std::chrono::seconds(4)) {
+    deadline = std::min(deadline, Time::now() + std::chrono::seconds(4));
+    for (int i = 0; i < 64 && Time::now() < deadline; ++i) {
       if (!client.step() || !server.step()) break;
-      if (client.ready() && server.ready()) return true;
+      if (client.ready() && server.ready() && Time::now() < deadline) return true;
       pollfd fds[] = {{link.a.fd(), POLLIN, 0}, {link.b.fd(), POLLIN, 0}};
-      if (poll(fds, 2, 100) <= 0) break;
+      auto wake = client.wakeup(server.wakeup(deadline));
+      auto wait = std::chrono::ceil<std::chrono::milliseconds>(wake - Time::now());
+      int n = poll(fds, 2, std::max(0, int(wait.count())));
+      if (n < 0 && errno != EINTR) break;
+      if (Time::now() >= deadline) break;
+      if (Time::now() >= wake && (!client.on_timeout() || !server.on_timeout())) break;
     }
     client.retire();
     server.retire();
