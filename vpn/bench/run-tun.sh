@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+keys=$(mktemp -d)
+trap 'rm -rf "$keys"' EXIT
+script="$PWD/tests/credentials.sh"
+(cd "$keys" && sh "$script")
+for profile in single balanced; do
+  docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --security-opt no-new-privileges \
+    --device /dev/net/tun:/dev/net/tun:rw -e FORTIS_DISPOSABLE_LAB=yes \
+    --sysctl net.ipv4.conf.all.accept_local=1 --sysctl net.ipv4.conf.all.rp_filter=0 \
+    --sysctl net.ipv4.conf.default.rp_filter=0 --sysctl net.ipv6.conf.default.disable_ipv6=1 \
+    -v "$keys:/keys:ro" -v "$PWD:/lab:ro" -w /lab \
+    "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
+    sh -ec 'make -s OUT=/tmp/b /tmp/b/tun; cd /keys; /tmp/b/tun "$1"' lab "$profile"
+done
