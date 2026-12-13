@@ -18,3 +18,5 @@ $(OUT)/transport: tests/transport.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
 $(OUT)/tunnel: bench/tunnel.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
+$(OUT)/privacy: bench/privacy.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
