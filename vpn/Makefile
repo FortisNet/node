@@ -1,0 +1,9 @@
+CXX ?= g++
+CXXFLAGS ?= -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread
+CPPFLAGS += -Iinclude -Ibench
+OUT ?= build
+HEADERS = $(wildcard include/*.hpp bench/*.hpp)
+$(OUT):
+	mkdir -p $@
+$(OUT)/baseline: bench/baseline.cpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
