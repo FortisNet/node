@@ -404,6 +404,7 @@ class HttpRouter {
     const char* method;
     const char* path;
     const char* alias;
+    const char* Pattern(bool canonical) const { return canonical && alias ? alias : path; }
     // Exactly one of the two is set.
     HttpHandler handler;
     HttpRouteHandler raw_handler;
@@ -418,6 +419,18 @@ class HttpRouter {
     uint64_t max_duration_us = 0;
   };
   void RecordMetrics(size_t route_index, int status, uint64_t duration_us);
+  // Only indices move. Registration order remains the route ID for metrics.
+  struct RouteIndex {
+    static_assert(kMaxRoutes <= UINT8_MAX);
+    uint8_t literals[kMaxRoutes]{};
+    uint8_t patterns[kMaxRoutes]{};
+    size_t literal_count = 0;
+    size_t pattern_count = 0;
+    void Insert(const Route* routes, size_t index, bool canonical);
+    size_t Match(const Route* routes, HttpRequest& request, bool canonical, bool head) const;
+  };
+  RouteIndex direct_, canonical_;
+  bool independent_[kMaxRoutes]{};
   Route routes_[kMaxRoutes]{};
   size_t route_count_ = 0;
   const char* (*alias_resolver_)(const char*) = nullptr;

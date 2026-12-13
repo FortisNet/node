@@ -144,6 +144,44 @@ void test_route_rest() {
              .find("HTTP/1.1 404") == 0);
 }
 
+void test_route_index() {
+  HttpRouter router;
+  router.SetRouteAliasResolver([](const char* path) -> const char* {
+    if (!strcmp(path, "/z")) return "/api/v1/a";
+    if (!strcmp(path, "/a/:id")) return "/api/v1/z/:id";
+    return nullptr;
+  });
+  int selected = 0;
+  auto mark = [](int client, const HttpRequest&, bool head, void* state) {
+    ++*static_cast<int*>(state);
+    assert(WriteHttpResponse(client, JsonResponse(200, "OK", "{}"), head));
+  };
+  assert(router.Add("GET", "/z", health_response));
+  assert(router.Add("GET", "/a/:id", path_param_response));
+  assert(router.Add("GET", "/a/fixed", health_response));
+  assert(router.Add("POST", "/a/:id", path_param_response));
+  assert(router.Add("HEAD", "/a/:id", mark, &selected));
+  assert(router.Add("GET", "/b", health_response));
+  assert(router.Add("HEAD", "/b", mark, &selected));
+  assert(!router.Add("GET", "/api/v1/a", health_response));
+  auto get = [&](const char* path) {
+    return dispatch_raw(router, (std::string("GET ") + path + " HTTP/1.1\r\nHost: test\r\n\r\n").c_str());
+  };
+  assert(get("/api/v1/a").starts_with("HTTP/1.1 200") && get("/z").starts_with("HTTP/1.1 200"));
+  assert(get("/api/v1/z/x%2Fy").ends_with("{\"id\":\"x/y\"}"));
+  assert(get("/a/fixed").ends_with("{}"));
+  assert(dispatch_raw(router, "POST /a/fixed HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n")
+             .ends_with("{\"id\":\"fixed\"}"));
+  assert(dispatch_raw(router, "HEAD /a/fixed HTTP/1.1\r\nHost: test\r\n\r\n").starts_with("HTTP/1.1 200"));
+  assert(selected == 0);  // Literal GET outranks parameter HEAD.
+  assert(dispatch_raw(router, "HEAD /b HTTP/1.1\r\nHost: test\r\n\r\n").starts_with("HTTP/1.1 200"));
+  assert(selected == 1);  // Equal specificity prefers explicit HEAD.
+  assert(router.Add("GET", "/*", mark, &selected));
+  assert(router.Add("GET", "/", health_response));
+  assert(get("/").starts_with("HTTP/1.1 200") && selected == 2);
+  assert(!strcmp(router.RouteTemplateAt(0).path, "/api/v1/a"));
+}
+
 void test_route_params() {
   HttpRouter router;
   assert(router.Add("GET", "/v1/:id/longliteral", health_response));
@@ -1717,6 +1755,7 @@ int main() try {
   test_server_timing();
   test_enrollment_route_lock();
   test_probe_route_lock();
+  test_route_index();
   test_route_params();
   test_route_rest();
   test_prometheus_policy();
