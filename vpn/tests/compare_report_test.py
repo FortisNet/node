@@ -34,6 +34,14 @@ class ReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             list(summarize(self.rows + [self.rows[0]]))
 
+    def test_optional_loopback_counters(self):
+        rows = [dict(r, lo_tx_bytes=str(int(r["inner_bytes"])*2)) for r in self.rows]
+        self.assertTrue(all(r["lo_extra_pct"] == 100 for r in summarize(rows)))
+        with self.assertRaisesRegex(ValueError, "Inconsistent loopback"):
+            list(summarize([self.rows[0], *rows[1:]]))
+        with self.assertRaisesRegex(ValueError, "Invalid loopback"):
+            list(summarize([dict(rows[0], lo_tx_bytes="0"), *rows[1:]]))
+
     def test_corrupt_measurements(self):
         for key, value in (("inner_bytes", "10"), ("gbps", "0.5"), ("packets", "11"),
                            ("seconds", "nan"), ("p50_us", "999999"), ("net_cores_per_gbps", "9999")):

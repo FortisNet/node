@@ -42,6 +42,11 @@ def validate(row):
     if not math.isclose(values["net_cores_per_gbps"] * values["gbps"],
                         values["net_cores"], abs_tol=0.0001):
         raise ValueError("CPU rate mismatch")
+    if "lo_tx_bytes" in row:
+        tx = int(row["lo_tx_bytes"])
+        if tx <= expected:
+            raise ValueError("Invalid loopback byte count")
+        values["lo_extra_pct"] = 100 * (tx - expected) / expected
     values["pps"] = n/t
     values["container_mib"] = values["cgroup_after"]/MIB
     values["delta_mib"] = (values["cgroup_after"]-values["cgroup_before"])/MIB
@@ -52,13 +57,20 @@ def validate(row):
 
 def summarize(rows):
     groups = defaultdict(dict)
+    counters = None
     for row in rows:
+        if counters is None:
+            counters = "lo_tx_bytes" in row
+        if counters != ("lo_tx_bytes" in row):
+            raise ValueError("Inconsistent loopback counters")
         key, trial, values = validate(row)
         if trial in groups[key]:
             raise ValueError(f"Duplicate {key} trial {trial}")
         groups[key][trial] = values
     fields = ("gbps", "pps", "vm_cores", "net_cores", "net_cores_per_gbps", "process_cores",
               "p50_us", "p95_us", "p99_us", "container_mib", "delta_mib", "rss_delta_mib", "vm_delta_mib")
+    if counters:
+        fields += ("lo_extra_pct",)
     modes = CURRENT if any(mode == "fortiswire" for mode, _ in groups) else MODES
     if any(mode not in modes for mode, _ in groups):
         raise ValueError("Mixed executable and legacy trials")

@@ -1,6 +1,8 @@
 # VPN prototype results • 13 December 2026
 
-## Decision
+> Historical prototype. For the current branches, see the [FortisWire comparison](recheck/README.md) and [deployment status](../FortisWire.md#8-release-boundary).
+
+## Decision at the time of this experiment
 
 Keep native WireGuard in service. Continue testing opportunistic grouping of already queued small packets. Use single-packet delivery for sparse traffic. Both ends of the experimental path run on one host. No throughput figure here represents Internet service capacity.
 

@@ -4,7 +4,9 @@
 
 [Interactive report](comparison.html) · [Raw samples](raw.csv) · [Medians and ranges](median.csv) · [Runner](../../../vpn/bench/run-compare.sh)
 
-The current FortisWire executable uses one client process and one server process, one queue each, automatic processing and the comparison toolchain's statically linked OpenSSL. The comparison uses the same historical lab image, network namespace configuration, 1,420-byte MTU and application generator for both implementations. Each run has a fresh namespace. Native WireGuard runs in the VM kernel. Test credentials are disposable. Neither the production image nor an external network participates.
+See the [repeat comparison](../recheck/README.md) for loopback transfer volume and updated measurements.
+
+The FortisWire executable in this run uses one client process and one server process, one queue each, automatic processing and the comparison toolchain's statically linked OpenSSL. The comparison uses the same historical lab image, network namespace configuration, 1,420-byte MTU and application generator for both implementations. Each run has a fresh namespace. Native WireGuard runs in the VM kernel. Test credentials are disposable. Neither the production image nor an external network participates.
 
 Each row gives medians over three trials. Throughput counts inner IPv4 bytes. CPU is VM busy cores minus sampled background, including both endpoints, generator and kernel. RAM is the change from pre-setup to post-workload container memory, including process overhead and excluding some kernel costs. Within a workload group the process persists across cases. The raw process CPU and RSS columns cover the generator only. Small and paced samples can undercount CPU, so those estimates are omitted below.
 

@@ -1,12 +1,49 @@
 # FortisWire v1
 
-The main sections cover the supervised worker. See the [private point profile](#private-point-profile) for separate peers, control records and Flutter integration.
+FortisWire carries IP packets between authenticated peers over UDP. The C++ worker encrypts packets with OpenSSL DTLS 1.2. Linux supplies the virtual network interface, routing, firewall and optional UDP offloads. **FortisWire runs in userspace.** It needs no WireGuard driver or custom kernel module.
 
-**Status — Linux laboratory implementation.** FortisWire carries inner IP packets over authenticated DTLS datagrams. The application defines framing, peer admission, permitted routes and processing policy. OpenSSL implements DTLS. Linux supplies TUN interfaces, UDP sockets, scheduling and optional datagram offloads. The executable runs in userspace and needs neither the WireGuard driver nor a FortisWire kernel module.
+**Current scope.** A disposable Android emulator has routed traffic through a temporary Node OS gateway. The staging policy permits public HTTPS and selected DNS traffic. Production enrollment, unrestricted routing and long-duration operation remain open.
 
-This document describes the packaged worker in [fortiswire.cpp](../vpn/src/fortiswire.cpp). The [wire specification](protocol/specification.md), [threat model](security/threat-model.md) and [deployment inventory](deployment/fortiswire.md) cover related work. Labels such as Economy describe local scheduling decisions. They have no on-wire value.
+## Choose the right path
 
-The [standalone C++20 core](../vpn/fortiswire/README.md) exports a C ABI for plaintext diagnostics. The [qualification checklist](security/fortiswire-qualification.md) distinguishes tested behavior from outstanding release work. See the [worker comparison](benchmarks/worker/README.md) for local CPU, memory, latency and throughput.
+| If you want to understand… | Start here | What runs |
+|---|---|---|
+| CPU, throughput, bytes and RAM | [Performance](#performance-against-native-wireguard) | Two supervised workers on a Linux VM |
+| Encryption and hardware choices | [Cipher selection](#cipher-selection) | AES-128-GCM today, other suites in the lab |
+| Kernel and driver requirements | [Linux packet path](#4-linux-packet-path) | TUN, UDP, optional segmentation and gateway forwarding |
+| A private client tunnel | [Point profile](#private-point-profile) and [device slots](#pooled-point-profile) | Pinned peers with private addresses |
+| The Flutter internet test | [IPv4 exit](#isolated-ipv4-internet-exit) and [Android](#android-embedded-test-client) | One inner packet per encrypted record |
+
+Sections 1–8 describe the [supervised worker](../vpn/src/fortiswire.cpp). The later sections describe the [point and exit worker](../vpn/include/point_worker.hpp). Both use the same record codec, but the supervised worker can combine packets and the current exit sends them individually. Their performance numbers are not interchangeable.
+
+## Performance against native WireGuard
+
+**In the mixed 64-packet burst test, FortisWire delivered 2.63× the throughput with 43% fewer busy CPU cores.** Kernel WireGuard used less measured memory. Results below are medians of three trials per workload on a single ARM64 Linux VM, with a 1,420-byte inner MTU. These are descriptive results, not a statistical significance test or an internet speed forecast.
+
+| Mixed bursts, 64 packets in flight | FortisWire | Kernel WireGuard | What changed |
+|---|---:|---:|---|
+| Inner IPv4 throughput | 2.519 Gb/s | 0.957 Gb/s | 2.63× throughput |
+| Estimated CPU, both endpoints and generator | 1.61 cores | 2.81 cores | 43% lower |
+| Estimated busy cores per Gb/s | 0.635 | 2.940 | 78% lower per unit of throughput |
+| p99 time to deliver the entire burst | 162 µs | 468 µs | 65% lower |
+| Loopback bytes per 100 inner bytes | 106.64 | 110.87 | 3.8% fewer total bytes at the counter |
+| Container memory increase | 7.18 MiB | 1.11 MiB | 6.07 MiB more for FortisWire |
+
+**At the same rate**, both implementations sustained 100 Mb/s in the packet-train test. Estimated CPU fell from 0.417 to 0.155 busy cores, a 63% reduction. The time to complete 99% of the bursts fell from 1,390 to 913 µs. CPU estimates use VM-wide counters after subtracting idle background work. Memory includes two FortisWire processes and can miss kernel allocations. It cannot predict RAM per subscriber.
+
+**Packet size matters.** FortisWire combined up to four queued packets in a record. For 64-byte bursts it achieved 3.68× throughput and the loopback counter recorded 37.4% fewer total bytes per unit delivered. A single 64-byte packet went the other way, with 135 bytes for FortisWire and 124 for WireGuard. For 1,400-byte bursts FortisWire delivered 4.42 versus 2.35 Gb/s. Segmentation can make loopback account for a group of packets under one header. Use a physical-link capture before estimating transfer costs.
+
+[Explore the seven workloads](benchmarks/recheck/comparison.html) · [Methods and ranges](benchmarks/recheck/README.md) · [42 raw observations](benchmarks/recheck/raw.csv) · [Earlier local run](benchmarks/worker/README.md)
+
+## Cipher selection
+
+**Keep AES-128-GCM on the tested hosts.** With normal acceleration it processed mixed records 2.29× as fast as ChaCha20-Poly1305 on the London Node OS droplet and 2.62× as fast on ARM. Restricting OpenSSL's CPU features reversed the result. ChaCha was 2.69× and 4.63× faster respectively, making it a candidate for devices without accelerated AES. See the [cipher measurements and security constraints](benchmarks/recheck/ciphers.md).
+
+The published throughput comparison includes all forwarding costs and uses the supervised worker. A primitive benchmark isolates authenticated encryption and decryption. A speedup in one component does not multiply total tunnel speed by the same factor.
+
+### Supporting references
+
+[Wire specification](protocol/specification.md) · [Threat model](security/threat-model.md) · [Deployment inventory](deployment/fortiswire.md) · [C ABI for plaintext diagnostics](../vpn/fortiswire/README.md) · [Qualification checklist](security/fortiswire-qualification.md)
 
 ## 1. Boundaries and ownership
 
@@ -54,6 +91,12 @@ The general codec accepts up to 16 members. The executable fixes the Balanced **
 The lab routes 192.0.2.1 to 192.0.2.2 and the reverse. The route guard checks IPv4 version and fixed 20-byte header, total length, nonzero TTL, header checksum, allowed addresses and fragmentation flags. It permits UDP with matching length or TCP with valid header bounds. The worker enforces a 1,420-byte TUN limit. The guard does not independently verify transport checksums. IPv6, IP options, fragments and ICMP are outside this lab profile.
 
 ## 4. Linux packet path
+
+The diagram shows the supervised benchmark. The [internet exit](#isolated-ipv4-internet-exit) replaces loopback with an external UDP path. Its server validates the client's leased source address before injecting the packet into TUN. Linux routes the packet, applies the forwarding policy and translates the source address on the uplink. Connection tracking maps replies back to the lease.
+
+The Node OS x86-64 image disables `CONFIG_WIREGUARD`. It keeps `CONFIG_TUN`, IPv4 and IPv6 networking, network namespaces, connection tracking, nftables and masquerading. The worker uses ordinary UDP sockets. UDP segmentation and receive aggregation are optional optimizations in the supervised worker. OpenSSL performs authentication and encryption in both profiles. The custom OS kernel and the Docker host kernel have separate configurations.
+
+See the [Node OS configuration and boot evidence](https://github.com/FortisNet/node-os/blob/fortiswire/remove-wireguard/docs/fortiswire-kernel-check.md) for the exact flags, image size comparison and cloud qualification limits.
 
 ```text
 Sender kernel       IPv4 route -> TUN queue
@@ -130,7 +173,7 @@ The [automatic processing report](benchmarks/adaptive/README.md) includes raw re
 
 ## 8. Release boundary
 
-The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. No live service, firewall or DNS policy has been changed. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, cross-host operation, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental and cipher choice remains fixed. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
+The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental and cipher choice remains fixed. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
 
 ## Private point profile
 

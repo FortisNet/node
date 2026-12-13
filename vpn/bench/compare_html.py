@@ -25,7 +25,7 @@ th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;wid
 </style>
 <main>
 <small>FORTISNET &nbsp; / &nbsp; VPN LAB &nbsp; / &nbsp; 13 DEC 2026</small>
-<h1>Fortis v1 and kernel WireGuard</h1>
+<h1>FortisWire and kernel WireGuard</h1>
 <p>One Linux ARM64 VM, two local endpoints, three trials per workload. FortisWire uses two supervised workers with automatic batching. Historical Balanced and single-packet trials use in-process endpoints.</p>
 <label for="test">Select a workload</label>
 <select id="test">
@@ -39,8 +39,8 @@ th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;wid
 </select>
 <p id="note" aria-live="polite"></p><div id="charts"></div>
 <h3>Trial ranges and latency</h3><div id="detail"></div>
-<footer><p>Bars show medians. Ranges span the three trials. Throughput counts inner IPv4 bytes. Mixed traffic repeats 64, 128, 256, 512, 1,024 and 1,400 bytes. Burst direction alternates. No physical link or Internet path is involved.</p>
-<p>CPU estimates include both endpoints, the generator and kernel work, using guest ticks less background load. RAM is the change in container memory after setup and traffic. It includes runtime overhead and can omit shared kernel memory. These are lab results, not per-user or production sizing figures.</p></footer>
+<footer><p>Bars show medians. Ranges span the three trials. Throughput counts inner IPv4 bytes. Mixed traffic repeats 64, 128, 256, 512, 1,024 and 1,400 bytes. Burst direction alternates. Loopback counters can count grouped headers once. Physical link and Internet usage can differ.</p>
+<p>CPU estimates include both endpoints, the generator and kernel work, using guest ticks less background load. RAM is the change in container memory after setup and traffic. It includes runtime overhead and can omit shared kernel memory. Use dedicated hosts for production sizing.</p></footer>
 </main>
 <script>
 const rows=__DATA__;
@@ -52,6 +52,7 @@ function draw(){
  const cpu=kind==='burst'||kind==='trains';
  const charts=[['gbps','Throughput · Gb/s',3],['delta_mib','Container RAM increase · MiB',2],
  ['p50_us',lat+' · p50 µs',1],['p99_us',lat+' · p99 µs',1]];
+ if(data.every(r=>Number.isFinite(r.lo_extra_pct)))charts.push(['lo_extra_pct','Extra loopback bytes per 100 inner bytes',2]);
  if(cpu)charts.push(['net_cores','Estimated CPU · busy cores',2],['net_cores_per_gbps','Estimated cores per Gb/s',2]);
  document.getElementById('note').textContent=(kind==='rtt'?'Each sample covers two sequential transfers in opposite directions. ': 'Latency covers a whole burst, excluding pacing waits. ')+(cpu?'CPU estimates use guest-wide counters.':'CPU bars omitted because guest ticks undercounted short periods of activity.');
  document.getElementById('charts').innerHTML=charts.map(([k,title,d])=>{

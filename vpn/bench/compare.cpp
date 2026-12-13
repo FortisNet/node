@@ -10,6 +10,14 @@ namespace {
 using namespace vpn;
 using namespace vpn::lab;
 
+// Isolated namespace. Both outer transports use loopback. This counter
+// excludes setup and is not a physical NIC or provider billing counter.
+long long loopback_bytes() {
+  long long bytes;
+  require(bool(std::ifstream("/sys/class/net/lo/statistics/tx_bytes") >> bytes), "loopback tx bytes");
+  return bytes;
+}
+
 struct Usage {
   long long busy_ticks, memory, available, rss;
   static Usage read() {
@@ -145,6 +153,7 @@ void run_case(const char* label, int trial, const Usage& base, double noise, Gen
   for (int i = 0; i < 192; ++i) cycle(i);
   g.next = 0;
   out.ns.clear();
+  auto start_bytes = loopback_bytes();
   auto before = Usage::read();
   auto cpu = std::clock();
   auto start = Time::now(), now = start;
@@ -163,15 +172,17 @@ void run_case(const char* label, int trial, const Usage& base, double noise, Gen
   } while (trains ? g.next < 98304 : now - start < duration);
   double process = double(std::clock() - cpu) / CLOCKS_PER_SEC;
   auto after = Usage::read();
+  auto tx = loopback_bytes() - start_bytes;
+  require(tx > 0, "missing outer traffic");
   double seconds = std::chrono::duration<double>(now - start).count();
   double busy = double(after.busy_ticks - before.busy_ticks) / sysconf(_SC_CLK_TCK) / seconds;
   std::sort(out.ns.begin(), out.ns.end());
   auto q = [&](size_t p) { return out.ns[(out.ns.size() - 1) * p / 1000] / 1e3; };
   double rate = bytes * 8e-9 / seconds;
-  printf("%s,%d,%s,%d,%d,%d,%llu,%.6f,%.6f,%.5f,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%lld,%lld,%lld,%lld,%lld,%lld\n", label,
+  printf("%s,%d,%s,%d,%d,%d,%llu,%.6f,%.6f,%.5f,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%lld,%lld,%lld,%lld,%lld,%lld,%lld\n", label,
          trial, kind, size, width, g.next, (unsigned long long)bytes, seconds, rate, busy, noise, (busy - noise) / rate,
          process / seconds, q(500), q(950), q(990), base.memory, after.memory, base.available, after.available,
-         base.rss, after.rss);
+         base.rss, after.rss, tx);
   fflush(stdout);
 }
 }  // namespace
