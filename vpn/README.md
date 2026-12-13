@@ -1,0 +1,40 @@
+# Fortis VPN laboratory
+
+This C++20 experiment is a separate build. Nothing in the node executable starts a VPN listener, creates devices or changes a production lease. Use [the specification](../docs/protocol/specification.md), [threat model](../docs/security/threat-model.md), [evidence](../docs/benchmarks/results.md) and [project log](../PROJECT_STATE.md) together.
+
+## Run
+
+From the node checkout, use Docker, Python 3 and an OpenSSL 3 CLI. The scripts generate a private temporary CA and disposable test keys and remove them at exit. No server or account credentials are needed. The default local ARM64 images are fortis-kernel-toolchain-qualification:20261202 (GCC 13.3, make, OpenSSL development files), fortis-node-develop-sanitize:ubuntu26 (Clang 18, compiler-rt and make) and the Node OS image in bench/run-kernel.sh. Set BUILDER, SANITIZER or NODE_OS to use equivalent preloaded images. The offline containers do not install packages. For native Linux with GCC, make and OpenSSL 3 development headers use make -C vpn check and make -C vpn benchmarks.
+
+```sh
+sh vpn/lab.sh test
+sh vpn/lab.sh asan
+sh vpn/lab.sh tsan
+sh vpn/lab.sh fuzz
+sh vpn/lab.sh stress
+sh vpn/lab.sh bench /tmp/fortis-new-results
+python3 vpn/bench/report.py /tmp/fortis-new-results
+python3 vpn/bench/report.py docs/benchmarks/final
+gzip -dc docs/benchmarks/final/synthetic.csv.gz | python3 vpn/bench/classify.py
+```
+
+On macOS run `sh vpn/tests/macos.sh` after building the node's OpenSSL dependency. Override OPENSSL_ROOT with the source path if necessary. The script expects the adjacent -build directory. This runs the desktop socket, lease and session tests. It creates no platform network extension.
+
+### Linux integration only
+
+Use these commands **only on a disposable Docker test machine**. The wrappers request namespace NET_ADMIN, an isolated network, and, for TUN only, access to the TUN cloning device. Run the wrappers as written. Do not invoke the internal kernel setup script directly. They create transient interfaces named lab1 and lab2, use documentation addresses and remove the containers on exit. Kernel support is required. No physical NIC, host net namespace, persistent route, external peer or public listener is involved.
+
+```sh
+sh vpn/bench/run-kernel.sh > /tmp/kernel.csv
+sh vpn/bench/run-tun.sh > /tmp/tun.csv
+sh vpn/bench/run-tun.sh tcp
+```
+
+## Reusing the interfaces
+
+1. Start with [packet.hpp](include/packet.hpp), [record.hpp](include/record.hpp) and [worker.hpp](include/worker.hpp). These do not require OpenSSL or Linux headers. The codec consumes one session's descriptors and returns the consumed prefix. The receiver validates the complete group before returning borrowed spans. Do not retain views beyond buffer reuse.
+2. Give each worker a unique ID, a trusted capacity, credentials and one owner thread. A transport must provide ready, capacity, write and read. The latter accepts 16 KiB of writable scratch and returns an authenticated span. It owns replay prevention, key lifetime and binding. [session.hpp](include/session.hpp) supplies a lab adapter. Socket ownership must outlive the adapter. Contexts are per worker. Cross-thread handoffs must transfer ownership and cannot share a live session.
+3. Bind the authenticated endpoint to a control-plane-approved source, destination, policy and monotonic deadline. Use only local handles. Dispatch at most one record per ready peer before rotating. Call sweep with a fixed budget during idle turns. Close sessions before destroying sockets. The benchmark does not provide a production event loop.
+4. See [the TCP exercise](bench/tcp.cpp) and [worker tests](tests/worker.cpp). [batch.hpp](include/batch.hpp) is an independent Linux mmsg experiment. The DTLS adapter still performs individual record I/O. The unauthenticated measurement controls are separate binaries without any negotiation or fallback path.
+
+Keep changes isolated. Rerun the relevant checks and append the exact revision, flags, workload, raw measurements, failures and unresolved assumptions to the project records. Do not promote an experiment based on a loopback result.
