@@ -5,3 +5,25 @@
 - Local baseline and architecture decision recorded. Native forwarding and capacity are open.
 - Packet pool, Linux mmsg and EVP trials run. Hardware job queues and native offload comparisons remain open.
 - TUN integration • verified two disposable Linux devices with the same synthetic UDP workload as kernel WireGuard. The lab exclusively uses IPv4. The first run encountered IPv6 discovery and rejected it. Disabled IPv6 on newly created interfaces only inside the disposable namespace. No external routing, NAT or OS modifications.
+
+## Handoff • 13 December 2026
+
+Branch vpn, based on node develop 232b631. Everything under [vpn](vpn/README.md) builds independently. No changes to the node program, Node OS checkout, Flutter app or production configuration. Follow [TASKS](TASKS.md) in order. The [source ledger](docs/research/sources.md) pins external code. See [decisions](DECISIONS.md), [measurements](BENCHMARKS.md) and [risks](RISKS.md).
+
+| Master phases | Evidence and status |
+|---|---|
+| 0–3 • discovery through selection | Local evidence and [decision](docs/architecture/decision-record.md) recorded. Remote hardware, kernel tuning, independent saturation and WAN baseline pending. |
+| 4–7 • packet processing | Fixed pools, vector descriptors, bounded retryable mmsg batches, adaptive drain and isolated cipher measurements exercised. GSO/GRO, crypto job batching and device offloads remain research. |
+| 8–10 • protocol and aggregation | [Draft](docs/protocol/specification.md), C++ codec, OpenSSL datagrams, optional TLS stream, explicit lease binding, generation checks, bounded expiration, one-record fairness, opportunistic aggregation and padding implemented for local tests. Fresh association required on renewal. No independent sign-off. |
+| 11–12 • multicore and forwarding | One owner per worker, separate credential contexts, concurrent churn, connected pairs, kernel WireGuard and bidirectional TUN TCP/UDP exercised in isolation. Existing production policy and NAT left untouched. No public routing, multitenant scheduler or roaming. |
+| 13–14 • advanced networking and clients | Bypass deferred. Linux TUN and macOS native transport tests exist. [Platform plan](docs/deployment/vpn-lab.md) pending implementation and device tests. |
+| 15–16 • assurance and deployment | [Test commands](vpn/README.md), fuzzing, sanitizer runs, stress, preliminary security assessment and rollback plan exist. Multi-day soak, review, staging, sign-off and deployment remain open. |
+| Part XXIV | [Threat model](docs/security/threat-model.md), [privacy evidence](docs/research/privacy.md) and four lab profiles. No proprietary header masking or linkability guarantees. QUIC and device energy need dedicated work. |
+
+## How to continue
+
+Use git status before editing. Keep cold credentials, control-plane access and packet work separate. Do not use test identity material for real users. Pin a fresh revision per experiment, change one variable, preserve unsuccessful measurements and update all five project records. No test result grants production authority.
+
+## Verification at 209180a
+
+Linux test, ASan/UBSan, three TSan runs, 100,000 libFuzzer inputs, native macOS checks, Linux TCP TUN transfer (1 MiB each way), six-mode TUN workload and component suite passed. [Confirmation data](docs/benchmarks/209180a/). Tests include invalid identities, incompatible carrier, malformed stream prefix and split reads. The 80,000-session stress run predates the stream adapter. Kernel WireGuard tests ran separately. No production or customer traffic was used.

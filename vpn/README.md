@@ -14,8 +14,8 @@ sh vpn/lab.sh fuzz
 sh vpn/lab.sh stress
 sh vpn/lab.sh bench /tmp/fortis-new-results
 python3 vpn/bench/report.py /tmp/fortis-new-results
-python3 vpn/bench/report.py docs/benchmarks/final
-gzip -dc docs/benchmarks/final/synthetic.csv.gz | python3 vpn/bench/classify.py
+python3 vpn/bench/report.py docs/benchmarks/209180a
+gzip -dc docs/benchmarks/209180a/synthetic.csv.gz | python3 vpn/bench/classify.py
 ```
 
 On macOS run `sh vpn/tests/macos.sh` after building the node's OpenSSL dependency. Override OPENSSL_ROOT with the source path if necessary. The script expects the adjacent -build directory. This runs the desktop socket, lease and session tests. It creates no platform network extension.
@@ -33,7 +33,7 @@ sh vpn/bench/run-tun.sh tcp
 ## Reusing the interfaces
 
 1. Start with [packet.hpp](include/packet.hpp), [record.hpp](include/record.hpp) and [worker.hpp](include/worker.hpp). These do not require OpenSSL or Linux headers. The codec consumes one session's descriptors and returns the consumed prefix. The receiver validates the complete group before returning borrowed spans. Do not retain views beyond buffer reuse.
-2. Give each worker a unique ID, a trusted capacity, credentials and one owner thread. A transport must provide ready, capacity, write and read. The latter accepts 16 KiB of writable scratch and returns an authenticated span. It owns replay prevention, key lifetime and binding. [session.hpp](include/session.hpp) supplies a lab adapter. Socket ownership must outlive the adapter. Contexts are per worker. Cross-thread handoffs must transfer ownership and cannot share a live session.
+2. Give each worker a unique ID, a trusted capacity, credentials and one owner thread. A transport must provide ready, capacity, write and read. The latter accepts 16 KiB of writable scratch and returns an authenticated span. It owns replay prevention, key lifetime and binding. [session.hpp](include/session.hpp) supplies the datagram adapter. [stream.hpp](include/stream.hpp) provides a mutually authenticated TLS 1.3 carrier. Choose Carrier::stream explicitly for a stream lease. The adapter type must agree with the lease. Socket ownership must outlive the adapter. Contexts are per worker. Cross-thread handoffs must transfer ownership and cannot share a live session.
 3. Bind the authenticated endpoint to a control-plane-approved source, destination, policy and monotonic deadline. Use only local handles. Dispatch at most one record per ready peer before rotating. Call sweep with a fixed budget during idle turns. Close sessions before destroying sockets. The benchmark does not provide a production event loop.
 4. See [the TCP exercise](bench/tcp.cpp) and [worker tests](tests/worker.cpp). [batch.hpp](include/batch.hpp) is an independent Linux mmsg experiment. The DTLS adapter still performs individual record I/O. The unauthenticated measurement controls are separate binaries without any negotiation or fallback path.
 
