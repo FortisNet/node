@@ -46,6 +46,7 @@ void expiry_tests() {
 }
 }  // namespace
 int main() {
+  static_assert(Worker<Endpoint>::slot_bytes <= 48, "per-session metadata budget");
   expiry_tests();
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   Pair link(c, s), replacement(c, s);

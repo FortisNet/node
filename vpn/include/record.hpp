@@ -35,8 +35,8 @@ struct Route {
 
 enum class Carrier { datagram, stream };
 struct Policy {
-  size_t limit;
-  size_t bucket;
+  uint16_t limit;
+  uint16_t bucket;
   bool supported() const { return limit && limit <= max_members && (bucket == 0 || bucket == 128); }
 };
 inline constexpr Policy single{1, 0}, ultra{16, 0}, balanced{4, 0}, enhanced{4, 128};
@@ -55,7 +55,7 @@ inline Encoded encode(const Pool& pool, std::span<const Packet> ready, const Rou
   const size_t capacity = std::min(out.size(), max_plain);
   if (!policy.supported() || capacity < 4) return {};
   size_t used = 4, count = 0;
-  for (auto item : ready.first(std::min(ready.size(), policy.limit))) {
+  for (auto item : ready.first(std::min<size_t>(ready.size(), policy.limit))) {
     auto p = pool.view(item);
     if (2 + p.size() > capacity - used) break;
     if (!route.permits(p)) return {};
