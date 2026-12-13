@@ -292,8 +292,15 @@ void startup_configuration() {
 void signals_and_shutdown_interrupt() {
   InstallShutdownSignals();
   Require(!TakeCertificateReload() && !ShutdownRequested(), "initial signal state");
+  pollfd wake{SignalWakeFd(), POLLIN, 0};
+  Require(wake.fd >= 0 && (fcntl(wake.fd, F_GETFL) & O_NONBLOCK) &&
+          (fcntl(wake.fd, F_GETFD) & FD_CLOEXEC), "nonblocking close-on-exec signal wake");
+  Require(poll(&wake, 1, 0) == 0, "no signal initially pending");
   Require(raise(SIGHUP) == 0 && TakeCertificateReload() && !TakeCertificateReload(), "reload consumed once");
   Require(raise(SIGHUP) == 0 && raise(SIGHUP) == 0 && TakeCertificateReload() && !TakeCertificateReload(), "reload signals coalesce");
+  Require(poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN), "reload wakes idle poll");
+  DrainSignalWake();
+  Require(poll(&wake, 1, 0) == 0, "coalesced notifications drained");
   Certificates certificates; Listener listening;
   Ingress ingress; ingress.listener = listening.fd; ingress.directory = certificates.root.string(); ingress.domain = "localhost"; ingress.ip = "127.0.0.1"; ingress.configuration = certificates.Load();
   const auto initial = ingress.configuration;

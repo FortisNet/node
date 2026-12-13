@@ -642,7 +642,8 @@ void Ingress::ScheduleHandshakes(uint64_t now) {
   }
 }
 
-void Ingress::Reap(uint64_t now) {
+bool Ingress::Reap(uint64_t now) {
+  bool occupied = false;
   for (auto& connection : connections) {
     if (!connection) continue;
     if (connection->phase.load(std::memory_order_acquire) == Phase::Finished) {
@@ -657,12 +658,15 @@ void Ingress::Reap(uint64_t now) {
     if (connection->phase != Phase::Dispatched && now >= connection->deadline) {
       ++expired;
       connection.reset();
-    }
+    } else occupied = true;
   }
+  return occupied;
 }
 
 bool Ingress::Run(AdmissionGate* gate) {
   if (!completions.Open()) return false;
+  constexpr size_t first_client = 5;
+  const int signal_fd = SignalWakeFd();
   while (!ShutdownRequested()) {
     if (gate && !gate->Refresh()) return false;
     if (TakeCertificateReload()) {
@@ -670,14 +674,16 @@ bool Ingress::Run(AdmissionGate* gate) {
       else base::LogError("https", "Certificate reload refused; retaining active generation");
     }
     const uint64_t now = now_ms();
-    Reap(now);
-    ScheduleHandshakes(now);
+    const bool occupied = Reap(now);
+    if (occupied) ScheduleHandshakes(now);
     // The poll set is a member: its size follows the configured limit and it
     // stays off the reactor's stack.
-    sockets.assign(connections.size() + 3, pollfd{});
+    sockets.assign(first_client + (occupied ? connections.size() : 0), pollfd{});
     sockets[0] = {gate ? gate->Listener(listener) : listener, POLLIN, 0};
     sockets[1] = {redirect.get(), POLLIN, 0};
     sockets[2] = {completions.ReadFd(), POLLIN, 0};
+    sockets[3] = {signal_fd, POLLIN, 0};
+    sockets[4] = {gate ? gate->ControlFd() : -1, POLLIN, 0};
     if (now >= next_summary) {
       base::LogInfo("https",
                     "Ingress totals accepted=%llu rejected=%llu handshake_failed=%llu expired=%llu refused=%llu",
@@ -687,19 +693,29 @@ bool Ingress::Run(AdmissionGate* gate) {
       next_summary = now + 60000;
     }
     bool buffered_input = false;
-    for (size_t i = 0; i < connections.size(); ++i) {
+    const size_t polled_clients = sockets.size() - first_client;
+    for (size_t i = 0; i < polled_clients; ++i) {
       auto& connection = connections[i];
-      sockets[i + 3].fd = -1;
+      sockets[i + first_client].fd = -1;
       if (!connection) continue;
       if (connection->phase == Phase::Dispatched) continue;
       if (connection->phase != Phase::QueuedHandshake) {
-        sockets[i + 3] = {connection->fd, connection->events, 0};
+        sockets[i + first_client] = {connection->fd, connection->events, 0};
         buffered_input = buffered_input || (connection->phase == Phase::Reading && connection->HasBufferedInput());
       }
     }
-    const int ready = poll(sockets.data(), sockets.size(), buffered_input ? 0 : 10);
+    // With no client deadlines, only listener and control events need
+    // immediate attention. Keep the short fallback if pipe creation failed.
+    const int timeout_ms = !occupied && signal_fd >= 0 ? 100 : 10;
+    const int ready = poll(sockets.data(), sockets.size(), buffered_input ? 0 : timeout_ms);
     if (ShutdownRequested()) break;
-    if (ready < 0 && errno != EINTR) return false;
+    if (ready < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (sockets[3].revents & POLLIN) DrainSignalWake();
+    // Refresh may replace the probe listener. Discard the old poll mapping.
+    if (sockets[4].revents) continue;
     if (sockets[0].revents & (POLLERR | POLLNVAL)) return false;
     if (sockets[2].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
     if (sockets[2].revents & POLLIN) {
@@ -712,13 +728,13 @@ bool Ingress::Run(AdmissionGate* gate) {
     if (sockets[0].revents & POLLIN) Accept(sockets[0].fd, true);
     if (!ShutdownRequested() && (sockets[1].revents & POLLIN)) Accept(redirect.get(), false);
     size_t handshake_steps = 0;
-    for (size_t i = 0; i < connections.size() && !ShutdownRequested(); ++i) {
+    for (size_t i = 0; i < polled_clients && !ShutdownRequested(); ++i) {
       auto& connection = connections[i];
       if (!connection || connection->phase == Phase::QueuedHandshake || connection->phase == Phase::Dispatched ||
           connection->phase == Phase::Finished)
         continue;
       // Try pending decrypted/retained bytes even without a socket event.
-      if (!sockets[i + 3].revents && !connection->HasBufferedInput()) continue;
+      if (!sockets[i + first_client].revents && !connection->HasBufferedInput()) continue;
       const bool handshake = connection->phase == Phase::Handshake;
       Advance(*connection);
       // A handshake step can cost milliseconds of private-key work, and a

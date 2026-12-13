@@ -188,7 +188,7 @@ struct Ingress {
     uint64_t updated = 0;
   };
   std::vector<Rate> rates = std::vector<Rate>(kConnections * kRateEntriesPerConnection);
-  std::vector<pollfd> sockets;  // Reactor-only poll set, one per connection plus three.
+  std::vector<pollfd> sockets;  // Reactor-only poll set, control descriptors followed by connection slots.
   uint64_t accepted = 0;
   uint64_t rejected = 0;
   uint64_t handshake_failures = 0;
@@ -210,7 +210,7 @@ struct Ingress {
   void Advance(Connection& connection);
   void Accept(int server, bool encrypted);
   void ScheduleHandshakes(uint64_t now);
-  void Reap(uint64_t now);
+  bool Reap(uint64_t now);  // True if any connection remains.
   bool Run(AdmissionGate* gate = nullptr);
 };
 

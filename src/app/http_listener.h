@@ -35,6 +35,7 @@ class AdmissionGate {
  public:
   bool Open();
   bool Refresh();
+  int ControlFd() const { return control_.get(); }
   int Listener(int public_listener) const { return probe_.get() >= 0 ? probe_.get() : public_listener; }
 
  private:
