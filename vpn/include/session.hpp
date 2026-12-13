@@ -1,5 +1,6 @@
 #pragma once
 #include "loopback.hpp"
+#include "cipher_policy.hpp"
 #include "fortiswire.hpp"
 #include "record.hpp"
 #include <openssl/err.h>
@@ -11,15 +12,6 @@
 #include <string>
 
 namespace vpn::lab {
-enum class Suite { aes128, aes256, chacha };
-inline const char* name(Suite s) {
-  switch (s) {
-    case Suite::aes128: return "ECDHE-ECDSA-AES128-GCM-SHA256";
-    case Suite::aes256: return "ECDHE-ECDSA-AES256-GCM-SHA384";
-    case Suite::chacha: return "ECDHE-ECDSA-CHACHA20-POLY1305";
-  }
-  throw std::invalid_argument("unknown suite");
-}
 inline void verify_peers(SSL_CTX* ctx, const std::string& role, const char* ca = "ca.pem") {
   require(SSL_CTX_load_verify_locations(ctx, ca, nullptr) == 1 &&
               SSL_CTX_use_certificate_file(ctx, (role + ".pem").c_str(), SSL_FILETYPE_PEM) == 1 &&
@@ -32,24 +24,39 @@ inline void verify_peers(SSL_CTX* ctx, const std::string& role, const char* ca =
 }
 enum class BufferMode { library, compact };
 class Credentials {
+  Suite policy_;
   BufferMode mode_;
   fortiswire::Profile profile_;
   std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_{SSL_CTX_new(DTLS_method()), SSL_CTX_free};
 
  public:
   Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact,
-              fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem") : mode_(mode), profile_(profile) {
+              fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem") : policy_(suite), mode_(mode), profile_(profile) {
     auto* ctx = ctx_.get();
     require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_cipher_list(ctx, name(suite)) == 1,
             "datagram suite");
+    // OpenSSL accepts a list when only one entry is recognized. A dual-suite
+    // build must support both choices, including software-only peers.
+    if (suite == Suite::aes_preferred) {
+      auto* configured = SSL_CTX_get_ciphers(ctx);
+      bool aes = false, chacha = false;
+      for (int i = 0; i < sk_SSL_CIPHER_num(configured); ++i) {
+        std::string_view cipher = SSL_CIPHER_get_name(sk_SSL_CIPHER_value(configured, i));
+        aes |= cipher == name(Suite::aes128);
+        chacha |= cipher == name(Suite::chacha);
+      }
+      require(aes && chacha, "incomplete DTLS cipher policy");
+      SSL_CTX_set_options(ctx, SSL_OP_CIPHER_SERVER_PREFERENCE);
+    }
     // Local write cap only. Keep the full receive path for oversize rejection.
     if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
     verify_peers(ctx, role, ca);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
   fortiswire::Profile profile() const { return profile_; }
+  Suite policy() const { return policy_; }
   BufferMode mode() const { return mode_; }
   SSL* create() const { return SSL_new(ctx_.get()); }
 };
@@ -84,6 +91,7 @@ class Endpoint {
   std::optional<Socket> owned_;
   std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;
   Lifetime lifetime_;
+  Suite policy_;
   BufferMode mode_;
   fortiswire::Profile profile_;
   bool retired_ = false;
@@ -98,7 +106,7 @@ class Endpoint {
  public:
   static constexpr Carrier carrier = Carrier::datagram;
   Endpoint(const Credentials& credentials, const Socket& socket, bool server)
-      : ssl_(credentials.create(), SSL_free), mode_(credentials.mode()), profile_(credentials.profile()) {
+      : ssl_(credentials.create(), SSL_free), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
     auto* ssl = ssl_.get();
     sockaddr_in addr{};
     socklen_t len = sizeof(addr);
@@ -116,6 +124,9 @@ class Endpoint {
     return ssl_ && selected_ && !retired_ && lifetime_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
            SSL_get_verify_result(ssl_.get()) == X509_V_OK;
   }
+  std::string_view negotiated_suite() const {
+    return ready() ? SSL_get_cipher_name(ssl_.get()) : std::string_view{};
+  }
   bool step() {
     if (!ssl_ || retired_) return false;
     if (ready()) return true;
@@ -123,7 +134,7 @@ class Endpoint {
     int n = SSL_do_handshake(ssl_.get());
     if (n != 1) return retry(n);
     // OpenSSL can complete a handshake without ALPN when the peer omits it.
-    if (!fortiswire::negotiated(ssl_.get(), profile_)) {
+    if (!fortiswire::negotiated(ssl_.get(), profile_) || !allows(policy_, SSL_get_cipher_name(ssl_.get()))) {
       retired_ = true;
       return false;
     }

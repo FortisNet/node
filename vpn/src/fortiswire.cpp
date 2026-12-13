@@ -62,7 +62,7 @@ void run(bool server, Processing policy) {
   validate_fds(server);
   auto socket = Socket::from_local(udp);
   close(udp);
-  Credentials credentials(server ? "server" : "client", Suite::aes128);
+  Credentials credentials(server ? "server" : "client", device_suites());
   PeerCertificate expected(server ? "client.pem" : "server.pem");
   auto ep = std::make_unique<Endpoint>(credentials, socket, server);
   handshake(*ep, socket.fd());
@@ -195,6 +195,7 @@ void run(bool server, Processing policy) {
 }  // namespace
 int main(int argc, char** argv) {
   try {
+    if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
       std::puts("FortisWire lab v1 (fortiswire/1)");
       return 0;

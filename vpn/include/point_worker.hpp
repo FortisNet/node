@@ -96,7 +96,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   Assignment assignment(server, server && !pooled ? 1 : slot);
   const auto profile = internet ? fortiswire::Profile::internet : pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
   const auto& prefix = supervisor.directory;
-  Credentials credentials(prefix + (server ? "server" : "client"), Suite::aes128, BufferMode::compact, profile,
+  Credentials credentials(prefix + (server ? "server" : "client"), device_suites(), BufferMode::compact, profile,
                           (prefix + "ca.pem").c_str());
   std::optional<PeerCertificate> expected;
   if (!pinned) pinned = &expected.emplace((prefix + (server ? "client.pem" : "server.pem")).c_str());

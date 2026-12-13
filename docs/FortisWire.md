@@ -9,7 +9,7 @@ FortisWire carries IP packets between authenticated peers over UDP. The C++ work
 | If you want to understand… | Start here | What runs |
 |---|---|---|
 | CPU, throughput, bytes and RAM | [Performance](#performance-against-native-wireguard) | Two supervised workers on a Linux VM |
-| Encryption and hardware choices | [Cipher selection](#cipher-selection) | AES-128-GCM today, other suites in the lab |
+| Encryption and hardware choices | [Cipher selection](#cipher-selection) | AES-128-GCM or ChaCha20-Poly1305 based on both devices |
 | Kernel and driver requirements | [Linux packet path](#4-linux-packet-path) | TUN, UDP, optional segmentation and gateway forwarding |
 | A private client tunnel | [Point profile](#private-point-profile) and [device slots](#pooled-point-profile) | Pinned peers with private addresses |
 | The Flutter internet test | [IPv4 exit](#isolated-ipv4-internet-exit) and [Android](#android-embedded-test-client) | One inner packet per encrypted record |
@@ -37,9 +37,46 @@ Sections 1–8 describe the [supervised worker](../vpn/src/fortiswire.cpp). The 
 
 ## Cipher selection
 
-**Keep AES-128-GCM on the tested hosts.** With normal acceleration it processed mixed records 2.29× as fast as ChaCha20-Poly1305 on the London Node OS droplet and 2.62× as fast on ARM. Restricting OpenSSL's CPU features reversed the result. ChaCha was 2.69× and 4.63× faster respectively, making it a candidate for devices without accelerated AES. See the [cipher measurements and security constraints](benchmarks/recheck/ciphers.md).
+**FortisWire uses AES-128-GCM when both endpoints report hardware acceleration for AES and GCM authentication. If either endpoint lacks one of those features, or its hardware cannot be identified, the connection uses ChaCha20-Poly1305.** This applies to new DTLS sessions between updated peers in supervised, point, pool and internet-exit mode, including the Android debug client.
 
-The published throughput comparison includes all forwarding costs and uses the supervised worker. A primitive benchmark isolates authenticated encryption and decryption. A speedup in one component does not multiply total tunnel speed by the same factor.
+| Client | Server | Negotiated cipher |
+|---|---|---|
+| Accelerated | Accelerated | AES-128-GCM |
+| Accelerated | Missing or unknown | ChaCha20-Poly1305 |
+| Missing or unknown | Accelerated | ChaCha20-Poly1305 |
+| Missing or unknown | Missing or unknown | ChaCha20-Poly1305 |
+
+### How hardware support is detected
+
+The [hardware check](../vpn/include/cipher_policy.hpp) runs locally when a worker creates its credentials. It checks two instructions because GCM uses AES for encryption and polynomial multiplication for its GHASH authenticator. AES support alone does not qualify. There is no CPU model database, startup speed test or per-packet probe.
+
+| Platform | Runtime check | Both must be present |
+|---|---|---|
+| x86 and x86-64, including Node OS | [CPUID](https://www.felixcloutier.com/x86/cpuid) leaf 1, ECX | Bit 25 for AES-NI and bit 1 for PCLMULQDQ |
+| ARM64 Linux and Android | [Linux auxiliary vector](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) via `getauxval(AT_HWCAP)` | `HWCAP_AES` and `HWCAP_PMULL` |
+| Apple silicon | `sysctlbyname` | `hw.optional.arm.FEAT_AES` and `hw.optional.arm.FEAT_PMULL` both equal 1 |
+
+Virtual machines use the features visible to the guest. These checks indicate instruction availability. They cannot guarantee that a particular OpenSSL provider uses those instructions or that AES is fastest for every workload. Changing OpenSSL's benchmark capability masks does not change the operating system probe.
+
+To inspect a built worker without opening a socket, loading keys or changing routes, run any of the following in the package directory.
+
+```sh
+./fortis-link --cipher-info
+./fortiswired --cipher-info
+./fortiswire --cipher-info
+```
+
+The command shows the detection source, both feature results and the **local** suite list in preference order. It cannot predict a remote peer's capabilities. After a successful handshake, [Endpoint::negotiated_suite()](../vpn/include/session.hpp) reports the actual suite.
+
+### How the peers agree
+
+Accelerated peers enable `ECDHE-ECDSA-AES128-GCM-SHA256` first and `ECDHE-ECDSA-CHACHA20-POLY1305` second. Other peers enable only [ChaCha20-Poly1305](https://www.rfc-editor.org/rfc/rfc7905.html#section-2). The server selects its first mutually supported suite during the normal DTLS 1.2 handshake. No custom capability message is sent. The visible suite list can reveal a device's preference.
+
+The [session code](../vpn/include/session.hpp) checks that the dual-suite configuration includes both names because [OpenSSL can ignore unknown entries](https://docs.openssl.org/3.5/man3/SSL_CTX_set_cipher_list/). It validates the negotiated suite and ALPN before admission. Both suites keep mutual certificates, pinning, forward secrecy, full authentication tags and DTLS replay protection. The suite remains fixed throughout the session. Changing it requires fresh admission. AES-256-GCM stays confined to experiments. The separate TLS 1.3 stream experiment is unchanged.
+
+**Upgrade both ends together.** An older AES-only binary can still talk to an accelerated peer. It cannot connect to a ChaCha-only peer. Without a common suite, setup fails without retrying under a different policy.
+
+The [handshake tests](../vpn/tests/transport.cpp) cover all four combinations across all four DTLS profiles. The [primitive measurements](benchmarks/recheck/ciphers.md) and [worker measurements](benchmarks/point/memory.md) explain the performance tradeoff. With ARM CPU features restricted in the lab, ChaCha reduced combined worker CPU by 24–30%. The [qualification report](benchmarks/hardware/README.md) records two narrow duplex throughput misses. Physical phone battery use and sustained cross-host performance remain unverified.
 
 ### Supporting references
 
@@ -66,7 +103,7 @@ Local destination lookup returns a generation-bound handle. The worker checks th
 ## 2. Admission and lifetime
 
 1. Each role loads `ca.pem`, its role certificate and key, and an independently provisioned exact peer certificate. The [fixture](../vpn/tests/credentials.sh) makes disposable ECDSA P-256 identities. The expected peer name is `server.test` or `client.test`.
-2. The [endpoint](../vpn/include/session.hpp) uses DTLS 1.2 with mutual X.509 authentication. The packaged executable fixes `ECDHE-ECDSA-AES128-GCM-SHA256`. Other suites exist for experiments. The executable does not negotiate performance modes by changing suites. Ticket use, session caching and renegotiation are disabled.
+2. The [endpoint](../vpn/include/session.hpp) uses DTLS 1.2 with mutual X.509 authentication. The [hardware policy](#cipher-selection) controls the two approved suites. The executable does not negotiate performance modes by changing suites. Ticket use, session caching and renegotiation are disabled.
 3. [ALPN](../vpn/include/fortiswire.hpp) carries the single 12-byte ASCII identifier `fortiswire/1` with a one-byte length of 0x0c. Both roles check the result. Missing, additional or incompatible offers fail setup. OpenSSL schedules handshake retransmissions. The worker allows up to 64 steps within four seconds.
 4. After chain, name and protocol checks, the worker compares the peer certificate to its local pin. Each worker sends one ASCII R on the private channel. The supervisor waits for all roles to be ready before granting activation. A peer with the right name and a different certificate fails this test.
 5. Each worker waits up to four seconds. The local [activation command](../vpn/include/activation.hpp) is ASCII G alone or G followed by an eight-byte signed native-endian steady-clock expiry in nanoseconds. This optional field is private to processes on the same host and ABI. An expired, malformed or oversized grant is rejected. A dated grant can shorten the four-minute local lease. No control bytes are sent to the DTLS peer.
@@ -173,7 +210,7 @@ The [automatic processing report](benchmarks/adaptive/README.md) includes raw re
 
 ## 8. Release boundary
 
-The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental and cipher choice remains fixed. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
+The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental. The cipher is selected at handshake. Prioritise the observed one-queue duplex and tail-latency regressions before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
 
 ## Private point profile
 
@@ -181,7 +218,7 @@ The [private link lab](../vpn/point/README.md) uses [fortis-link](../vpn/src/lin
 
 ### Authentication and approval
 
-A supervisor supplies a nonblocking packet descriptor. The client knows the server address and port. The Linux supervisor accepts the configured client address, selects its source port on each new connection and passes the connected UDP socket to a child. Only one client can be active. Each role directory contains its own key, both leaf certificates and the trusted CA. The worker binds and connects its UDP socket, performs mutual DTLS 1.2 with ECDHE-ECDSA-AES128-GCM-SHA256, verifies the opposite role and checks the exact certificate pin. The handshake has a six-second deadline. There is no user-key enrollment or test-key exception in this path.
+A supervisor supplies a nonblocking packet descriptor. The client knows the server address and port. The Linux supervisor accepts the configured client address, selects its source port on each new connection and passes the connected UDP socket to a child. Only one client can be active. Each role directory contains its own key, both leaf certificates and the trusted CA. The worker binds and connects its UDP socket, performs mutual DTLS 1.2 with [hardware-aware cipher selection](#cipher-selection), verifies the opposite role and checks the exact certificate pin. The handshake has a six-second deadline. There is no user-key enrollment or test-key exception in this path.
 
 [PointState](../vpn/include/point_state.hpp) uses a seven-byte encrypted application control record. Multi-byte fields use network byte order.
 

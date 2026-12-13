@@ -15,6 +15,7 @@ void run(bool server, const sockaddr_in& local, const sockaddr_in& remote, int p
 int main(int argc, char** argv) {
   std::signal(SIGPIPE, SIG_IGN);
   try {
+    if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
     const bool internet = argc == 7 && !std::strcmp(argv[1], "exit-client");
     const bool pooled = internet || (argc == 7 && !std::strcmp(argv[1], "pool-client"));
     require(argc == 7 && (pooled || !std::strcmp(argv[1], "client") || !std::strcmp(argv[1], "server")), "role and endpoints");

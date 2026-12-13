@@ -36,7 +36,7 @@ Stack RSS measures the resident pages of the main thread's stack in each process
 | [Normal, repeat](repeat/native.csv) | 294.11 | 300.96 | +2.3% |
 | [NEON only, repeat](repeat/neon.csv) | 407.24 | 310.40 | −23.8% |
 
-The [earlier native comparison](initial/native.csv) and [repeat](initial/repeat/native.csv) also disagreed on the fastest suite by CPU. Restricting OpenSSL to NEON on the same processor gave ChaCha20-Poly1305 a [26%](initial/neon.csv) and [23%](initial/repeat/neon.csv) reduction in combined worker CPU. These are whole worker measurements with an artificial feature mask. The [primitive tests](../recheck/ciphers.md) isolate cryptographic cost. Keep AES-128-GCM as the only packaged suite pending tests with physical devices and separate hosts.
+The [earlier native comparison](initial/native.csv) and [repeat](initial/repeat/native.csv) also disagreed on the fastest suite by CPU. Restricting OpenSSL to NEON on the same processor gave ChaCha20-Poly1305 a [26%](initial/neon.csv) and [23%](initial/repeat/neon.csv) reduction in combined worker CPU. These are whole worker measurements with an artificial feature mask. The [primitive tests](../recheck/ciphers.md) isolate cryptographic cost. The [current DTLS policy](../../FortisWire.md#cipher-selection) uses both suites. The benchmark pins each cipher separately for comparison.
 
 ## How to read and reproduce the trials
 
@@ -44,7 +44,7 @@ The [driver](../../../vpn/point/memory_check.py) starts two fresh workers with d
 
 Each value is the median of six trials per build with alternating order. Pair time includes both adapter sends and both receives. It is not an internet round trip. CPU counts user and system time of both children from startup through cleanup, including authentication and warm-up. The Python driver is excluded from CPU. Stack RSS comes from the stack mapping in /proc/PID/smaps after traffic. The lab uses neither TUN nor public traffic for these measurements.
 
-From the node repository with the [offline builder](../../../vpn/README.md), the verified OpenSSL archive, baseline Git history and Python 3.10 or later, run on native Linux ARM64. Choose an available CPU index or omit POINT_TEST_CPU for normal scheduling alone. The [runner](../../../vpn/point/run-memory.sh) creates the ChaCha-only variant inside its disposable container. It never installs a binary.
+From the node repository with the [offline builder](../../../vpn/README.md), the verified OpenSSL archive, baseline Git history and Python 3.10 or later, run on native Linux ARM64. Choose an available CPU index or omit POINT_TEST_CPU for normal scheduling alone. The [runner](../../../vpn/point/run-memory.sh) creates fixed-suite variants inside its disposable container. It never installs a binary.
 
 ```sh
 POINT_TEST_CPU=2 sh vpn/point/run-memory.sh /tmp/point-new

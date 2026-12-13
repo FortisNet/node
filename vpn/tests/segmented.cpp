@@ -157,13 +157,15 @@ void exercise(Credentials& c, Credentials& s, SegmentedIo::Sender sender) {
 }
 }  // namespace
 int main() {
-  Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   transitions();
-  switching(c, s);
-  mixed_after_promotion(c, s);
   metadata();
-  failures(c, s);
-  loss(c, s);
-  exercise(c, s, ::sendmsg);
-  exercise(c, s, unsupported);
+  for (auto suite : {Suite::aes128, Suite::chacha}) {
+    Credentials c("client", suite), s("server", Suite::aes_preferred);
+    switching(c, s);
+    mixed_after_promotion(c, s);
+    failures(c, s);
+    loss(c, s);
+    exercise(c, s, ::sendmsg);
+    exercise(c, s, unsupported);
+  }
 }

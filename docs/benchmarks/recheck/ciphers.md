@@ -2,7 +2,7 @@
 
 **Keep AES-128-GCM on both tested machines.** It won at every tested record size with normal CPU features. ChaCha20-Poly1305 is worth testing on devices without fast AES and polynomial multiplication. Switching the entire fleet would slow down the two machines measured here.
 
-[VPN comparison](README.md) · [All sizes and ratios](cipher-summary.csv) · [Benchmark source](../../../vpn/bench/crypto.cpp) · [Suite definitions](../../../vpn/include/session.hpp)
+[VPN comparison](README.md) · [All sizes and ratios](cipher-summary.csv) · [Benchmark source](../../../vpn/bench/crypto.cpp) · [Suite definitions](../../../vpn/include/cipher_policy.hpp)
 
 ## What the hardware changes
 
@@ -23,9 +23,9 @@ The [point worker experiment](../point/memory.md) also compares both suites with
 
 ## Security and deployment decision
 
-The packaged profile pins `ECDHE-ECDSA-AES128-GCM-SHA256`. This suite is among the [IETF recommendations for TLS 1.2](https://datatracker.ietf.org/doc/html/rfc9325#section-4.2). The lab's `ECDHE-ECDSA-CHACHA20-POLY1305` is a standardized [DTLS 1.2 alternative](https://datatracker.ietf.org/doc/html/rfc7905#section-2). It preserves ECDHE key exchange and ECDSA authentication. Both options supply authenticated encryption with a full 128-bit tag. [ChaCha20-Poly1305](https://datatracker.ietf.org/doc/html/rfc8439#section-2.8) uses a 256-bit key and 96-bit nonce. The two constructions have different usage bounds. Key length alone does not establish the strength of the entire connection.
+The [hardware-aware policy](../../FortisWire.md#cipher-selection) prefers `ECDHE-ECDSA-AES128-GCM-SHA256`. This suite is among the [IETF recommendations for TLS 1.2](https://datatracker.ietf.org/doc/html/rfc9325#section-4.2). The second approved suite `ECDHE-ECDSA-CHACHA20-POLY1305` is a standardized [DTLS 1.2 alternative](https://datatracker.ietf.org/doc/html/rfc7905#section-2). It preserves ECDHE key exchange and ECDSA authentication. Both options supply authenticated encryption with a full 128-bit tag. [ChaCha20-Poly1305](https://datatracker.ietf.org/doc/html/rfc8439#section-2.8) uses a 256-bit key and 96-bit nonce. The two constructions have different usage bounds. Key length alone does not establish the strength of the entire connection.
 
-Before enabling a second profile, measure both endpoints together on a real device with limited AES acceleration. Compare throughput, CPU, battery and p99 latency at the same delivery rate. Require explicit suite approval at both ends, test rejection of unapproved suites and verify certificate checks, replay protection and key renewal. Keep nonce management in DTLS and retain full tags. The capability masks below belong only in lab processes.
+Before production deployment, measure both endpoints together on a real device with limited AES acceleration. Compare throughput, CPU, battery and p99 latency at the same delivery rate. Require explicit suite approval at both ends, test rejection of unapproved suites and verify certificate checks, replay protection and key renewal. Keep nonce management in DTLS and retain full tags. The capability masks below belong only in lab processes.
 
 ## Method and reproduction
 

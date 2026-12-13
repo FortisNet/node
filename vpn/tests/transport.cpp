@@ -7,6 +7,53 @@
 using namespace vpn;
 using namespace vpn::lab;
 namespace {
+void cipher_policy_tests(Bytes payload) {
+  using fortiswire::Profile;
+  static_assert(x86_gcm_hardware(0x02000002).accelerated());
+  static_assert(!x86_gcm_hardware(0x02000000).accelerated());
+  static_assert(!x86_gcm_hardware(0x00000002).accelerated());
+  static_assert(!x86_gcm_hardware(0xfdfffffd).accelerated());
+  for (bool known : {false, true})
+    for (bool aes : {false, true})
+      for (bool multiply : {false, true})
+        require(device_suites({aes, multiply, known}) ==
+                    (known && aes && multiply ? Suite::aes_preferred : Suite::chacha), "feature policy");
+  require(!allows(Suite::aes_preferred, name(Suite::aes256)) &&
+              !allows(Suite::aes_preferred, "unapproved") && !allows(Suite::chacha, name(Suite::aes128)),
+          "cipher allowlist");
+  std::array<Byte, 16384> scratch{};
+  for (auto profile : {Profile::supervised, Profile::point, Profile::pool, Profile::internet}) {
+    for (bool client_fast : {false, true}) {
+      for (bool server_fast : {false, true}) {
+        Credentials client("client", device_suites({client_fast, client_fast, true}), BufferMode::compact, profile);
+        Credentials server("server", device_suites({server_fast, server_fast, true}), BufferMode::compact, profile);
+        Pair pair(client, server);
+        auto expected = name(client_fast && server_fast ? Suite::aes128 : Suite::chacha);
+        require(pair.client.negotiated_suite().empty() && pair.establish() &&
+                    pair.client.negotiated_suite() == expected && pair.server.negotiated_suite() == expected,
+                "DTLS cipher matrix");
+        require(pair.client.write(payload) && pair.link.b.readable(100) &&
+                    std::ranges::equal(pair.server.read(scratch), payload) &&
+                    pair.server.write(payload) && pair.link.a.readable(100) &&
+                    std::ranges::equal(pair.client.read(scratch), payload), "bidirectional DTLS record");
+      }
+    }
+  }
+  Credentials local("client", device_suites()), peer("server", device_suites());
+  Pair native(local, peer);
+  require(native.establish() && native.client.negotiated_suite() ==
+              name(detect_gcm_hardware().accelerated() ? Suite::aes128 : Suite::chacha), "host preference");
+  Credentials accelerated("client", Suite::aes_preferred), fixed("server", Suite::aes256);
+  require(!Pair(accelerated, fixed).establish(), "lab AES-256 rejected");
+  Credentials software("server", Suite::chacha), legacy("client", Suite::aes128);
+  require(!Pair(legacy, software).establish(), "no AES retry for software profile");
+  Credentials fast_server("server", Suite::aes_preferred);
+  Pair aes(accelerated, fast_server), chacha(accelerated, software);
+  require(aes.establish() && chacha.establish() && !aes.client.same_association(chacha.client),
+          "suite changes require fresh admission");
+  std::printf("16 DTLS policy combinations passed, local suite %s\n", native.client.negotiated_suite().data());
+}
+
 void exit_tests() {
   using namespace vpn::point;
   Pool packets;
@@ -168,6 +215,7 @@ int main() {
   Buffer record{};
   auto size = encode(pool, q, forward, single, record).length;
   auto payload = Bytes(record).first(size);
+  cipher_policy_tests(payload);
   for (auto suite : {Suite::aes128, Suite::aes256, Suite::chacha}) {
     Credentials client("client", suite), server("server", suite), outsider("outsider", suite);
     if (suite == Suite::aes128) {

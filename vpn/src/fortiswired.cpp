@@ -210,6 +210,7 @@ void pool(std::vector<Device>& devices) {
 
 int main(int argc, char** argv) {
   try {
+    if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
     auto lab = std::getenv("FORTIS_DISPOSABLE_LAB");
     const bool internet = argc >= 5 && !std::strcmp(argv[1], "--exit");
     const bool pooled = internet || (argc >= 5 && !std::strcmp(argv[1], "--pool"));

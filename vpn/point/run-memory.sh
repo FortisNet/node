@@ -27,11 +27,13 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
     src=/lab
     if test "$build" = before; then src=/tmp/vpn; fi
     mkdir "/tmp/$build"
-    if test "$build" = chacha; then
+    if test "$build" != before; then
       # Test-only header override in the disposable container.
-      sed "s/Suite::aes128, BufferMode::compact/Suite::chacha, BufferMode::compact/" \
-        /lab/include/point_worker.hpp >/tmp/chacha/point_worker.hpp
-      grep -q "Suite::chacha, BufferMode::compact" /tmp/chacha/point_worker.hpp
+      suite=aes128
+      if test "$build" = chacha; then suite=chacha; fi
+      sed "s/device_suites(), BufferMode::compact/Suite::$suite, BufferMode::compact/" \
+        /lab/include/point_worker.hpp >"/tmp/$build/point_worker.hpp"
+      grep -q "Suite::$suite, BufferMode::compact" "/tmp/$build/point_worker.hpp"
     fi
     g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -fstack-usage \
       -I/tmp/$build -I"$src/include" -Iinclude "$src/src/link.cpp" -L. -lssl -lcrypto -o "/tmp/$build/fortis-link"
