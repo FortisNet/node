@@ -1,0 +1,19 @@
+# Staging, clients and rollback
+
+## Gates
+
+1. Review the [threat model](../security/threat-model.md), wire format, licence inventory and lab code independently. Require implementation and cryptographic sign-off on identity binding, transcript negotiation, algorithm limits, certificate revocation, replay and authenticated transitions. Analyse privacy leakage and hostile client resource use. Block exposure of the lab credentials, test controls and raw relay.
+2. Obtain a named disposable server, generators, dedicated NICs or virtual links, permission for test traffic and approved load ceilings. Record kernel and image digests, CPU flags, NUMA, CPU frequency, queue maps, offloads, NIC/provider limits, MTU and link baseline. Isolate test and management networks, reserve out-of-band recovery and capture a tested image rollback. Do not send production traffic.
+3. Keep existing device auth, attestation, rate gates, entitlement and operator approval. Independently validate revocation propagation, expiry on monotonic clocks and termination on control-plane failure. Map verified credentials to assigned addresses. No unauthenticated peer allocation. Apply default deny and tenant isolation before routing. Test host firewall and kernel NAT with mock destinations only. The current lab does not implement a public exit.
+4. Measure generators separately from the endpoints. Compare stock and tuned WireGuard, ESP, the prototype and a reviewed alternative transport. Repeat 64–1,400-byte sizes and mixed TCP/UDP. Test upload, download and duplex, 1/10/100/1,000/10,000 active when sustainable. Sweep loss, burst loss, jitter, duplicates, corruption, reordering, PMTU changes, reconnect and overload. Run a multi-day soak. Record tail latency, drops, CPU including IRQ/kernel workers, cycles, IPC, queue depth, RSS, socket/slab memory, NIC counters and power at equal offered load. Publish failures and confidence intervals.
+5. Gate any rollout on approved service thresholds, device energy budgets and explicit approval. Do not automate deployment from this branch.
+
+## Client responsibilities
+
+- Linux has a transient TUN integration harness. macOS has a native loopback test using the same C++ library. Neither is an installed client. Existing WireGuard configurations cannot speak v1.
+- For macOS and iOS, keep key custody and traffic policy in the entitled Network Extension. Test sleep, reconnect, captive portal, DNS, route exceptions and extension memory. For Android, use VpnService and a protected transport socket. Test always-on, metering, Doze and key invalidation. Windows needs an independently reviewed tunnel adapter, service lifetime and firewall design. Linux needs a least-privilege service and tested route teardown.
+- Keep Flutter as control UI. Offer explicit capability negotiation, enrollment, connect, revoke, status and expiry events. Keep private keys in platform custody. Do not switch DNS, routes or kill-switch policy before authenticated readiness. Test IPv6 and DNS leak prevention, split versus full tunnel, consent and rollback. The existing offline UI is unchanged.
+
+## Stop and recover
+
+Monitor aggregate counters for handshake failures, auth denials, unexpected destinations, replay rejection, lease age, queue pressure, drops, p99, memory growth and CPU. Avoid logging payloads, keys, addresses or persistent identifying labels. Stop immediately for unauthorised delivery, replay acceptance, leak, failed revocation or an unexplained crash. Pause for agreed service regressions. Remove the experimental endpoint from discovery, stop new enrollment, drain or terminate associations, revoke test credentials, restore the known-good image and verify firewall, DNS, routing and native WireGuard with a test account. Fallback requires an explicitly authorised WireGuard profile. Otherwise remain disconnected with traffic protection active. Practice the rollback before any customer pilot.
