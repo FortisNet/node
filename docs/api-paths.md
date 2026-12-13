@@ -80,11 +80,6 @@ The core device routes are `POST /api/v1/devices` and the `/challenge`,
 the nine service switches. Health and metrics retain `/healthz` and
 `/metrics`. The former crash-report POST routes return HTTP 404.
 
-On a configured Linux Node OS host, `POST /api/v1/wireguard/peers` lets
-an authorized device claim a lease for its public key. The node applies
-enrollment policy. Node OS manages the tunnel, stored leases, and traffic
-limits. [WireGuard enrollment and lease lifecycle](native-runtime.md#optional-wireguard-enrollment)
-
 The [base OpenAPI contract](../contracts/openapi.base.yaml),
 [native OpenAPI contract](../openapi.native.yaml), and
 [protobuf schemas](../proto/schema/) describe the available interfaces.

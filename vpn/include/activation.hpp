@@ -7,6 +7,10 @@
 namespace vpn::lab {
 // Private SOCK_SEQPACKET contract. Both processes share the same clock and ABI.
 using Steady = std::chrono::steady_clock;
+struct DrainReport {
+  uint64_t sent, delivered;
+  bool matches(DrainReport peer) const { return sent == peer.delivered && delivered == peer.sent; }
+};
 using Grant = std::array<char, 1 + sizeof(int64_t)>;
 inline Grant grant(Steady::time_point expiry) {
   Grant result{'G'};

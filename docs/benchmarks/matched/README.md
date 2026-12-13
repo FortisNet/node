@@ -4,7 +4,7 @@
 
 [Interactive comparison](comparison.html) · [Method and reproduction](method.md) · [Trial medians and ranges](summary.csv) · [Raw measurements](raw.csv)
 
-Fortis Balanced led the burst workloads. Native WireGuard used less measured container memory. The benefit was largest with many small packets available at once. Single-packet round-trip tails were similar. Keep WireGuard as the production default until an independent host-to-host run confirms the result and the security review is complete.
+Fortis Balanced led the burst workloads. Native WireGuard used less measured container memory. The benefit was largest with many small packets available at once. Single-packet round-trip tails were similar. This historical in-process comparison predates retirement. See the [current worker results](../worker/README.md).
 
 ## Sustained bursts
 

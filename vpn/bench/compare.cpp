@@ -1,6 +1,7 @@
 // Both carriers see the same socket workload. The generator never pumps either tunnel.
 #include "tun_fixture.hpp"
 #include "session.hpp"
+#include "group.hpp"
 #include <fstream>
 #include <thread>
 #include <cstdlib>
@@ -191,7 +192,14 @@ int main(int argc, char** argv) {
   double noise =
       (base.busy_ticks - initial.busy_ticks) / double(ticks) / std::chrono::duration<double>(Time::now() - t).count();
   std::unique_ptr<Tunnel> tunnel;
-  if (label == "wireguard") require(std::system("/bin/sh /work/setup.sh setup-only") == 0, "kernel setup");
+  std::unique_ptr<Tun> left, right;
+  std::unique_ptr<Group> active;
+  if (label == "fortiswire") {
+    left = std::make_unique<Tun>(1);
+    right = std::make_unique<Tun>(2);
+    active = std::make_unique<Group>(*left, *right, 1, Steady::now() + std::chrono::minutes(3));
+    active->activate();
+  } else if (label == "wireguard") require(std::system("/bin/sh /work/setup.sh setup-only") == 0, "kernel setup");
   else if (label == "balanced") tunnel = std::make_unique<Tunnel>(Suite::aes128, balanced);
   else if (label == "chacha") tunnel = std::make_unique<Tunnel>(Suite::chacha, single);
   else if (label == "aes128") tunnel = std::make_unique<Tunnel>(Suite::aes128, single);

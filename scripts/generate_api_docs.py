@@ -198,7 +198,7 @@ def apply_canonical_paths(paths):
         raise GenerationError(f'{ROUTE_ALIASES}: legacy paths without canonical paths: {unmapped}')
 
 
-def merged_contract(*, wireguard=True):
+def merged_contract():
     """Apply the native overlay to the base contract and return the result
     both as data and as YAML text.
 
@@ -228,13 +228,6 @@ def merged_contract(*, wireguard=True):
         put_entries(child_mapping(merged, 'components', 'schemas'), overlay_schemas,
                     'components.schemas')
 
-    if not wireguard:
-        paths = child_mapping(merged, 'paths')
-        remove_entries(paths, ['/api/v1/wireguard/peers', '/api/v1/wireguard/peers/me',
-                               '/wireguard', '/wireguard.json', '/wireguard-history.json'],
-                       'WireGuard routes')
-        tags = merged.find('tags').value
-        tags.items = [item for item in tags.items if api_docs_yaml.to_js(item)['name'] != 'WireGuard']
     apply_canonical_paths(child_mapping(merged, 'paths'))
     document = api_docs_yaml.to_js(merged)
     version = document.get('openapi')
@@ -486,13 +479,11 @@ def raw_string_literal(value, delimiter):
     return f'R"{delimiter}({value}{closing}'
 
 
-def generate(*, wireguard=True):
+def generate():
     """Return the full text of the generated C++ file and the number of
     operations it documents."""
     document, yaml_text = merged_contract()
     validate_native_coverage(document)
-    if not wireguard:
-        document, yaml_text = merged_contract(wireguard=False)
     explorer = explorer_model(document)
     html = render(document, explorer)
     assets = []

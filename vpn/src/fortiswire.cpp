@@ -90,13 +90,14 @@ void run(bool server, Processing policy) {
           worker.configure(handle, [&](Endpoint& endpoint) { io = SegmentedIo::attach(endpoint, ::sendmsg, false); }),
           "inactive endpoint");
   };
-  Pool pool;
+  std::unique_ptr<Pool> pool;
+  bool draining = false;
   std::array<Packet, max_batch> pending;
   Drain transmit, receive;
   Adaptive tx, rx;
   bool sleeping = automatic;
   while (Time::now() < deadline) {
-    pollfd fds[] = {{control, POLLIN, 0}, {socket.fd(), POLLIN, 0}, {tun, POLLIN, 0}};
+    pollfd fds[] = {{control, POLLIN, 0}, {socket.fd(), POLLIN, 0}, {draining ? -1 : tun, POLLIN, 0}};
     // A GRO read can leave complete datagrams buffered after the socket
     // becomes empty. Still check the supervisor between bounded turns.
     bool pending_rx = io && io->pending();
@@ -105,12 +106,22 @@ void run(bool server, Processing policy) {
     int n = poll(fds, 3, pending_rx ? 0 : timeout);
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "poll");
-    if (fds[0].revents || Time::now() >= deadline) break;
+    if (Time::now() >= deadline) break;
+    if (fds[0].revents) {
+      char cmd{};
+      if (fds[0].revents != POLLIN || recv(control, &cmd, 1, MSG_TRUNC | MSG_DONTWAIT) != 1 || cmd != 'Q') break;
+      draining = true;
+      const auto& counts = worker.counters();
+      DrainReport report{counts.sent, counts.delivered};
+      if (send(control, &report, sizeof(report), MSG_NOSIGNAL | MSG_DONTWAIT) != sizeof(report)) break;
+      fds[2].revents = 0;
+    }
     require(!worker.sweep(1), "session expired");
     for (auto& f : fds) require(!(f.revents & (POLLERR | POLLNVAL | POLLHUP)), "descriptor lost");
     if (automatic) {
       if (!pending_rx && !n) {
         if (io) io->idle();
+        pool.reset();
         tx.idle();
         rx.idle();
         transmit = receive = Drain{};
@@ -129,7 +140,7 @@ void run(bool server, Processing policy) {
         if (!worker.receive(handle, [&](std::span<const Bytes> packets) {
               for (auto p : packets) {
                 if (automatic) shape.add(p.size());
-                require(p.size() <= 1420 && write(tun, p.data(), p.size()) == ssize_t(p.size()), "TUN write");
+                require(p.size() <= inner_mtu && write(tun, p.data(), p.size()) == ssize_t(p.size()), "TUN write");
               }
             }))
           break;
@@ -144,27 +155,30 @@ void run(bool server, Processing policy) {
       }
     }
     if (fds[2].revents & POLLIN) {
+      if (!pool) pool = std::make_unique<Pool>();
+      Shape shape;
       size_t count = 0;
       const size_t limit = batch ? transmit.limit : balanced.limit;
       for (size_t i = 0; i < limit; ++i) {
-        auto& b = pool.writable(i);
+        auto& b = pool->writable(i);
         auto len = read(tun, b.data(), b.size());
         if (len < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
         require(len > 0, "TUN read");
-        if (len <= 1420 && route.permits(Bytes(b).first(len))) pending[count++] = {uint16_t(i), uint16_t(len)};
+        if (size_t(len) <= inner_mtu && route.permits(Bytes(b).first(len))) {
+          pending[count++] = {uint16_t(i), uint16_t(len)};
+          if (automatic) shape.add(len);
+        }
       }
       if (batch) transmit.observe(count);
       auto ready = std::span(pending).first(count);
       bool group = segments && count > 1;
       if (automatic) {
-        Shape shape;
-        for (auto p : ready) shape.add(p.length);
         group = tx.observe(shape);
         if (group) accelerate();
       }
       group = group && io->begin();
       while (!ready.empty()) {
-        auto sent = worker.transmit(handle, pool, ready);
+        auto sent = worker.transmit(handle, *pool, ready);
         require(sent > 0, "send failed");
         ready = ready.subspan(sent);
       }

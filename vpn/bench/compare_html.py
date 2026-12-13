@@ -26,7 +26,7 @@ th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;wid
 <main>
 <small>FORTISNET &nbsp; / &nbsp; VPN LAB &nbsp; / &nbsp; 13 DEC 2026</small>
 <h1>Fortis v1 and kernel WireGuard</h1>
-<p>One Linux ARM64 VM, two local endpoints, three trials per workload. Fortis Balanced groups up to four packets with AES-128-GCM. The two other Fortis modes encrypt one packet at a time.</p>
+<p>One Linux ARM64 VM, two local endpoints, three trials per workload. FortisWire uses two supervised workers with automatic batching. Historical Balanced and single-packet trials use in-process endpoints.</p>
 <label for="test">Select a workload</label>
 <select id="test">
 <option value="burst-mixed-64">Mixed · 64 packets in flight</option>
@@ -44,7 +44,7 @@ th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;wid
 </main>
 <script>
 const rows=__DATA__;
-const names={wireguard:'WireGuard',balanced:'Fortis Balanced',aes128:'Fortis AES-128',chacha:'Fortis ChaCha'};
+const names={fortiswire:'FortisWire',wireguard:'WireGuard',balanced:'Fortis Balanced',aes128:'Fortis AES-128',chacha:'Fortis ChaCha'};
 const select=document.getElementById('test');
 function draw(){
  const data=rows.filter(r=>[r.case,r.size,r.width].join('-')===select.value);
@@ -56,7 +56,7 @@ function draw(){
  document.getElementById('note').textContent=(kind==='rtt'?'Each sample covers two sequential transfers in opposite directions. ': 'Latency covers a whole burst, excluding pacing waits. ')+(cpu?'CPU estimates use guest-wide counters.':'CPU bars omitted because guest ticks undercounted short periods of activity.');
  document.getElementById('charts').innerHTML=charts.map(([k,title,d])=>{
  const max=Math.max(...data.map(r=>r[k]));
- return '<section><h2>'+title+'</h2>'+data.map(r=>'<div class="row">'+names[r.mode]+'<div><i style="width:'+100*r[k]/max+'%;background:'+(r.mode==='balanced'?'#007769':r.mode==='wireguard'?'#405673':'#90a3b3')+'"></i></div><b>'+r[k].toFixed(d)+'</b></div>').join('')+'</section>';
+ return '<section><h2>'+title+'</h2>'+data.map(r=>'<div class="row">'+names[r.mode]+'<div><i style="width:'+100*r[k]/max+'%;background:'+((r.mode==='balanced'||r.mode==='fortiswire')?'#007769':r.mode==='wireguard'?'#405673':'#90a3b3')+'"></i></div><b>'+r[k].toFixed(d)+'</b></div>').join('')+'</section>';
  }).join('');
  document.getElementById('detail').innerHTML='<table><tr><th>Mode</th><th>Gb/s range</th><th>Packets/s</th><th>p95 µs</th><th>p99 µs range</th><th>Δ MiB range</th></tr>'+data.map(r=>'<tr><td>'+names[r.mode]+'</td><td>'+r.gbps_min.toFixed(3)+' – '+r.gbps_max.toFixed(3)+'</td><td>'+Math.round(r.pps).toLocaleString('en-GB')+'</td><td>'+r.p95_us.toFixed(1)+'</td><td>'+r.p99_us_min.toFixed(1)+' – '+r.p99_us_max.toFixed(1)+'</td><td>'+r.delta_mib_min.toFixed(2)+' – '+r.delta_mib_max.toFixed(2)+'</td></tr>').join('')+'</table>';
 }

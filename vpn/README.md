@@ -1,8 +1,8 @@
 # FortisWire VPN laboratory
 
-[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/adaptive/README.md) compare automatic processing with adaptive batching.
+[FortisWire v1 protocol and Linux integration](../docs/FortisWire.md) covers the automatic lab default, controls, lease expiry and queue supervision. [Latest measurements](../docs/benchmarks/worker/README.md) cover the kernel control and automatic processing versus batching alone. The [qualification check](../docs/security/fortiswire-qualification.md) currently fails the mixed-throughput budget.
 
-[Build and verify the WireGuard-free Linux lab and optional native node](../docs/deployment/fortiswire.md).
+[Build and verify the WireGuard-free Linux lab and native node](../docs/deployment/fortiswire.md).
 
 This C++20 experiment is a separate build. Nothing in the node executable starts a VPN listener, creates devices or changes a production lease. Use [the specification](../docs/protocol/specification.md), [threat model](../docs/security/threat-model.md), [evidence](../docs/benchmarks/results.md) and [project log](../PROJECT_STATE.md) together.
 
@@ -36,7 +36,7 @@ sh vpn/bench/run-tun.sh tcp
 
 ## Reusing the interfaces
 
-1. Start with [packet.hpp](include/packet.hpp), [record.hpp](include/record.hpp) and [worker.hpp](include/worker.hpp). These do not require OpenSSL or Linux headers. The codec consumes one session's descriptors and returns the consumed prefix. The receiver validates the complete group before returning borrowed spans. Do not retain views beyond buffer reuse.
+1. Start with [packet.hpp](fortiswire/include/fortiswire/packet.hpp), [record.hpp](fortiswire/include/fortiswire/record.hpp) and [worker.hpp](fortiswire/include/fortiswire/worker.hpp). These do not require OpenSSL or Linux headers. The codec consumes one session's descriptors and returns the consumed prefix. The receiver validates the complete group before returning borrowed spans. Do not retain views beyond buffer reuse.
 2. Give each worker a unique ID, a trusted capacity, credentials and one owner thread. A transport must provide ready, capacity, write and read. The latter accepts 16 KiB of writable scratch and returns an authenticated span. It owns replay prevention, key lifetime and binding. [session.hpp](include/session.hpp) supplies the datagram adapter. [stream.hpp](include/stream.hpp) provides a mutually authenticated TLS 1.3 carrier. Choose Carrier::stream explicitly for a stream lease. The adapter type must agree with the lease. Socket ownership must outlive the adapter. Contexts are per worker. Cross-thread handoffs must transfer ownership and cannot share a live session.
 3. Bind the authenticated endpoint to a control-plane-approved source, destination, policy and monotonic deadline. Use only local handles. Dispatch at most one record per ready peer before rotating. Call sweep with a fixed budget during idle turns. Close sessions before destroying sockets. The benchmark does not provide a production event loop.
 4. See [the TCP exercise](bench/tcp.cpp) and [worker tests](tests/worker.cpp). [batch.hpp](include/batch.hpp) is an independent Linux mmsg experiment. The DTLS adapter still performs individual record I/O. The unauthenticated measurement controls are separate binaries without any negotiation or fallback path.
@@ -45,7 +45,7 @@ Keep changes isolated. Rerun the relevant checks and append the exact revision, 
 
 ## Matched comparison against native WireGuard
 
-The [head-to-head report](../docs/benchmarks/matched/README.md) uses asynchronous Fortis endpoints and a shared application generator. Run the following only on the disposable Docker system described above. The driver uses the same isolation settings as the TUN and kernel tests. Keep other workloads idle throughout.
+The default runs the FortisWire executable with automatic processing against native WireGuard. Set `FW_COMPARE=legacy` to reproduce the in-process controls. The historical [head-to-head report](../docs/benchmarks/matched/README.md) uses asynchronous Fortis endpoints and a shared application generator. Run the following only on the disposable Docker system described above. The driver uses the same isolation settings as the TUN and kernel tests. Keep other workloads idle throughout.
 
 ```sh
 sh vpn/bench/run-compare.sh > /tmp/vpn-comparison.csv

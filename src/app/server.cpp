@@ -154,13 +154,6 @@ app::ModuleConfigs g_module_configs;
 // Loads and validates the startup configuration and the outbound TLS state.
 // False after printing why (the process exits 2).
 bool load_startup_config(config::NativeConfig& config) {
-#ifdef FORTIS_WITHOUT_WIREGUARD
-  if (const char* helper = config::ProcessEnvironment(nullptr, "FORTIS_WIREGUARD_SOCKET");
-      helper && *helper) {
-    fortis::base::LogError("app", "Legacy VPN helper configured on an incompatible node build");
-    return false;
-  }
-#endif
   char config_error[256]{};
   if (!LoadNativeConfig(config::ProcessEnvironment, nullptr, &config, config_error,
                         sizeof(config_error))) {
@@ -236,10 +229,6 @@ void wire_operations(operations::OperationsRouteContext& operations, operations:
     };
   }
   operations.data_directory = config.kv_dir;
-#ifndef FORTIS_WITHOUT_WIREGUARD
-  operations.wireguard_socket = config::ProcessEnvironment(nullptr, "FORTIS_WIREGUARD_SOCKET");
-  operations.wireguard_attestation_required = config.attestation_required;
-#endif
   operations.request_cache_context = &planes;
   operations.sweep_request_caches = [](void* context) {
     auto& owners = *static_cast<app::Planes*>(context);

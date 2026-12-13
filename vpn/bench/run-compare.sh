@@ -5,11 +5,18 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 script="$PWD/tests/credentials.sh"
 (cd "$work" && sh "$script")
+for role in client server; do
+  mkdir "$work/$role"
+  (cd "$work" && cp ca.pem client.pem server.pem "$role.key" "$role/")
+done
 cp bench/kernel.sh "$work/setup.sh"
 docker run --rm --network none --cap-drop ALL --user 65534:65534 \
   -v "$PWD:/lab:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
-  sh -ec 'g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude -Ibench bench/compare.cpp -lssl -lcrypto -o /tmp/test; cat /tmp/test' >"$work/compare"
-chmod +x "$work/compare"
+  sh -ec 'g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude -Ibench -Itests bench/compare.cpp -lssl -lcrypto -o /tmp/test; cat /tmp/test' >"$work/compare"
+docker run --rm --network none --cap-drop ALL --user 65534:65534 \
+  -v "$PWD:/lab:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
+  sh -ec 'g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude src/fortiswire.cpp -lssl -lcrypto -o /tmp/fw; cat /tmp/fw' >"$work/fortiswire"
+chmod +x "$work/compare" "$work/fortiswire"
 echo mode,trial,case,inner_size,width,packets,inner_bytes,seconds,gbps,vm_cores,idle_cores,net_cores_per_gbps,process_cores,p50_us,p95_us,p99_us,cgroup_before,cgroup_after,available_before,available_after,rss_before,rss_after
 run() {
   docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --security-opt no-new-privileges \
@@ -37,6 +44,10 @@ for group in $groups; do
       2) modes="chacha aes128 balanced wireguard" ;;
       3) modes="balanced wireguard aes128 chacha" ;;
     esac
+    if test "${FW_COMPARE:-current}" = current; then
+      modes="wireguard fortiswire"
+      if test "$i" = 2; then modes="fortiswire wireguard"; fi
+    fi
     for mode in $modes; do run "$mode" "$i" "$group"; done
   done
 done

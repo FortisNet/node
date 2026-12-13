@@ -1,4 +1,6 @@
-# Discovery • 13 December 2026
+# Historical discovery • 13 December 2026
+
+These discovery notes predate removal. See the [current integration](../deployment/fortiswire.md).
 
 Inspected node 232b631, sibling node-os b77edb79612221536d971ea7d69d39f5de9b7e6c and the local app-vpn preview. Paths outside node are relative to the FortisNet workspace.
 
@@ -8,7 +10,7 @@ device → HTTPS → node handle_wireguard_peer → Unix control socket → Node
 client → encrypted UDP → Linux WireGuard → source policy → private HTTPS or opt-in IPv4 exit
 ```
 
-- [Operations](../../src/operations/operations_routes.cpp) authenticates and applies device policy. request_wireguard waits at most 750 ms for an answer through a [bounded gate](../../src/operations/wireguard_gate.h). This is control traffic. Optimising it cannot accelerate bulk forwarding.
+- [Operations](../../src/operations/operations_routes.cpp) authenticates and applies device policy. request_wireguard waits at most 750 ms for an answer through a bounded gate. This is control traffic. Optimising it cannot accelerate bulk forwarding.
 - [Node OS](https://github.com/FortisNet/node-os/tree/b77edb79612221536d971ea7d69d39f5de9b7e6c) uses a custom Linux image with its own init, packaging and C++ orchestrator. See image/kernel/fortis-init.cpp, image/kernel/config.x86_64 (6.18.66), orchestrator/wireguard.cpp, wireguard_leases.cpp and docs/wireguard.md. The VM config enables WIREGUARD, NETFILTER, NF_NAT, XDP_SOCKETS, TUN, IO_URING and CRYPTO_AES_NI_INTEL. Containers use the host kernel. Kernel options alone establish neither runtime permissions nor acceleration.
 - Host helper owns keys, delegated or operator approval, expiring leases and enforcement. WireGuard defaults off. HTTPS-only leases must never imply exit rights. Existing tests include tests/wireguard_gate_test.cpp, incoming_https_test.py and node-os/tests/wireguard_smoke.py. The gate unit test passed locally. No live host smoke test.
 - app-vpn/README.md describes a simulated Flutter UI. FLUTTER_CLIENT_PLAN.md targets native WireGuard backends. No independent C++ packet engine was present in this checkout.

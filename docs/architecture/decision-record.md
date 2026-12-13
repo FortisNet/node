@@ -4,7 +4,7 @@ Small and near-MTU UDP packets took similar wall time in the [baseline](../bench
 
 | Approach | Decision |
 |---|---|
-| A • tune native WireGuard | Production reference. Requires controlled host and matched clients. |
+| A • tune native WireGuard | Isolated benchmark control. Requires controlled host and matched clients. |
 | B • ordinary C++ sockets | Chosen for repeatable measurements and explicit bounds. One worker owns each fixed connected pair. |
 | C • bypass | Defer. No evidence of physical NIC saturation or available dedicated queues. |
 | D • new kernel module | Defer. Increases fault impact and review costs. |

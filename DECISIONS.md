@@ -2,7 +2,7 @@
 
 - Keep experiments outside the node build and release graph. Local synthetic packets only.
 - [Select connected UDP and an established record layer](docs/architecture/decision-record.md).
-- WireGuard remains the supported production path. Use current device-policy boundaries as constraints on future integration. Do not modify the kernel or NIC based on a VM microbenchmark.
+- Remove the old peer API and provisioning client. Retain WireGuard solely in the disposable benchmark control and regression checks. Use the same generic TUN and UDP kernel capabilities for FortisWire.
 - Use C++20 value types, borrowed spans and one credential context per owner. Separate the codec, pool, Linux mmsg adapter, authentication adapter, worker/lease store and synthetic packet source. The codec has no networking or OpenSSL dependency. Local generations prevent stale callbacks from reaching recycled sessions.
 - No custom key exchange, nonce encoding, cipher, reduced tags or unauthenticated fallback. OpenSSL owns replay, certificate verification and record protection. Lab identity uses a temporary CA, DTLS 1.2 with explicit suites, or opt-in TLS 1.3. The latter introduces TCP head-of-line blocking and needs WAN trials. No tickets or renegotiation.
 - Prefer at most four already available packets for mixed traffic, separately switchable padding, no wait to form a group. A 16-member maximum is experimental. Linux mmsg and aggregation solve different problems. The former has no effect on the latter's wire format.

@@ -1,0 +1,28 @@
+# FortisWire qualification
+
+**Release blocked.** The supervised loopback worker, portable record library, disposable guest and desktop diagnostic are development artifacts. No production listener, remote enrollment or exit service is enabled.
+
+## Evidence by priority
+
+| Work | Checks implemented | Remaining evidence |
+|---|---|---|
+| Retire legacy integration | [Six route probes](../../tests/retired_routes_test.py), generated contract checks, Node OS driver checks, desktop input removal | Verify exact signed binaries in the candidate image |
+| Portable core | [CMake project](../../vpn/fortiswire/README.md), C ABI, C++ templates, codec self-test | Cross-platform ABI matrix and platform packaging |
+| Packet and session ownership | Per-owner bounded buffers, expiring generation handles, [worker tests](../../vpn/tests/worker.cpp), on-demand transmit pool | Realistic memory profiles under simultaneous active and idle sessions |
+| Mixed traffic | Shape classification during admission, [current worker comparison](../benchmarks/worker/README.md) | Paired mixed duplex comparison against batch-only control and previous commit on dedicated machines |
+| Renewal | [Group tests](../../vpn/tests/group.cpp) for ordered queued packets, bidirectional traffic during replacement, channel loss and lease expiry | Independent remote authorities, revocation, replay and sustained loss under churn |
+| OS and desktop | Disposable guest boot with TUN, native Flutter codec diagnostics | Actual device adapters, secure storage, route and DNS leak tests, disconnect recovery |
+| Comparisons | Validated 42-trial local sample set with native WireGuard control | Repeat across hosts with at least one additional established implementation and long soak |
+| Independent review | Reproducible local checks and [threat model](threat-model.md) | Independent implementation and protocol reviews, closure of findings and approval by release owners |
+
+## Local checks
+
+Run `sh vpn/qualify.sh` from the Node checkout on a disposable Docker machine with the [lab prerequisites](../../vpn/README.md), cached toolchain images, Node build inputs and OpenSSL archive. It builds a fresh worker, verifies the package manifest, runs the tests, and revalidates recorded measurements. It does not repeat throughput trials. Pass the path to a fresh paired CSV as the sole argument to evaluate a new candidate. The caller must separately verify that the measurements belong to that exact binary. Its final check currently exits nonzero because all four mixed-throughput comparisons exceed the 1% regression budget. [See the recorded results](../benchmarks/worker/README.md#automatic-processing-versus-batching-alone). Capture stdout, stderr, Git revisions, toolchain image digests and the candidate hashes. No lab key material belongs in the review bundle.
+
+Run the sibling Node OS guest check separately. For Flutter, build macOS debug and run tests with `FORTISWIRE_TEST_LIBRARY` pointing at the absolute path of the embedded library. Verify the app still reports preview status and handles a missing library.
+
+## Independent review handoff
+
+1. Bind all evidence to source revisions, dependency versions, binary hashes and platform. Review [framing and cryptographic boundaries](../FortisWire.md), certificate lifecycle, replay handling, routing, resource exhaustion, lease failure and privilege separation. Record reviewer identity, scope, findings, severity, remediation commits and independent retest results.
+2. Follow the [staging plan](../deployment/vpn-lab.md) on approved isolated hosts. Preserve raw counters, workload schedules and failures. Report generator costs separately. Establish deployment-specific throughput, tail latency, memory, loss and recovery budgets before testing.
+3. Require the reviewed build to pass the complete device, provider, failure and rollback matrix. Keep the release blocked on missing evidence, unresolved high-impact findings, absent owner approval or changed unreviewed binaries. Local scripts have no release authority.

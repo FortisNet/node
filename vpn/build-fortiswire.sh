@@ -8,8 +8,10 @@ cd "$(dirname "$0")/.."
 archive="$PWD/.deps/openssl-3.5.10.tar.gz"
 test -f "$archive" || { echo 'run sh scripts/fetch-openssl.sh first' >&2; exit 2; }
 sh scripts/fetch-openssl.sh
-docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" -v "$archive:/ssl.tgz:ro" -v "$PWD/vpn/include:/lab/include:ro" \
+# Pin OpenSSL build metadata to the upstream source release date.
+docker run --rm -e SOURCE_DATE_EPOCH=1796083200 --network none --cap-drop ALL --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" -v "$archive:/ssl.tgz:ro" \
+  -v "$PWD/vpn/fortiswire:/lab/fortiswire:ro" -v "$PWD/vpn/include:/lab/include:ro" \
   -v "$PWD/vpn/src:/lab/src:ro" -v "$PWD/vpn/Makefile:/lab/Makefile:ro" -v "$out:/out" \
   "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" sh -ec '
   cd /tmp

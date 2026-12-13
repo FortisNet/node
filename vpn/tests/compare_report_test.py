@@ -21,6 +21,13 @@ class ReportTest(unittest.TestCase):
         self.assertAlmostEqual(row["gbps"], .1, places=3)
         self.assertTrue(row["p50_us"] <= row["p95_us"] <= row["p99_us"])
 
+    def test_worker_matrix(self):
+        rows = [{**r, "mode": "fortiswire" if r["mode"] == "balanced" else r["mode"]}
+                for r in self.rows if r["mode"] in ("wireguard", "balanced")]
+        self.assertEqual(len(list(summarize(rows))), 14)
+        with self.assertRaisesRegex(ValueError, "Mixed"):
+            list(summarize(rows + [next(r for r in self.rows if r["mode"] == "aes128")]))
+
     def test_incomplete(self):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             list(summarize(self.rows[:-1]))

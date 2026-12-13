@@ -308,9 +308,9 @@ bool ConditionalStructuredResponse(const HttpRequest& request,
 class HttpRouter {
  public:
   // Leave room for all service routes and optional diagnostics together.
-  // The fullest configuration (every service, the WireGuard peer routes, the
-  // price snapshot and FORTIS_ENABLE_DIAGNOSTIC_PROBES=1) registers 152
-  // routes; without the diagnostic probes it registers 140. Startup logs the
+  // The fullest configuration (every service, the
+  // price snapshot and FORTIS_ENABLE_DIAGNOSTIC_PROBES=1) registers 146
+  // routes; without the diagnostic probes it registers 134. Startup logs the
   // count, and tests/incoming_https_test.py fails when fewer than 16 entries
   // would stay free in the fullest configuration. On 64-bit targets the fixed
   // Route table uses 9 KiB and the counters beside it 6 KiB. Raising this

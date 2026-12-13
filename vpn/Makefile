@@ -2,7 +2,7 @@ CXX ?= g++
 CXXFLAGS ?= -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread
 CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
-HEADERS = $(wildcard include/*.hpp bench/*.hpp tests/*.hpp)
+HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.hpp tests/*.hpp)
 TESTS = segmented unit receiver renew worker transport stream stress
 BENCHES = baseline batch crypto tunnel privacy memory scale churn dispatch queues segments
 .PHONY: all check fuzz benchmarks
@@ -32,5 +32,5 @@ fuzz: | $(OUT)
 
 .PHONY: fortiswire
 fortiswire: $(OUT)/fortiswire
-$(OUT)/fortiswire: src/fortiswire.cpp $(wildcard include/*.hpp) | $(OUT)
+$(OUT)/fortiswire: src/fortiswire.cpp $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp) | $(OUT)
 	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@

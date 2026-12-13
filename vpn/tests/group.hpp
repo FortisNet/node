@@ -4,8 +4,7 @@
 #include <vector>
 
 namespace vpn::lab {
-// Disposable lab only. Caller pauses the generator and drains all deliveries
-// before replacing a generation. Never reuse a failed group's TUN queues.
+// Both ends are supervised locally. Never reuse a failed group's TUN queues.
 class Group {
   struct Lane {
     Link link;
@@ -56,15 +55,47 @@ class Group {
       throw;
     }
   }
-  template <class Device>
-  void renew(Device& left, Device& right) {
+  template <class Device, class OnPaused>
+  void renew(Device& left, Device& right, OnPaused on_paused) {
     require(active_ && healthy(), "inactive generation");
     Group next(left, right, lanes_.size(), expiry_);
     require(healthy() && next.healthy(), "generation lost");
-    stop();
-    lanes_.swap(next.lanes_);
-    activate();
+    try {
+      auto until = std::min(expiry_, Steady::now() + std::chrono::seconds(1));
+      auto report = [until](Child& c) {
+        pollfd fd{c.channel, POLLIN, 0};
+        DrainReport r{};
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(until - Steady::now()).count();
+        require(ms > 0 && poll(&fd, 1, int(ms)) == 1 && fd.revents == POLLIN &&
+                    recv(c.channel, &r, sizeof(r), MSG_TRUNC | MSG_DONTWAIT) == sizeof(r), "drain timeout");
+        return r;
+      };
+      bool first = true;
+      for (;;) {
+        for (auto& l : lanes_)
+          for (auto* c : {&l->server, &l->client})
+            require(send(c->channel, "Q", 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1, "quiesce");
+        bool drained = true;
+        for (auto& l : lanes_) {
+          auto server = report(l->server);
+          drained &= server.matches(report(l->client));
+        }
+        if (first) on_paused();
+        first = false;
+        if (drained) break;
+        usleep(1000);
+      }
+      require(healthy() && next.healthy() && Steady::now() < until, "generation expired");
+      stop();
+      lanes_.swap(next.lanes_);
+      activate();
+    } catch (...) {
+      stop();
+      throw;
+    }
   }
+  template <class Device>
+  void renew(Device& left, Device& right) { renew(left, right, [] {}); }
   pid_t first_worker() const { return lanes_.at(0)->server.pid; }
 };
 }  // namespace vpn::lab

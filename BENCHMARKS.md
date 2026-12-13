@@ -1,5 +1,6 @@
 # VPN measurements
 
+- [Supervised worker versus native WireGuard](docs/benchmarks/worker/README.md) • 42 local observations. Mixed 64-packet bursts reached 2.424 versus 0.903 Gb/s. Container memory increased by 7.23 versus 0.87 MiB.
 - Local WireGuard control gate passed. No production benchmark has run.
 - [Raw UDP and Go benchmarks](docs/benchmarks/baseline.md) with machine-readable measurements.
 - [mmsg](docs/benchmarks/batch.csv), 1,024 warmups then 30,720 packets per trial. Sample times cover a complete group. Mixed median 1.13/2.08/2.60/2.79 Mpps for 1/4/16/32 packets. The single-message vector path lost to ordinary send/recv. Keep ordinary sockets for sparse sessions. A 32-wide drain has larger tail latency. Do not hold packets to fill a group.

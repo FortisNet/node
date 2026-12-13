@@ -5,6 +5,8 @@
 using namespace std::chrono_literals;
 namespace {
 void grants() {
+  require(DrainReport{2, 3}.matches({3, 2}) && !DrainReport{2, 3}.matches({3, 1}) &&
+              !DrainReport{2, 3}.matches({2, 2}), "incomplete drain");
   auto now = Steady::now(), cap = now + 20s;
   auto good = grant(now + 5s);
   require(approved(good, good.size(), cap, now) == now + 5s && approved(grant(now + 30s), good.size(), cap, now) == cap,
@@ -54,6 +56,55 @@ struct Topology {
     workers.activate();
   }
 };
+// A separate sender keeps both flows live while replacements authenticate.
+// It inherits only disposable lab resources and exits before group teardown.
+void live_handover(Topology& group) {
+  Socket a, b;
+  auto x = endpoint(a.fd(), 1), y = endpoint(b.fd(), 2);
+  int signals[2];
+  require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, signals) == 0, "sender channel");
+  auto pid = fork();
+  require(pid >= 0, "sender fork");
+  if (!pid) {
+    close(signals[0]);
+    auto emit = [&](uint32_t i) {
+      if (sendto(a.fd(), &i, sizeof(i), 0, reinterpret_cast<sockaddr*>(&y), sizeof(y)) != sizeof(i) ||
+          sendto(b.fd(), &i, sizeof(i), 0, reinterpret_cast<sockaddr*>(&x), sizeof(x)) != sizeof(i))
+        _exit(1);
+    };
+    uint32_t count = 0;
+    pollfd fd{signals[1], POLLIN, 0};
+    do {
+      emit(count++);
+      if (count >= 96) _exit(2);
+    } while (poll(&fd, 1, 12) == 0);
+    // Consume the pause command before closing. Unread data on the local
+    // channel can cause a reset to race delivery of the final count.
+    char command{};
+    if (fd.revents != POLLIN || recv(signals[1], &command, 1, MSG_TRUNC) != 1 || command != 'P') _exit(3);
+    for (int i = 0; i < 8; ++i) emit(count++);
+    _exit(send(signals[1], &count, sizeof(count), MSG_NOSIGNAL) == sizeof(count) ? 0 : 4);
+  }
+  close(signals[1]);
+  require(a.readable(1000) && b.readable(1000), "pre-handover delivery");
+  uint32_t count{};
+  group.workers.renew(group.left, group.right, [&] {
+    pollfd fd{signals[0], POLLIN, 0};
+    require(send(signals[0], "P", 1, MSG_NOSIGNAL) == 1 && poll(&fd, 1, 500) == 1 &&
+                recv(signals[0], &count, sizeof(count), MSG_TRUNC) == sizeof(count), "live producer");
+  });
+  close(signals[0]);
+  int status{};
+  require(waitpid(pid, &status, 0) == pid && status == 0 && count >= 9, "producer exit");
+  for (auto* sink : {&a, &b}) {
+    for (uint32_t i = 0; i < count; ++i) {
+      uint32_t value{};
+      require(sink->readable(1000) && recv(sink->fd(), &value, sizeof(value), MSG_TRUNC) == sizeof(value) &&
+                  value == i, "live handover sequence");
+    }
+    require(!sink->readable(10), "duplicate delivery");
+  }
+}
 }  // namespace
 int main() {
   alarm(30);
@@ -80,7 +131,18 @@ int main() {
     }
     if (turn == 4) {
       auto pid = group->workers.first_worker();
-      group->workers.renew(group->left, group->right);
+      Socket sink, source;
+      auto addr = endpoint(sink.fd(), 2);
+      endpoint(source.fd(), 1, 50);
+      group->workers.renew(group->left, group->right, [&] {
+        for (Byte i = 0; i < 16; ++i)
+          require(sendto(source.fd(), &i, 1, 0, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 1, "queued");
+        require(!sink.readable(0), "old generation read queued traffic");
+      });
+      for (Byte i = 0; i < 16; ++i) {
+        Byte value{};
+        require(sink.readable(1000) && recv(sink.fd(), &value, 1, MSG_TRUNC) == 1 && value == i, "handover");
+      }
       require(pid != group->workers.first_worker(), "unchanged generation");
     }
     if (turn == 5) {
@@ -90,6 +152,8 @@ int main() {
       group = std::make_unique<Topology>(count, expiry);
     }
   }
+  for (int i = 0; i < 3; ++i) live_handover(*group);
+  puts("Three bidirectional handovers passed with an independent producer");
   group.reset();
   Tun left(1), right(2);
   Link link;

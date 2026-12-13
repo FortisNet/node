@@ -6,6 +6,7 @@ import sys
 from collections import defaultdict
 
 MODES = ("wireguard", "balanced", "aes128", "chacha")
+CURRENT = ("wireguard", "fortiswire")
 CASES = (("rtt", 64, 1), ("burst", 0, 64), ("burst", 0, 16), ("burst", 64, 64),
          ("burst", 1400, 64), ("paced", 0, 16), ("trains", 0, 64))
 MIX = (64, 128, 256, 512, 1024, 1400)
@@ -16,7 +17,7 @@ def validate(row):
     mode, trial = row["mode"], int(row["trial"])
     case = (row["case"], int(row["inner_size"]), int(row["width"]))
     kind, size, width = case
-    if mode not in MODES or trial not in (1, 2, 3) or case not in CASES:
+    if mode not in MODES + CURRENT or trial not in (1, 2, 3) or case not in CASES:
         raise ValueError(f"Unexpected case {mode} {trial} {case}")
     values = {k: float(v) for k, v in row.items() if k not in ("case", "mode")}
     if not all(math.isfinite(x) for x in values.values()):
@@ -58,8 +59,11 @@ def summarize(rows):
         groups[key][trial] = values
     fields = ("gbps", "pps", "vm_cores", "net_cores", "net_cores_per_gbps", "process_cores",
               "p50_us", "p95_us", "p99_us", "container_mib", "delta_mib", "rss_delta_mib", "vm_delta_mib")
+    modes = CURRENT if any(mode == "fortiswire" for mode, _ in groups) else MODES
+    if any(mode not in modes for mode, _ in groups):
+        raise ValueError("Mixed executable and legacy trials")
     for case in CASES:
-        for mode in MODES:
+        for mode in modes:
             group = groups[mode, case]
             if set(group) != {1, 2, 3}:
                 raise ValueError(f"Incomplete {mode} {case}")

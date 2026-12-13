@@ -1,5 +1,6 @@
 # VPN engineering log
 
+- [Qualification status](docs/security/fortiswire-qualification.md) • Native peer routes retired, standalone codec extracted, desktop diagnostic linked, current worker measured and same-host renewal tested under bidirectional traffic. No live service is enabled.
 - Discovery • node baseline 232b631. [Architecture and local environment](docs/architecture/current-system.md). Target server assessment pending. The existing production service remains the reference.
 - Research • [source ledger](docs/research/sources.md), VPP, Tailscale, Linux, crypto and [threat model](docs/security/threat-model.md) recorded. Device-specific offloads and licensing review remain open.
 - Local baseline and architecture decision recorded. Native forwarding and capacity are open.

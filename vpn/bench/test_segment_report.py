@@ -36,3 +36,20 @@ class SegmentReport(unittest.TestCase):
         for field in ("pinned", "batch", "flows", "bytes", "rounds", "fixed_size", "trial", "wall_ns"):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 report(self.rows[:-1] + [dict(self.rows[-1], **{field: -1})])
+
+    def test_throughput_budget(self):
+        from guard_mixed import regressions
+        rows = load(DATA.parent / "worker" / "paired.csv")
+        for row in rows:
+            row["wall_ns"] = 100000000 if row["adaptive"] else 98000000
+        self.assertEqual(len(regressions(rows)), 4)
+        for row in rows:
+            row["wall_ns"] = 100000000 if row["adaptive"] else 99000000
+        self.assertEqual(regressions(rows), [])
+        for row in rows:
+            if row["adaptive"] and row["queues"] == 1 and row["width"] == 32:
+                row["wall_ns"] += 1
+        self.assertEqual(len(regressions(rows)), 1)
+        for bad in (rows[:-1], self.rows):
+            with self.assertRaises(ValueError):
+                regressions(bad)
