@@ -4,12 +4,12 @@ set -eu
 cd "$(dirname "$0")"
 mode=${1:-test}
 case "$mode" in
-  test|asan|tsan|stress|churn) ;;
+  test|asan|tsan|stress|dispatch|churn) ;;
   bench) test -n "${2:-}" || { echo "provide a new output directory" >&2; exit 2; }
          mkdir "$2"; output=$(cd "$2" && pwd) ;;
   fuzz) exec docker run --rm --network none --cap-drop ALL --user 65534:65534 \
       -v "$PWD:/lab:ro" -w /lab "${SANITIZER:-fortis-node-develop-sanitize:ubuntu26}" make OUT=/tmp/b fuzz ;;
-  *) echo "usage: sh lab.sh test|asan|tsan|stress|churn|fuzz|bench [new-directory]" >&2; exit 2 ;;
+  *) echo "usage: sh lab.sh test|asan|tsan|stress|dispatch|churn|fuzz|bench [new-directory]" >&2; exit 2 ;;
 esac
 keys=$(mktemp -d)
 trap 'rm -rf "$keys"' EXIT
@@ -30,6 +30,10 @@ case "$mode" in
   tsan)
     run 'make -s OUT=/tmp/b CXXFLAGS="-std=c++20 -O1 -g -pthread -fsanitize=thread -fno-omit-frame-pointer" /tmp/b/stress /tmp/b/receiver
          cd /keys; for i in 1 2 3; do /tmp/b/receiver; /tmp/b/stress 32; done' ;;
+  dispatch)
+    run 'make -s OUT=/tmp/b /tmp/b/dispatch; cd /keys
+         echo mode,peers,active,rounds,receive_cpu_ns
+         for mode in poll epoll epoll poll poll epoll; do /tmp/b/dispatch "$mode"; done' ;;
   churn)
     run 'make -s OUT=/tmp/b /tmp/b/churn; cd /keys
          echo peers,idle_s,renewals,delivered,base_fds,live_fds,final_fds,initial_peak_kib,final_peak_kib
