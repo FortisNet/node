@@ -28,3 +28,7 @@ fuzz: | $(OUT)
 	$(OUT)/seed > $(OUT)/corpus/aggregate
 	$(FUZZ_CXX) $(CPPFLAGS) -std=c++20 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all tests/fuzz.cpp -o $(OUT)/fuzz
 	$(OUT)/fuzz -runs=100000 -seed=441 -max_len=2048 -artifact_prefix=$(OUT)/ $(OUT)/corpus
+$(OUT)/worker: tests/worker.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
+$(OUT)/memory: bench/memory.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@

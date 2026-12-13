@@ -1,0 +1,102 @@
+#pragma once
+#include "record.hpp"
+#include <chrono>
+#include <limits>
+#include <memory>
+#include <vector>
+
+namespace vpn {
+// Local handles come only from trusted control-plane registration, never from a packet.
+struct Handle {
+  uint32_t worker=0,slot=0;
+  uint64_t generation=0;
+  explicit operator bool() const { return generation!=0; }
+};
+struct Counters {
+  uint64_t sent=0,delivered=0,denied=0,malformed=0,write_failures=0;
+};
+
+using Clock=std::chrono::steady_clock;
+struct Lease {
+  Route outbound;
+  Clock::time_point until;
+  Policy policy;
+};
+template<class Transport>
+class Worker {
+  struct Slot {
+    std::unique_ptr<Transport> session;
+    uint64_t generation=0;
+    Lease lease{};
+  };
+  uint32_t owner_;
+  std::vector<Slot> slots_;
+  Counters counters_{};
+  Buffer plain_{};
+  std::array<Byte,16384> scratch_{};
+  Slot* find(Handle h) {
+    if(!h || h.worker!=owner_ || h.slot>=slots_.size()) return nullptr;
+    Slot& s=slots_[h.slot];
+    if(!s.session || s.generation!=h.generation) return nullptr;
+    if(Clock::now()>=s.lease.until || !s.session->ready()) {
+      s.session.reset();
+      return nullptr;
+    }
+    return &s;
+  }
+ public:
+  static constexpr size_t slot_bytes=sizeof(Slot);
+  Worker(uint32_t owner,uint32_t capacity):owner_(owner),slots_(capacity) {}
+  Worker(const Worker&)=delete;
+  Worker& operator=(const Worker&)=delete;
+  const Counters& counters() const { return counters_; }
+
+  // Transport must already be mutually authenticated. Its bound socket outlives the lease.
+  Handle admit(uint32_t index,Lease lease,std::unique_ptr<Transport> session) {
+    if(index>=slots_.size() || !session || !session->ready() ||
+       !lease.policy.supported() || lease.until<=Clock::now()) return {};
+    Slot& s=slots_[index];
+    if(s.generation==std::numeric_limits<uint64_t>::max()) return {};
+    if(s.session && s.lease.until>Clock::now() && s.session->ready()) return {};
+    s.session=std::move(session);
+    s.lease=lease;
+    return {owner_,index,++s.generation};
+  }
+  bool revoke(Handle h) {
+    Slot* s=find(h);
+    if(!s) return false;
+    s->session.reset();
+    return true;
+  }
+  // Process at most one record per turn. The caller owns the remaining descriptors.
+  size_t transmit(Handle h,const Pool& pool,std::span<const Packet> ready) {
+    Slot* s=find(h);
+    if(!s) { ++counters_.denied; return 0; }
+    auto budget=std::min(max_plain,s->session->capacity());
+    auto r=encode(pool,ready,s->lease.outbound,s->lease.policy,std::span(plain_).first(budget));
+    if(!r.count) { ++counters_.malformed; return 0; }
+    if(Clock::now()>=s->lease.until || !s->session->write(Bytes(plain_).first(r.length))) {
+      ++counters_.write_failures;
+      s->session.reset();
+      return 0;
+    }
+    counters_.sent+=r.count;
+    return r.count;
+  }
+  // A synchronous, non-reentrant consumer may borrow views only for this call.
+  template<class Consumer>
+  size_t receive(Handle h,Consumer consume) {
+    Slot* s=find(h);
+    if(!s) { ++counters_.denied; return 0; }
+    auto bytes=s->session->read(scratch_);
+    if(bytes.empty()) return 0;
+    const auto& r=s->lease.outbound;
+    auto d=decode(bytes,{r.destination,r.source});
+    if(!d.count) { ++counters_.malformed; return 0; }
+    if(Clock::now()>=s->lease.until) { ++counters_.denied; return 0; }
+    consume(std::span<const Bytes>(d.members).first(d.count));
+    counters_.delivered+=d.count;
+    return d.count;
+  }
+};
+}
