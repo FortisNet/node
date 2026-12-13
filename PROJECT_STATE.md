@@ -39,3 +39,7 @@ Buffer policy 10acb6e and harness 2df74f6. [Three trials per mode and size](docs
 ## Lifecycle milestone
 
 [Reproduction, evidence and outstanding gates](docs/benchmarks/lifecycle/README.md). cefa40d adds socket ownership and renewal, 9f6145e drives DTLS setup timers, bc44cff adds certificate-bound epoll dispatch, 26279e8 measures it and 961b8a8 checks TCP continuity. Three churn runs returned to baseline descriptor counts. A separate stress run covered 80,000 sequential associations across four owners. The lab remains isolated. Release and deployment are blocked.
+
+## FortisWire v1
+
+[Standalone lab and retirement plan](docs/deployment/fortiswire.md). 4db4079 adds two executable roles and required ALPN. 5f45933 adds a separate native node profile. 814ca6d requires supervisor approval after both peer checks. Linux tests, ASan/UBSan, TSan, macOS tests, TCP continuity, native profile comparison and three final package trials passed. The default application and Node OS retain compatibility. No deployment or client migration.

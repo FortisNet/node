@@ -7,3 +7,7 @@
 5. **Measurement.** Test A–M with independent clients, realistic traffic distributions, burst loss, churn, prolonged idle, simultaneous duplex and heavy-tailed demand. Gather IRQ and kernel CPU cost, hardware counters and electricity. Optimise native WireGuard first. Bypass requires a measured queue bottleneck. Retain scalar paths for sparse traffic.
 6. **Assurance.** Extend corpus coverage, cross-library interoperability, unauthenticated load, truncation, replay window and counter boundaries. Run continuous fuzz and multi-day stress. Obtain independent crypto, systems, client and licence review. Resolve findings and retest.
 7. **Clients and rollout.** Implement OS-specific adapters only against the reviewed contract. Benchmark mobile battery use and network switching. Rehearse rollback. Require separate explicit authorisation for a customer pilot.
+
+## FortisWire retirement track
+
+Follow the [dependency map](docs/deployment/fortiswire.md) before removing the legacy build. Next deliver the device credential and lease contract, reviewed remote activation and renewal, independently administered clients and the staging comparison. Keep legacy peer revocation operating until every lease is reconciled.

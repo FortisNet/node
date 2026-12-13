@@ -1,4 +1,6 @@
-# Fortis VPN laboratory
+# FortisWire VPN laboratory
+
+[Build and verify the WireGuard-free Linux lab and optional native node](../docs/deployment/fortiswire.md).
 
 This C++20 experiment is a separate build. Nothing in the node executable starts a VPN listener, creates devices or changes a production lease. Use [the specification](../docs/protocol/specification.md), [threat model](../docs/security/threat-model.md), [evidence](../docs/benchmarks/results.md) and [project log](../PROJECT_STATE.md) together.
 

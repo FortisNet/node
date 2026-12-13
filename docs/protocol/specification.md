@@ -1,6 +1,10 @@
-# Fortis lab datagram v1
+# FortisWire v1 lab datagram protocol
 
 Experimental, private test endpoints only. No WireGuard interoperability or public listener. This specifies an application protocol inside an existing secure datagram transport. It does not specify a new cipher.
+
+## Version agreement
+
+The client must offer exactly one ALPN protocol, the 12 ASCII bytes `fortiswire/1` prefixed by the length byte 0x0c. The server selects that value. Both roles require the selected value before admitting the session. Missing ALPN, a different version and extra offers are incompatible. This is a private lab identifier with no claim of registration. Earlier unversioned lab peers require an update on both ends. The name can be visible during setup. The independent TLS stream experiment remains outside this datagram negotiation.
 
 ## Association
 

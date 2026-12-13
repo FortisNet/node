@@ -19,3 +19,7 @@
 ## Lifecycle and sparse dispatch
 
 [Data and method](docs/benchmarks/lifecycle/README.md). Across 1,000 connected peers the measured epoll receive CPU delta versus poll was −96.2%, −78.6%, −31.7% and +4.8% for 1, 10, 100 and 1,000 ready peers. Three 512-peer trials completed 24,576 renewals in total. Three TCP trials retained the application connection through two renewals each.
+
+## FortisWire v1 package
+
+The [Linux ARM64 lab package](docs/deployment/fortiswire.md) at 814ca6d was 6,120,584 bytes with static OpenSSL 3.5.10. Its ELF shared dependencies were libstdc++, libgcc_s, libc and the ARM64 loader. Three disposable runs each verified one held packet and 256 alternating 64/1,420-byte inner packets after activation. The same-name wrong-certificate test rejected activation on both ends. The separate TCP harness verified 1 MiB per direction across two renewals. The macOS companion node was 14,159,592 bytes versus 14,192,776 for the normal build. Earlier speed results predate this executable and do not establish performance against kernel WireGuard for this revision.
