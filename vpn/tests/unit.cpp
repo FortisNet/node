@@ -1,3 +1,4 @@
+#include "batch.hpp"
 #include "fixture.hpp"
 #include <cstdio>
 

@@ -69,11 +69,11 @@ class Endpoint {
     if(server) SSL_set_accept_state(ssl); else SSL_set_connect_state(ssl);
   }
   bool ready() const {
-    return !retired_ && lifetime_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
+    return ssl_ && !retired_ && lifetime_.valid(Time::now()) && SSL_is_init_finished(ssl_.get()) &&
            SSL_get_verify_result(ssl_.get())==X509_V_OK;
   }
   bool step() {
-    if(retired_) return false;
+    if(!ssl_ || retired_) return false;
     if(ready()) return true;
     ERR_clear_error();
     int n=SSL_do_handshake(ssl_.get());

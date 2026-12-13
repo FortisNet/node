@@ -34,3 +34,5 @@ $(OUT)/memory: bench/memory.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
 $(OUT)/tun: bench/tun.cpp $(HEADERS) | $(OUT)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@
+$(OUT)/stress: tests/stress.cpp tests/fixture.hpp $(HEADERS) | $(OUT)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -lssl -lcrypto -o $@

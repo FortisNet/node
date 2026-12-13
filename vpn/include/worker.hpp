@@ -32,6 +32,7 @@ class Worker {
   uint32_t owner_;
   std::vector<Slot> slots_;
   Counters counters_{};
+  size_t sweep_=0;
   Buffer plain_{};
   std::array<Byte,16384> scratch_{};
   Slot* find(Handle h) {
@@ -51,6 +52,20 @@ class Worker {
   Worker& operator=(const Worker&)=delete;
   const Counters& counters() const { return counters_; }
 
+  // Called during idle turns too, so cold expired sessions release their secrets.
+  size_t sweep(size_t budget) {
+    size_t removed=0;
+    const auto now=Clock::now();
+    for(size_t i=0;i<std::min(budget,slots_.size());++i) {
+      Slot& s=slots_[sweep_];
+      if(s.session && (now>=s.lease.until || !s.session->ready())) {
+        s.session.reset();
+        ++removed;
+      }
+      if(++sweep_==slots_.size()) sweep_=0;
+    }
+    return removed;
+  }
   // Transport must already be mutually authenticated. Its bound socket outlives the lease.
   Handle admit(uint32_t index,Lease lease,std::unique_ptr<Transport> session) {
     if(index>=slots_.size() || !session || !session->ready() ||
