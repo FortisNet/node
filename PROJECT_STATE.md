@@ -47,3 +47,5 @@ Buffer policy 10acb6e and harness 2df74f6. [Three trials per mode and size](docs
 ## Linux queue experiments
 
 4cbc293 adds adaptive processing, multi-queue fixtures and CPU placement. 5b02346 measures segmented UDP independently. [Results](docs/benchmarks/queues/README.md) cover 144 packaged measurements and 81 socket cases. Default and adaptive startup, rejection, TUN TCP, UDP matrix, unit and ASan/UBSan checks passed. Additional instrumented runs covered the adaptive two-queue pinned path and UDP segmentation. No live network, kernel or production configuration changed.
+
+48438ca adds optional encrypted UDP segmentation. Packaged identity checks, ordinary and ASan/UBSan suites, and an instrumented two-queue trial linked to pinned OpenSSL passed. [Measurements](docs/benchmarks/udp-live/README.md) cover 5,996,544 timed inner packets.

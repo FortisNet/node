@@ -11,3 +11,5 @@
 - Use bounded level-triggered epoll for the Linux receiver experiment. Keep the dense poll reference because the [measured crossover](docs/benchmarks/lifecycle/summary.md) depends on workload. Require provisioned leaf certificates for this receiver. Match both certificates, role and cipher on renewal, preserve lease authority and invalidate retired handles. Keep initial admission outside the packet path.
 - Name the datagram lab FortisWire v1. Require explicit ALPN and peer certificates. Keep the tunnel executable independent of the optional HTTP node build. Preserve existing production enrollment until a reviewed replacement and rollback exist. See the [retirement plan](docs/deployment/fortiswire.md).
 - Prefer one adaptive queue for efficiency experiments and two for high multi-flow load. Keep affinity optional, sparse defaults intact and UDP segmentation isolated pending transport integration. [Tradeoffs](docs/benchmarks/queues/README.md).
+
+Keep [encrypted UDP segmentation](docs/benchmarks/udp-live/README.md) opt-in for uniform bursts. Prefer adaptive batching for mixed traffic. No kernel patch or WireGuard dependency was added.

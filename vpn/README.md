@@ -63,3 +63,5 @@ Use [the isolated scale runner](../docs/benchmarks/scale/README.md) for a paired
 ### Linux queue experiments
 
 [Queue results and reproduction](../docs/benchmarks/queues/README.md) compare bounded adaptive processing, CPU affinity and one to three TUN queues. The segmented UDP socket experiment runs separately with `sh vpn/lab.sh segments`.
+
+Use `FW_BATCH_TEST=segments sh vpn/tests/fortiswire.sh` to exercise the encrypted path. [Measurements and reproduction](../docs/benchmarks/udp-live/README.md) cover mixed and fixed sizes.

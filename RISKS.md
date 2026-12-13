@@ -23,3 +23,5 @@ The [receiver tests](docs/benchmarks/lifecycle/README.md) use connected loopback
 FortisWire v1 intentionally rejects unversioned lab peers. ALPN makes the protocol name visible. The standalone test supervisor controls both sides of a local handover from authenticated to active. It cannot coordinate independent remote hosts. The optional HTTP node build omits legacy revocation and must never be substituted on a host with live WireGuard leases.
 
 The multi-queue supervisor creates independent associations in one VM. Worker loss, ordering during queue changes and synchronized lease revocation across hosts remain open. GRO requires explicit datagram boundary recovery. Kernel crypto acceleration and physical NIC offload were not measured.
+
+[UDP segmentation](docs/benchmarks/udp-live/README.md) reserves about 110 KiB per enabled worker and raised mixed two-queue burst p99. NIC behavior and sustained loss remain untested.
