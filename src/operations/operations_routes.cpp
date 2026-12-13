@@ -467,6 +467,7 @@ void* sample_history(void* opaque) {
     if (context->errors) (void)context->errors->Flush();
     ResourceSnapshot resources = CollectResourceSnapshot();
     const int64_t sample_wall = now_of(context);
+    context->telemetry->traffic().SweepExpired(sample_wall);
     resources.sampled_at_ms = sample_wall > 0 ? static_cast<uint64_t>(sample_wall) : 0;
     const bool refresh_disk = !last_disk_sample || monotonic < last_disk_sample || monotonic - last_disk_sample >= 30000;
     uint64_t disk_total = 0, disk_used = 0;

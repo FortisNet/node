@@ -52,6 +52,8 @@ void ServiceTraffic::Record(const http::HttpCompletionTag& tag, int status, doub
   auto& slot = ring[static_cast<size_t>(epoch) % kRetention];
   if (slot.epoch > epoch) return;
   if (slot.epoch != epoch) slot = Slot{.epoch = epoch};
+  auto& newest = newest_epoch_[tag.route_index];
+  newest = std::max(newest, epoch);
   auto& bucket = slot.totals;
   if (status >= 200 && status < 300) add(bucket.ok, 1u);
   else if (status >= 400 && status < 600) {
@@ -65,6 +67,27 @@ void ServiceTraffic::Record(const http::HttpCompletionTag& tag, int status, doub
   if (tag.cache_result == http::HttpCacheResult::Hit) add(bucket.cache_hits, 1u);
   if (tag.cache_result == http::HttpCacheResult::Miss) add(bucket.cache_misses, 1u);
   add(bucket.cached_rows, static_cast<uint64_t>(tag.cached_rows));
+}
+
+size_t ServiceTraffic::SweepExpired(int64_t now_ms) {
+  if (now_ms < 0) return 0;
+  const int64_t expired_through = now_ms / kBucketMs - static_cast<int64_t>(kRetention);
+  // Eight routes per five-second sample covers the table in two minutes.
+  // Detach under the same lock as Read/Record, then free outside the lock.
+  std::array<std::unique_ptr<Slot[], base::StorageDeleter>, 8> expired;
+  size_t count = 0;
+  {
+    base::LockGuard lock(mutex_);
+    for (size_t i = 0; i < expired.size(); ++i) {
+      const size_t route = sweep_cursor_;
+      sweep_cursor_ = (sweep_cursor_ + 1) % routes_.size();
+      if (routes_[route] && newest_epoch_[route] <= expired_through) {
+        expired[count++] = std::move(routes_[route]);
+        newest_epoch_[route] = 0;
+      }
+    }
+  }
+  return count;
 }
 
 void ServiceTraffic::Read(const size_t* routes, size_t route_count, int64_t end, Bucket* output, size_t count) {
