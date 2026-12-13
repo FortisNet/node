@@ -9,7 +9,8 @@ using namespace vpn;
 using namespace vpn::lab;
 
 namespace {
-void exercise(int rounds,const Credentials& c,const Credentials& s) {
+void exercise(int rounds) {
+  Credentials c("client",Suite::aes128),s("server",Suite::aes128);
   Pool pool;
   std::array<Packet,4> q{};
   for(int i=0;i<4;++i) q[i]=synthetic(pool,i,128);
@@ -42,11 +43,10 @@ int main(int argc,char** argv) {
     auto [end,ec]=std::from_chars(arg.begin(),arg.end(),rounds);
     require(ec==std::errc{} && end==arg.end() && rounds>0 && rounds<=100000,"rounds");
   }
-  Credentials c("client",Suite::aes128),s("server",Suite::aes128);
   auto start=Time::now();
   {
     std::array<std::jthread,4> workers;
-    for(auto& w:workers) w=std::jthread([&]{exercise(rounds,c,s);});
+    for(auto& w:workers) w=std::jthread([&]{exercise(rounds);});
   }
   printf("workers=4 sessions=%d records=%lld deliberate_drops=%lld elapsed_ms=%lld\n",
          rounds*4,rounds*4096LL,rounds*4LL*34,

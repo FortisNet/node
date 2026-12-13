@@ -56,7 +56,7 @@ Totals run(Worker& w,const Load& load,int count,Policy policy,int overhead,Meter
   }
   return total;
 }
-void measure(const Credentials& client,const Credentials& server,int threads,int size,
+void measure(Suite suite,int threads,int size,
              Policy policy,int overhead,int trial,const std::string& label) {
   constexpr int count=24576;
   std::barrier start(threads+1),finish(threads+1);
@@ -64,6 +64,7 @@ void measure(const Credentials& client,const Credentials& server,int threads,int
   std::vector<Result> results(threads);
   std::vector<std::jthread> workers;
   for(auto& result:results) workers.emplace_back([&]{
+    Credentials client("client",suite),server("server",suite);
     Worker w(client,server);
     Load load(size);
     run(w,load,1024,policy,overhead,nullptr);
@@ -92,16 +93,15 @@ void measure(const Credentials& client,const Credentials& server,int threads,int
 int main() {
   header();
   for(auto suite:{Suite::aes128,Suite::aes256,Suite::chacha}) {
-    Credentials client("client",suite),server("server",suite);
     int overhead=suite==Suite::chacha?57:65;
     std::string prefix=suite==Suite::aes128?"aes128":suite==Suite::aes256?"aes256":"chacha";
     for(int trial=0;trial<3;++trial) for(int size:sizes) {
-      measure(client,server,1,size,single,overhead,trial,prefix+"-single");
+      measure(suite,1,size,single,overhead,trial,prefix+"-single");
       if(suite!=Suite::aes128) continue;
-      measure(client,server,1,size,balanced,overhead,trial,"balanced");
-      measure(client,server,1,size,enhanced,overhead,trial,"enhanced");
-      measure(client,server,1,size,ultra,overhead,trial,"ultra");
-      if(!size) for(int n:{2,4,8}) measure(client,server,n,size,balanced,overhead,trial,"balanced-"+std::to_string(n));
+      measure(suite,1,size,balanced,overhead,trial,"balanced");
+      measure(suite,1,size,enhanced,overhead,trial,"enhanced");
+      measure(suite,1,size,ultra,overhead,trial,"ultra");
+      if(!size) for(int n:{2,4,8}) measure(suite,n,size,balanced,overhead,trial,"balanced-"+std::to_string(n));
     }
   }
 }
