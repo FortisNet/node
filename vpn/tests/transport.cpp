@@ -66,6 +66,15 @@ int main() {
     pair.client.retire();
     require(!pair.client.write(payload), "retired");
   }
+  for (auto mode : {BufferMode::compact, BufferMode::library}) {
+    Credentials client("client", Suite::aes128, mode);
+    Credentials server("server", Suite::aes128,
+                       mode == BufferMode::compact ? BufferMode::library : BufferMode::compact);
+    Pair mixed(client, server);
+    require(mixed.establish() && mixed.client.write(payload) && mixed.link.b.readable(100) &&
+                std::ranges::equal(mixed.server.read(scratch), payload),
+            "mixed buffer policies");
+  }
   Credentials c("client", Suite::aes128), s("server", Suite::chacha);
   require(!Pair(c, s).establish(), "no common suite");
   puts("mutual auth, full MTU, tamper, reorder, replay, renewal and cipher checks passed");

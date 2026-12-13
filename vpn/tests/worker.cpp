@@ -24,6 +24,40 @@ struct Channel {
     return out.first(r.length);
   }
 };
+void shared_pool_tests() {
+  Credentials c("client", Suite::aes128), s("server", Suite::aes128);
+  Pair one(c, s), two(c, s);
+  Worker<Endpoint> sender(1, 2), receiver(2, 2);
+  std::array<Handle, 2> send, recv;
+  std::array<Pair*, 2> pairs{&one, &two};
+  auto expiry = Clock::now() + std::chrono::seconds(10);
+  Pool pool;
+  for (unsigned i = 0; i < 2; ++i) {
+    auto& pair = *pairs[i];
+    require(pair.establish(), "handshake");
+    send[i] = sender.admit(i, {forward, expiry, balanced}, std::make_unique<Endpoint>(std::move(pair.client)));
+    recv[i] = receiver.admit(i, {reverse, expiry, balanced}, std::make_unique<Endpoint>(std::move(pair.server)));
+  }
+  // Overwrite the same slot before either consumer drains its record.
+  for (unsigned round = 0; round < 4; ++round) {
+    for (unsigned i = 0; i < 2; ++i) {
+      auto p = synthetic(pool, 0, i ? 64 : 1429);
+      write16(pool.writable(0), 28, round * 2 + i);
+      require(sender.transmit(send[i], pool, std::span(&p, 1)) == 1, "shared send");
+    }
+    pool.writable(0).fill(0);
+    for (unsigned i : {1u, 0u}) {
+      require(pairs[i]->link.b.readable(100), "shared receive");
+      require(receiver.receive(recv[i],
+                               [&](auto packets) {
+                                 require(packets.size() == 1 && packets[0].size() == (i ? 64 : 1429) &&
+                                             read16(packets[0], 28) == round * 2 + i,
+                                         "peer isolation");
+                               }) == 1,
+              "shared delivery");
+    }
+  }
+}
 void expiry_tests() {
   Worker<Channel, Manual> worker(3, 3);
   Lease lease{forward, Manual::now() + std::chrono::seconds(1), balanced};
@@ -48,6 +82,7 @@ void expiry_tests() {
 int main() {
   static_assert(Worker<Endpoint>::slot_bytes <= 48, "per-session metadata budget");
   expiry_tests();
+  shared_pool_tests();
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   Pair link(c, s), replacement(c, s);
   Worker<Endpoint> left(1, 1), right(2, 1);

@@ -27,19 +27,24 @@ inline void verify_peers(SSL_CTX* ctx, const std::string& role) {
   SSL_CTX_set_verify_depth(ctx, 1);
   SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
 }
+enum class BufferMode { library, compact };
 class Credentials {
+  BufferMode mode_;
   std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_{SSL_CTX_new(DTLS_method()), SSL_CTX_free};
 
  public:
-  Credentials(const std::string& role, Suite suite) {
+  Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact) : mode_(mode) {
     auto* ctx = ctx_.get();
     require(ctx && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_cipher_list(ctx, name(suite)) == 1,
             "datagram suite");
+    // Local write cap only. Keep the full receive path for oversize rejection.
+    if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
     verify_peers(ctx, role);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
+  BufferMode mode() const { return mode_; }
   SSL* create() const { return SSL_new(ctx_.get()); }
 };
 
@@ -54,6 +59,7 @@ struct Lifetime {
 class Endpoint {
   std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;
   Lifetime lifetime_;
+  BufferMode mode_;
   bool retired_ = false;
   bool retry(int result) {
     int err = SSL_get_error(ssl_.get(), result);
@@ -64,7 +70,8 @@ class Endpoint {
 
  public:
   static constexpr Carrier carrier = Carrier::datagram;
-  Endpoint(const Credentials& credentials, const Socket& socket, bool server) : ssl_(credentials.create(), SSL_free) {
+  Endpoint(const Credentials& credentials, const Socket& socket, bool server)
+      : ssl_(credentials.create(), SSL_free), mode_(credentials.mode()) {
     auto* ssl = ssl_.get();
     sockaddr_in addr{};
     socklen_t len = sizeof(addr);
@@ -87,7 +94,14 @@ class Endpoint {
     if (ready()) return true;
     ERR_clear_error();
     int n = SSL_do_handshake(ssl_.get());
-    return n == 1 || retry(n);
+    if (n != 1) return retry(n);
+    // One attempt on admission, never per packet. OpenSSL retains pending buffers.
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+    if (mode_ == BufferMode::compact && ready()) SSL_free_buffers(ssl_.get());
+#else
+    (void)mode_;
+#endif
+    return true;
   }
   size_t capacity() const { return ready() ? std::min(max_plain, DTLS_get_data_mtu(ssl_.get())) : 0; }
   bool write(Bytes plain) {
