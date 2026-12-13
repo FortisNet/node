@@ -59,3 +59,7 @@ Use [the isolated scale runner](../docs/benchmarks/scale/README.md) for a paired
 ### Lifecycle and scheduling
 
 [Verification and remaining release gates](../docs/benchmarks/lifecycle/README.md) cover the pinned Linux receiver, expiry, DTLS retransmission, fair scheduling, churn, resource exhaustion and TCP continuity. Use `sh vpn/lab.sh churn` and `sh vpn/lab.sh dispatch` to produce the two CSV inputs for `vpn/bench/lifecycle_report.py`.
+
+### Linux queue experiments
+
+[Queue results and reproduction](../docs/benchmarks/queues/README.md) compare bounded adaptive processing, CPU affinity and one to three TUN queues. The segmented UDP socket experiment runs separately with `sh vpn/lab.sh segments`.

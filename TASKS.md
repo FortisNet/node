@@ -11,3 +11,7 @@
 ## FortisWire retirement track
 
 Follow the [dependency map](docs/deployment/fortiswire.md) before removing the legacy build. Next deliver the device credential and lease contract, reviewed remote activation and renewal, independently administered clients and the staging comparison. Keep legacy peer revocation operating until every lease is reconciled.
+
+## Linux acceleration follow-up
+
+Validate the [queue choices](docs/benchmarks/queues/README.md) at equal offered load on independent staging hosts. Test fail-closed group renewal and partial worker loss. Evaluate encrypted mixed-size traffic through a bounded datagram adapter before enabling segmentation. Keep the ordinary datagram path for sparse traffic and unsupported kernels.

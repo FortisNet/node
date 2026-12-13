@@ -21,3 +21,5 @@ One connected UDP socket per peer consumes descriptors and local ports. [10,000 
 The [receiver tests](docs/benchmarks/lifecycle/README.md) use connected loopback sockets and pre-authorised identities. They do not solve public admission, distributed handover or revocation. One socket per endpoint still limits capacity. Busy readiness sets can regress CPU efficiency. The one-minute idle test does not establish long-term stability or NAT survival.
 
 FortisWire v1 intentionally rejects unversioned lab peers. ALPN makes the protocol name visible. The standalone test supervisor controls both sides of a local handover from authenticated to active. It cannot coordinate independent remote hosts. The optional HTTP node build omits legacy revocation and must never be substituted on a host with live WireGuard leases.
+
+The multi-queue supervisor creates independent associations in one VM. Worker loss, ordering during queue changes and synchronized lease revocation across hosts remain open. GRO requires explicit datagram boundary recovery. Kernel crypto acceleration and physical NIC offload were not measured.

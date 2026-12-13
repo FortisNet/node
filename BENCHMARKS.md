@@ -23,3 +23,7 @@
 ## FortisWire v1 package
 
 The [Linux ARM64 lab package](docs/deployment/fortiswire.md) at 814ca6d was 6,120,584 bytes with static OpenSSL 3.5.10. Its ELF shared dependencies were libstdc++, libgcc_s, libc and the ARM64 loader. Three disposable runs each verified one held packet and 256 alternating 64/1,420-byte inner packets after activation. The same-name wrong-certificate test rejected activation on both ends. The separate TCP harness verified 1 MiB per direction across two renewals. The macOS companion node was 14,159,592 bytes versus 14,192,776 for the normal build. Earlier speed results predate this executable and do not establish performance against kernel WireGuard for this revision.
+
+## FortisWire queue trials
+
+[Queue and UDP measurements](docs/benchmarks/queues/README.md). Across 64 flows, adaptive single-queue CPU fell from 3.164 to 2.700 µs per packet. Two unpinned adaptive queues reached 3.056 Gbit/s at 3.407 µs per packet. The independent segmentation benchmark excludes live crypto.

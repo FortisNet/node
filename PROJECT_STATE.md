@@ -43,3 +43,7 @@ Buffer policy 10acb6e and harness 2df74f6. [Three trials per mode and size](docs
 ## FortisWire v1
 
 [Standalone lab and retirement plan](docs/deployment/fortiswire.md). 4db4079 adds two executable roles and required ALPN. 5f45933 adds a separate native node profile. 814ca6d requires supervisor approval after both peer checks. Linux tests, ASan/UBSan, TSan, macOS tests, TCP continuity, native profile comparison and three final package trials passed. The default application and Node OS retain compatibility. No deployment or client migration.
+
+## Linux queue experiments
+
+4cbc293 adds adaptive processing, multi-queue fixtures and CPU placement. 5b02346 measures segmented UDP independently. [Results](docs/benchmarks/queues/README.md) cover 144 packaged measurements and 81 socket cases. Default and adaptive startup, rejection, TUN TCP, UDP matrix, unit and ASan/UBSan checks passed. Additional instrumented runs covered the adaptive two-queue pinned path and UDP segmentation. No live network, kernel or production configuration changed.
