@@ -1,6 +1,8 @@
 #include "https_listener_internal.h"
 #include "file_descriptor.h"
 
+#include <functional>
+
 namespace fortis::app {
 namespace https_detail {
 uint64_t now_ms() {
@@ -328,6 +330,9 @@ bool Ingress::Configure(const HttpsLimits& limits) {
   if (!http::ReserveHttpTransports(limits.max_connections)) return false;
   connections = std::vector<std::unique_ptr<Connection>>(limits.max_connections);
   rates = std::vector<Rate>(limits.max_connections * kRateEntriesPerConnection);
+  static_assert(HttpsLimits::kMaxConnections * kRateEntriesPerConnection <= UINT16_MAX);
+  handshake_slots.resize(connections.size());
+  rate_hints.assign(rates.size(), 0);
   per_client_connections = limits.max_connections_per_address;
   application_requests = limits.max_connections - kConnectionReserve;
   available_admissions = 0;
@@ -351,7 +356,10 @@ bool Ingress::Reload() {
   return true;
 }
 
-bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
+Ingress::Rate* Ingress::FindRate(const std::string& peer, uint64_t now) {
+  // A collision or eviction must never transfer a quota between peers.
+  auto& hint = rate_hints[std::hash<std::string>{}(peer) % rate_hints.size()];
+  if (rates[hint].peer == peer) return &rates[hint];
   Rate* candidate = nullptr;
   for (auto& rate : rates) {
     if (rate.peer == peer) {
@@ -360,6 +368,12 @@ bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
     }
     if (!candidate && (rate.peer.empty() || (now > rate.updated && now - rate.updated > 60000))) candidate = &rate;
   }
+  if (candidate) hint = static_cast<uint16_t>(candidate - rates.data());
+  return candidate;
+}
+
+bool Ingress::RateAllowed(const std::string& peer, uint64_t now) {
+  Rate* candidate = FindRate(peer, now);
   if (!candidate) return false;
   if (candidate->peer != peer) {
     candidate->peer = peer;
@@ -599,8 +613,13 @@ void Ingress::Advance(Connection& connection) {
 }
 
 void Ingress::Accept(int server, bool encrypted) {
-  // Bounded accept batch; no TLS work on the accept path.
-  for (unsigned batch = 0; batch < 64; ++batch) {
+  // Only the reactor can release slots, and it cannot reap during this batch.
+  constexpr size_t kBatch = 64;
+  std::array<uint16_t, kBatch> free_slots;
+  size_t available = 0, used = 0, count = 0;
+  bool scanned = false;
+  in_addr_t previous = 0;
+  for (size_t batch = 0; batch < kBatch; ++batch) {
     sockaddr_in peer{};
     socklen_t length = sizeof(peer);
     base::FileDescriptor accepted_socket(accept(server, reinterpret_cast<sockaddr*>(&peer), &length));
@@ -610,15 +629,19 @@ void Ingress::Accept(int server, bool encrypted) {
     if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof(no_delay)) != 0) { continue; }
     char address[INET_ADDRSTRLEN]{};
     inet_ntop(AF_INET, &peer.sin_addr, address, sizeof(address));
-    size_t count = 0, free_slot = connections.size();
-    for (size_t i = 0; i < connections.size(); ++i) {
-      if (!connections[i]) {
-        free_slot = i;
-        continue;
+    if (!scanned || (used < available && peer.sin_addr.s_addr != previous)) {
+      count = 0;
+      for (size_t i = connections.size(); i-- > 0;) {
+        if (connections[i]) {
+          if (connections[i]->peer == address) ++count;
+        } else if (!scanned && available < kBatch) {
+          free_slots[available++] = static_cast<uint16_t>(i);
+        }
       }
-      if (connections[i]->peer == address) ++count;
+      previous = peer.sin_addr.s_addr;
+      scanned = true;
     }
-    if (free_slot == connections.size() || count >= per_client_connections) {
+    if (used == available || count >= per_client_connections) {
       ++rejected;
       continue;
     }
@@ -626,24 +649,32 @@ void Ingress::Accept(int server, bool encrypted) {
                                                    encrypted ? configuration : nullptr, completions.WriteFd());
     if (connection->Start()) {
       ++accepted;
-      connections[free_slot] = std::move(connection);
+      connections[free_slots[used++]] = std::move(connection);
+      ++count;
     } else ++rejected;
   }
 }
 
 void Ingress::ScheduleHandshakes(uint64_t now) {
-  size_t active = 0;
-  for (const auto& connection : connections)
-    if (connection && connection->phase == Phase::Handshake) ++active;
-  // Admit oldest first. Queued sockets have no TLS buffers yet and share
-  // the original absolute handshake deadline, including time in this queue.
-  while (active < handshakes) {
-    Connection* oldest = nullptr;
-    for (const auto& connection : connections) {
-      if (!connection || connection->phase != Phase::QueuedHandshake || connection->deadline <= now) continue;
-      if (!oldest || connection->deadline < oldest->deadline) oldest = connection.get();
-    }
-    if (!oldest) break;
+  size_t active = 0, queued = 0;
+  for (size_t i = 0; i < connections.size(); ++i) {
+    const auto& connection = connections[i];
+    if (!connection) continue;
+    const auto phase = connection->phase.load();
+    if (phase == Phase::Handshake && ++active >= handshakes) return;
+    if (phase == Phase::QueuedHandshake && connection->deadline > now)
+      handshake_slots[queued++] = static_cast<uint16_t>(i);
+  }
+  // Preserve the original absolute deadline and lowest-slot tie break.
+  const auto later = [this](uint16_t a, uint16_t b) {
+    const auto left = connections[a]->deadline, right = connections[b]->deadline;
+    return left == right ? a > b : left > right;
+  };
+  auto begin = handshake_slots.begin();
+  std::make_heap(begin, begin + queued, later);
+  while (queued && active < handshakes) {
+    std::pop_heap(begin, begin + queued, later);
+    auto& oldest = connections[handshake_slots[--queued]];
     if (!oldest->BeginHandshake()) {
       ++handshake_failures;
       oldest->Finish();

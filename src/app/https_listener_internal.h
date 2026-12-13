@@ -183,12 +183,16 @@ struct Ingress {
   size_t handshakes = kHandshakes;
   uint64_t keep_alive_idle_ms = HttpsLimits{}.keep_alive_idle_seconds * 1000ULL;
   std::vector<std::unique_ptr<Connection>> connections = std::vector<std::unique_ptr<Connection>>(kConnections);
+  // Reactor scratch. Only the prefix populated in this scheduling pass is live.
+  std::vector<uint16_t> handshake_slots = std::vector<uint16_t>(kConnections);
   struct Rate {
     std::string peer;
     double tokens = 400;
     uint64_t updated = 0;
   };
   std::vector<Rate> rates = std::vector<Rate>(kConnections * kRateEntriesPerConnection);
+  std::vector<uint16_t> rate_hints = std::vector<uint16_t>(rates.size());
+  Rate* FindRate(const std::string& peer, uint64_t now);
   std::vector<pollfd> sockets;  // Reactor-only poll set, control descriptors followed by connection slots.
   uint64_t accepted = 0;
   uint64_t rejected = 0;

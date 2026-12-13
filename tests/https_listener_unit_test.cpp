@@ -154,6 +154,9 @@ void rate_burst_and_refill() {
   Require(value->RateAllowed("one", 1010), "exact 10ms replenishes one token");
   Require(!value->RateAllowed("one", 1010), "refilled token consumed once");
   Require(!value->RateAllowed("one", 0), "backward clock cannot grant a burst");
+  // Force a collision regardless of the standard library's hash implementation.
+  std::fill(value->rate_hints.begin(), value->rate_hints.end(), 1);
+  Require(!value->RateAllowed("one", 1010), "hint collision cannot reset an exhausted bucket");
   Require(value->RateAllowed("two", 1010), "independent peer bucket");
   for (unsigned n = 0; n < 400; ++n) Require(value->RateAllowed("one", 1000000), "long idle refill capped at burst");
   Require(!value->RateAllowed("one", 1000000), "idle refill never exceeds cap");
@@ -409,6 +412,16 @@ void accept_connection_limits_and_batch() {
   Require(value->accepted > 0 && value->accepted <= 64, "accept batch bounded at 64");
   for (unsigned attempt = 0; attempt < 4 && value->accepted < 65; ++attempt) { listener.Ready(); value->Accept(listener.fd, false); }
   Require(value->accepted == 65, "remaining connections serviced by later batches");
+  auto limited = ingress();
+  Require(limited->Configure(fortis::app::HttpsLimits{64, 2}), "small per-peer cap");
+  for (unsigned i = 0; i < 4; ++i) clients.fds.push_back(listener.Connect());
+  while (limited->accepted + limited->rejected < 4) { listener.Ready(); limited->Accept(listener.fd, false); }
+  Require(limited->accepted == 2 && limited->rejected == 2 && limited->connections[63] && limited->connections[62],
+          "each successful accept consumes a distinct slot and counts towards the peer cap");
+  limited->connections[63].reset();
+  clients.fds.push_back(listener.Connect());
+  listener.Ready(); limited->Accept(listener.fd, false);
+  Require(limited->accepted == 3 && limited->connections[63], "next batch sees the freed slot");
 }
 
 void configured_connection_limits() {

@@ -210,6 +210,17 @@ void handshake_queue_limits() {
     Require(value->connections[i]->phase == (i < 32 ? Phase::Handshake : Phase::QueuedHandshake) && value->connections[i]->deadline == 2000 + i, "oldest 32 admitted without resetting absolute deadline");
   value->Reap(2000); value->ScheduleHandshakes(2000);
   Require(!value->connections[0] && value->connections[32]->phase == Phase::Handshake && value->connections[33]->phase == Phase::QueuedHandshake, "expired active handshake releases exactly one slot");
+  auto mixed = std::make_unique<Ingress>();
+  mixed->handshakes = 2;
+  const uint64_t deadlines[] = {4000, 2000, 1000, 2000, 2000};
+  for (unsigned i = 0; i < 5; ++i) {
+    mixed->connections[i] = std::make_unique<Connection>(fortis::base::FileDescriptor{}, "test", config);
+    mixed->connections[i]->deadline = deadlines[i];
+  }
+  mixed->ScheduleHandshakes(1000);
+  for (unsigned i = 0; i < 5; ++i)
+    Require(mixed->connections[i]->phase == (i == 1 || i == 3 ? Phase::Handshake : Phase::QueuedHandshake),
+            "skip expired entries and break deadline ties by slot");
   // A raised connection total admits one eighth of it: 128 of 1,024.
   auto raised = std::make_unique<Ingress>();
   Require(raised->Configure(fortis::app::HttpsLimits{1024, 224}) && raised->handshakes == 128, "raised total raises the handshake limit");
