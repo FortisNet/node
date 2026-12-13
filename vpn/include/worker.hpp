@@ -70,7 +70,8 @@ class Worker {
   }
   // Transport must already be mutually authenticated. Its bound socket outlives the lease.
   Handle admit(uint32_t index, Lease lease, std::unique_ptr<Transport> session) {
-    if (lease.carrier != Transport::carrier || index >= slots_.size() || !session || !session->ready() ||
+    if ((lease.carrier == Carrier::stream && (lease.policy.limit != 1 || lease.policy.bucket)) ||
+        lease.carrier != Transport::carrier || index >= slots_.size() || !session || !session->ready() ||
         !lease.policy.supported() || lease.until <= Timer::now())
       return {};
     Slot& s = slots_[index];
@@ -79,6 +80,16 @@ class Worker {
     s.session = std::move(session);
     s.lease = lease;
     return {owner_, index, ++s.generation};
+  }
+  // Single-owner handover. Preserve the lease and policy, even when the new
+  // transport has a later cryptographic deadline. Never reuse an old handle.
+  Handle renew(Handle current, std::unique_ptr<Transport> replacement) {
+    Slot* s = find(current);
+    if (!s || !replacement || !replacement->ready() || s->generation == std::numeric_limits<uint64_t>::max() ||
+        !s->session->same_association(*replacement) || Timer::now() >= s->lease.until)
+      return {};
+    s->session = std::move(replacement);
+    return {owner_, current.slot, ++s->generation};
   }
   bool revoke(Handle h) {
     Slot* s = find(h);
@@ -119,7 +130,8 @@ class Worker {
     if (bytes.empty()) return 0;
     const auto& r = s->lease.outbound;
     auto d = decode(bytes, {r.destination, r.source});
-    if (!d.count) {
+    const auto policy = s->lease.policy;
+    if (!d.count || d.count > policy.limit || (!policy.bucket && read16(bytes, 2))) {
       ++counters_.malformed;
       return 0;
     }

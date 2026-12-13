@@ -5,6 +5,7 @@
 #include <openssl/ssl.h>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace vpn::lab {
@@ -57,6 +58,9 @@ struct Lifetime {
 
 // Thread confined. The connected socket selects a peer, mutual TLS proves its identity.
 class Endpoint {
+  friend struct Pair;
+  // Destroy SSL and its borrowing BIO before closing an adopted descriptor.
+  std::optional<Socket> owned_;
   std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;
   Lifetime lifetime_;
   BufferMode mode_;
@@ -95,7 +99,7 @@ class Endpoint {
     ERR_clear_error();
     int n = SSL_do_handshake(ssl_.get());
     if (n != 1) return retry(n);
-    // One attempt on admission, never per packet. OpenSSL retains pending buffers.
+      // One attempt on admission, never per packet. OpenSSL retains pending buffers.
 #if OPENSSL_VERSION_NUMBER >= 0x30500000L
     if (mode_ == BufferMode::compact && ready()) SSL_free_buffers(ssl_.get());
 #else
@@ -128,6 +132,15 @@ class Endpoint {
     if (size_t(n) > max_plain) return {};
     return scratch.first(n);
   }
+  bool same_association(const Endpoint& next) const {
+    if (!ready() || !next.ready()) return false;
+    auto* a = ssl_.get();
+    auto* b = next.ssl_.get();
+    auto same = [](const X509* x, const X509* y) { return x && y && X509_cmp(x, y) == 0; };
+    return SSL_is_server(a) == SSL_is_server(b) && SSL_get_current_cipher(a) == SSL_get_current_cipher(b) &&
+           same(SSL_get_certificate(a), SSL_get_certificate(b)) &&
+           same(SSL_get0_peer_certificate(a), SSL_get0_peer_certificate(b));
+  }
   void retire() { retired_ = true; }
 };
 
@@ -135,6 +148,19 @@ struct Pair {
   Link link;
   Endpoint client, server;
   Pair(const Credentials& c, const Credentials& s) : client(c, link.a, false), server(s, link.b, true) {}
+  // Transfer socket lifetime to the worker along with the authenticated endpoint.
+  std::unique_ptr<Endpoint> take_client() { return take(client, link.a); }
+  std::unique_ptr<Endpoint> take_server() { return take(server, link.b); }
+
+ private:
+  static std::unique_ptr<Endpoint> take(Endpoint& ep, Socket& socket) {
+    require(ep.ready() && socket.fd() >= 0 && SSL_get_fd(ep.ssl_.get()) == socket.fd(), "endpoint ownership");
+    auto result = std::make_unique<Endpoint>(std::move(ep));
+    result->owned_.emplace(std::move(socket));
+    return result;
+  }
+
+ public:
   bool establish() {
     for (int i = 0; i < 64; ++i) {
       if (!client.step() || !server.step()) break;

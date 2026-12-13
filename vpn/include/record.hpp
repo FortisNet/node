@@ -79,7 +79,7 @@ inline Decoded decode(Bytes record, const Route& route) {
   if (record.size() < 4 || record.size() > max_plain || record[0] != 1 || !record[1] || record[1] > max_members)
     return {};
   size_t pad = read16(record, 2);
-  if (pad >= 128 || pad > record.size() - 4) return {};
+  if (pad >= 128 || pad > record.size() - 4 || (pad && record.size() % 128)) return {};
   for (Byte b : record.last(pad))
     if (b) return {};
   auto body = record.subspan(4, record.size() - 4 - pad);

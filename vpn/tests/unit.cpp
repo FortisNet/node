@@ -26,6 +26,8 @@ int main() {
     record[i] ^= 0xff;
   }
   require(!decode(Bytes(record).first(r.length + 1), forward).count, "trailing");
+  write16(record, 2, read16(record, 2) - 1);
+  require(!decode(view.first(view.size() - 1), forward).count, "noncanonical bucket");
   queue[0] = synthetic(pool, 0, 1429);
   require(
       encode_all(enhanced).length == 1435 && !encode(pool, queue, forward, ultra, std::span(record).first(1434)).count,

@@ -32,7 +32,10 @@ class Socket {
   Socket() { require(fd_ >= 0, "socket"); }
   Socket(const Socket&) = delete;
   Socket& operator=(const Socket&) = delete;
-  ~Socket() { close(fd_); }
+  Socket(Socket&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+  ~Socket() {
+    if (fd_ >= 0) close(fd_);
+  }
   int fd() const { return fd_; }
   bool readable(int timeout_ms) const {
     pollfd descriptor{fd_, POLLIN, 0};
