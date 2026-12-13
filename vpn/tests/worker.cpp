@@ -6,7 +6,43 @@
 using namespace vpn;
 using namespace vpn::lab;
 
+namespace {
+struct Manual {
+  inline static vpn::Clock::time_point value{};
+  static auto now() { return value; }
+};
+struct Channel {
+  bool ready() const { return true; }
+  size_t capacity() const { return max_plain; }
+  bool write(Bytes) { return false; }
+  Bytes read(std::span<Byte> out) {
+    Pool pool;
+    Packet item = synthetic(pool, 0, 64, reverse);
+    auto r = encode(pool, std::span(&item, 1), reverse, single, out);
+    Manual::value += std::chrono::seconds(1);
+    return out.first(r.length);
+  }
+};
+void expiry_tests() {
+  Worker<Channel, Manual> worker(3, 3);
+  Lease lease{forward, Manual::now() + std::chrono::seconds(1), balanced};
+  auto a = worker.admit(0, lease, std::make_unique<Channel>());
+  auto b = worker.admit(1, lease, std::make_unique<Channel>());
+  auto c = worker.admit(2, lease, std::make_unique<Channel>());
+  require(a && b && c && worker.sweep(0) == 0, "active");
+  Pool pool;
+  Packet p = synthetic(pool, 0, 64);
+  require(!worker.transmit(a, pool, std::span(&p, 1)) && worker.counters().write_failures == 1 && !worker.revoke(a),
+          "retire failed writes");
+  bool delivered = false;
+  require(!worker.receive(b, [&](auto) { delivered = true; }) && !delivered, "expiry during receive");
+  require(worker.sweep(1) == 0 && worker.sweep(1) == 1 && worker.sweep(1) == 1 && worker.sweep(3) == 0,
+          "bounded idle expiry");
+  require(!worker.transmit(c, pool, std::span(&p, 1)), "stale lease");
+}
+}  // namespace
 int main() {
+  expiry_tests();
   Credentials c("client", Suite::aes128), s("server", Suite::aes128);
   Pair link(c, s), replacement(c, s);
   Worker<Endpoint> left(1, 1), right(2, 1);

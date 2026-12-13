@@ -22,7 +22,7 @@ struct Lease {
   Clock::time_point until;
   Policy policy;
 };
-template <class Transport>
+template <class Transport, class Timer = Clock>
 class Worker {
   struct Slot {
     std::unique_ptr<Transport> session;
@@ -39,7 +39,7 @@ class Worker {
     if (!h || h.worker != owner_ || h.slot >= slots_.size()) return nullptr;
     Slot& s = slots_[h.slot];
     if (!s.session || s.generation != h.generation) return nullptr;
-    if (Clock::now() >= s.lease.until || !s.session->ready()) {
+    if (Timer::now() >= s.lease.until || !s.session->ready()) {
       s.session.reset();
       return nullptr;
     }
@@ -53,10 +53,10 @@ class Worker {
   Worker& operator=(const Worker&) = delete;
   const Counters& counters() const { return counters_; }
 
-  // Called during idle turns too, so cold expired sessions release their secrets.
+  // Call during idle turns too, so cold expired sessions release their secrets.
   size_t sweep(size_t budget) {
     size_t removed = 0;
-    const auto now = Clock::now();
+    const auto now = Timer::now();
     for (size_t i = 0; i < std::min(budget, slots_.size()); ++i) {
       Slot& s = slots_[sweep_];
       if (s.session && (now >= s.lease.until || !s.session->ready())) {
@@ -70,11 +70,11 @@ class Worker {
   // Transport must already be mutually authenticated. Its bound socket outlives the lease.
   Handle admit(uint32_t index, Lease lease, std::unique_ptr<Transport> session) {
     if (index >= slots_.size() || !session || !session->ready() || !lease.policy.supported() ||
-        lease.until <= Clock::now())
+        lease.until <= Timer::now())
       return {};
     Slot& s = slots_[index];
     if (s.generation == std::numeric_limits<uint64_t>::max()) return {};
-    if (s.session && s.lease.until > Clock::now() && s.session->ready()) return {};
+    if (s.session && s.lease.until > Timer::now() && s.session->ready()) return {};
     s.session = std::move(session);
     s.lease = lease;
     return {owner_, index, ++s.generation};
@@ -98,7 +98,7 @@ class Worker {
       ++counters_.malformed;
       return 0;
     }
-    if (Clock::now() >= s->lease.until || !s->session->write(Bytes(plain_).first(r.length))) {
+    if (Timer::now() >= s->lease.until || !s->session->write(Bytes(plain_).first(r.length))) {
       ++counters_.write_failures;
       s->session.reset();
       return 0;
@@ -122,7 +122,7 @@ class Worker {
       ++counters_.malformed;
       return 0;
     }
-    if (Clock::now() >= s->lease.until) {
+    if (Timer::now() >= s->lease.until) {
       ++counters_.denied;
       return 0;
     }
