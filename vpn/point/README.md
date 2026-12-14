@@ -107,7 +107,9 @@ FW_STALL_TEST=1 FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh
 FW_SHARED_GATEWAY=yes FW_DUAL_TEST=1 sh vpn/point/linux-test.sh
 ```
 
-The first check stops the privileged broker while a second client joins, requires the first client to keep receiving DNS replies and verifies late descriptor cleanup. It also keeps the same TCP stream across a rejected pin and two valid replacements while another device is connected. The second checks IPv6 full-MTU UDP, 128 KiB of TCP and removal of the client interface. Use the Node OS routed check for a separate IPv6 backend. Both profiles remain lab-only. Existing nonpooled clients and the original process-per-device pool remain available.
+The first check stops the privileged broker while a second client joins, requires the first client to keep receiving DNS replies and verifies late descriptor cleanup. It also keeps the same TCP stream across a rejected pin and two valid replacements while another device is connected. The ordinary shared pool test also uses [failure injection](pool_failure.py) to stop the worker and the privileged parent in separate trials. Both clients must lose their control connection and release their routes. The harness checks that the daemon tree has stopped and its UDP ports and TUNs are released. It writes a suspension marker during downtime, restarts the gateway on the same ports, verifies denial for the suspended device and checks DNS for the other device. After removing the marker, both devices must authenticate and exchange DNS. The harness explicitly restarts the service. A production watchdog and service availability during a crash remain separate concerns.
+
+The second checks IPv6 full-MTU UDP, 128 KiB of TCP and removal of the client interface. Use the Node OS routed check for a separate IPv6 backend. Both profiles remain lab-only. Existing nonpooled clients and the original process-per-device pool remain available.
 
 ### Direct Linux desktop control
 

@@ -11,7 +11,10 @@ docker exec "$b" sh -ec '
 ' sh "$server" "$client" "$second"
 docker exec -i "$b" sh -ec 'cat > client-2.pem' <"$tmp/alternate.pem"
 install_role "$c" client fortis-link
-docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired --pool "$1" 41202 "$2" "$3" 2>daemon.log' sh "$server" "$client" "$second"
+start_pool() {
+  docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired --pool "$1" 41202 "$2" "$3" 2>daemon.log' sh "$server" "$client" "$second"
+}
+start_pool
 docker exec -d "$b" python3 -B /point/pool_check.py dns 0 192.0.2.1
 docker exec -d "$b" python3 -B /point/pool_check.py dns 1 192.0.2.3
 agent() {
@@ -140,15 +143,42 @@ docker exec "$a" python3 -B /point/pool_check.py reject
 probe "$c"
 docker exec "$b" rm revoked-1
 finish "$c"
-# Terminating the supervisor must also release two active tunnels.
-for id in "$a" "$c"; do
-  docker exec "$id" sh -ec 'rm -f active closed'
-  docker exec -d "$id" python3 -B /point/linux_check.py loss
-  await_file "$id" active
-done
+open_pair() {
+  for id in "$a" "$c"; do
+    docker exec "$id" sh -ec 'rm -f active closed'
+    docker exec -d "$id" python3 -B /point/linux_check.py loss
+    await_file "$id" active
+  done
+}
+await_release() {
+  await_file "$a" closed
+  await_file "$c" closed
+  docker exec "$b" test ! -e /sys/class/net/fwpoint0
+  docker exec "$b" test ! -e /sys/class/net/fwpoint1
+}
+if test "${FW_SHARED_GATEWAY:-no}" = yes; then
+  for role in worker broker; do
+    open_pair
+    docker exec "$b" python3 -B /point/pool_failure.py "$role"
+    await_release
+    # Restart on the original addresses and ports. Existing clients must
+    # authenticate again and suspension must survive the process boundary.
+    docker exec "$b" touch revoked-1
+    start_pool
+    exercise "$c" 192.0.2.3
+    docker exec "$a" python3 -B /point/pool_check.py reject
+    docker exec "$b" test ! -e /sys/class/net/fwpoint0
+    probe "$c"
+    docker exec "$b" rm revoked-1
+    exercise "$a" 192.0.2.1
+    probe "$a"
+    probe "$c"
+    finish "$a"
+    finish "$c"
+    echo "Shared $role crash released both clients. Restart enforced suspension and fresh DNS."
+  done
+fi
+open_pair
 docker exec "$b" sh -ec 'kill -TERM "$(cat daemon.pid)"'
-await_file "$a" closed
-await_file "$c" closed
-docker exec "$b" test ! -e /sys/class/net/fwpoint0
-docker exec "$b" test ! -e /sys/class/net/fwpoint1
+await_release
 echo "Two isolated clients passed certificate rejection, concurrent DNS, independent reconnect and cleanup"
