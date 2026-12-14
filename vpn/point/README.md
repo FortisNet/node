@@ -6,7 +6,7 @@ Use this lab to test connecting and disconnecting from Flutter with real certifi
 
 ## Run
 
-Start in the Node checkout. Use a disposable Docker engine with Linux TUN and the cached lab builder from the [VPN lab](../README.md). The host needs Python 3.10+, OpenSSL, tar and Docker. For the last two commands, keep the Flutter checkout at `../app-vpn`, with desktop tooling and packages installed. On macOS open the normal preview once to create its sandbox if needed.
+Start in the Node checkout. Use a disposable Docker engine with Linux TUN and the cached lab builder from the [VPN lab](../README.md). The host needs Python 3.10+, OpenSSL, tar and Docker. For the last two commands, keep the Flutter checkout at `../vpn`, with desktop tooling and packages installed. On macOS open the normal preview once to create its sandbox if needed.
 
 ```sh
 sh vpn/point/linux-test.sh
@@ -74,7 +74,7 @@ Reservations stay stable only while the ordered configuration stays fixed. Stop 
 
 ## Separate internet test
 
-Run `FW_FLUTTER_TEST=1 ../app-vpn/tool/fortiswire-internet.command` on Apple Silicon after preparing the [Node OS test root](../../../node-os/tools/fortiswire/README.md). Omit the variable to launch the interactive Debug app. This mode makes real public DNS queries through 1.1.1.1 and HTTPS requests to example.com. An outage of either dependency fails the test.
+Run `FW_FLUTTER_TEST=1 ../vpn/tool/fortiswire-internet.command` on Apple Silicon after preparing the [Node OS test root](../../../node-os/tools/fortiswire/README.md). Omit the variable to launch the interactive Debug app. This mode makes real public DNS queries through 1.1.1.1 and HTTPS requests to example.com. An outage of either dependency fails the test.
 
 The launcher builds static binaries with the cached native build image and pinned OpenSSL archive. The client receives its own key, the CA and server certificate. The server receives its own key, the CA and client certificate. The control socket returns `E` after a successful Linux HTTPS check. A second Unix socket with suffix `.web` carries a single fixed-purpose TCP stream through the Linux TUN. Flutter performs TLS validation independently before showing success. Closing the control socket terminates the session. No host default route or resolver is changed. Automated runs also terminate the disposable gateway to exercise peer loss.
 

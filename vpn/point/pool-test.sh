@@ -129,7 +129,7 @@ if test "${FW_SHARED_GATEWAY:-no}" = yes; then
   finish "$c"
 fi
 if test "${FW_FLUTTER_TEST:-0}" = 1; then
-  python3 -B point/relay.py "$a" "$PWD/../../app-vpn"
+  python3 -B point/relay.py "$a" "$PWD/../../vpn"
 fi
 # Revoke an active slot, refuse its next handshake and leave its sibling live.
 docker exec "$a" rm -f active closed

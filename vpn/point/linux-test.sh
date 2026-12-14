@@ -96,11 +96,11 @@ docker exec "$b" sh -ec 'test "$(grep -c "Private point active" daemon.log)" = 3
 echo "Native server rejected a mismatched pin and reconnected on a new source port"
 sleep .5
 if test "${FW_FLUTTER_TEST:-0}" = run; then
-  python3 -B point/relay.py "$a" "$PWD/../../app-vpn" run
+  python3 -B point/relay.py "$a" "$PWD/../../vpn" run
   exit 0
 fi
 if test "${FW_FLUTTER_TEST:-0}" = 1; then
-  python3 -B point/relay.py "$a" "$PWD/../../app-vpn"
+  python3 -B point/relay.py "$a" "$PWD/../../vpn"
   sleep 1
 fi
 docker exec -d "$a" python3 -B /point/linux_check.py loss

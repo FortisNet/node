@@ -17,12 +17,12 @@ The workspace contains three independent Git repositories. Paths below assume th
 |---|---|---|
 | node |  `vpn`, this revision | C++20 protocol, profiles, lab workers, benchmarks and this guide |
 | node-os | `fortiswire/remove-wireguard`,  `1613acf` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
-| app-vpn | `vpn`, `dfad43e` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
+| vpn | `main`, `76de332` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
 
 From the workspace root, inspect each checkout without changing it.
 
 ```sh
-for repo in node node-os app-vpn; do
+for repo in node node-os vpn; do
   git -C "$repo" status -sb
   git -C "$repo" log -1 --oneline
   git -C "$repo" remote
@@ -74,9 +74,9 @@ Edit the canonical portable headers under `vpn/fortiswire/include/fortiswire/`. 
 
 **Node OS.** Read `node-os/docs/fortiswire-kernel-check.md`, `node-os/tools/fortiswire/README.md` and `node-os/CLOUD_PROVIDERS_REQUIREMENTS.md`. The x86-64 guest disables WireGuard. OpenSSL encrypts in userspace. Linux provides TUN, UDP, routing, optional segmentation and aggregation, nftables, connection tracking and NAT. Preserve provider NICs, storage, boot and recovery. Containers use the host kernel. A container test does not prove a guest image boots. A kernel image size delta cannot establish RAM savings.
 
-**Flutter Android.** In `app-vpn`, start at `lib/android_lab.dart`, then `android/app/src/debug/kotlin/io/fortisnet/vpn/{MainActivity,FortisService,RetryPolicy}.kt` and `android/app/src/debug/cpp/wire.cpp`. The JNI build consumes the sibling Node headers. Rebuild it after C++ changes. Android owns the TUN and protects the outer UDP socket from routing back into the tunnel. The debug service retains the TUN while retrying at 1, 2, 4 and 8 seconds following a previously ready session. Exhaustion or initial failure leaves traffic blocked while the service holds the route. Process death, permission revocation and explicit disconnect have different consequences. This is not a production kill-switch guarantee.
+**Flutter Android.** In `vpn`, start at `lib/android_lab.dart`, then `android/app/src/debug/kotlin/io/fortisnet/vpn/{MainActivity,FortisService,RetryPolicy}.kt` and `android/app/src/debug/cpp/wire.cpp`. The JNI build consumes the sibling Node headers. Rebuild it after C++ changes. Android owns the TUN and protects the outer UDP socket from routing back into the tunnel. The debug service retains the TUN while retrying at 1, 2, 4 and 8 seconds following a previously ready session. Exhaustion or initial failure leaves traffic blocked while the service holds the route. Process death, permission revocation and explicit disconnect have different consequences. This is not a production kill-switch guarantee.
 
-**Flutter iOS.** Both mobile apps use `io.fortisnet.vpn`. Read `app-vpn/ios/README.md`. Run `sh tool/build-ios-wire.sh` from Flutter after cleaning build outputs. Runner manages the system configuration and the `io.fortisnet.vpn.PacketTunnel` extension links the same C++ worker as Android. Both targets require Network Extensions and the same Keychain access group. The signing adapter is now in `app-vpn/native/platform_key.hpp`. The [integration report](FortisWire.md#ios-packet-tunnel) records the limits of the tests. Run `sh tool/test-ios-wire.sh` for the macOS loopback test, and RunnerTests for simulator checks. Never use test credential generation with a production CA. Device provisioning, physical Secure Enclave use, internet exit, packet loss and network transitions on iPhone need separate evidence.
+**Flutter iOS.** Both mobile apps use `io.fortisnet.vpn`. Read `vpn/ios/README.md`. Run `sh tool/build-ios-wire.sh` from Flutter after cleaning build outputs. Runner manages the system configuration and the `io.fortisnet.vpn.PacketTunnel` extension links the same C++ worker as Android. Both targets require Network Extensions and the same Keychain access group. The signing adapter is now in `vpn/native/platform_key.hpp`. The [integration report](FortisWire.md#ios-packet-tunnel) records the limits of the tests. Run `sh tool/test-ios-wire.sh` for the macOS loopback test, and RunnerTests for simulator checks. Never use test credential generation with a production CA. Device provisioning, physical Secure Enclave use, internet exit, packet loss and network transitions on iPhone need separate evidence.
 
 **Other clients.** The macOS desktop preview and isolated Linux diagnostics do not establish a system-wide desktop VPN. Physical Android release builds and independent iOS, macOS, Windows and Linux product adapters still need qualification. Keep host routes and DNS unchanged during isolated tests. Use the disposable FortisLab emulator for full-device testing.
 
@@ -91,7 +91,7 @@ Choose checks for the touched path. Commands below run from the **node checkout*
 | Session density | `sh vpn/lab.sh engine`, `sh vpn/lab.sh churn`, [scale methodology](benchmarks/scale/README.md). Distinguish server-only growth from combined client and server RSS. |
 | Point worker | `sh vpn/point/linux-test.sh`, `FW_POOL_TEST=1 sh vpn/point/linux-test.sh`, `sh vpn/point/pressure-test.sh PATH_TO_FORTIS_LINK` with a Linux binary |
 | Node OS | From node-os run `python3 -B tools/kernel_config.py`, `python3 -B tests/kernel_config_test.py`, `python3 -B tests/kernel_baseline_test.py`. Follow the kernel guide for guest boot and gateway tests. |
-| Flutter | From app-vpn run `flutter test test/android_lab_test.dart`, then `sh tool/build-android-wire.sh` for Android native changes. From app-vpn/android run `./gradlew :app:testDebugUnitTest`. |
+| Flutter | From vpn run `flutter test test/android_lab_test.dart`, then `sh tool/build-android-wire.sh` for Android native changes. From vpn/android run `./gradlew :app:testDebugUnitTest`. |
 | Local candidate | `sh vpn/qualify.sh` builds and tests locally, then checks stored measurements against the worker hash. It does not repeat throughput trials or authorize release. |
 
 For a new supervised binary, collect new data before updating a retained hash. On an idle native ARM64 Linux lab run the following from node. Repeat the measurement separately with the same binary. The two runs must use independent output files.
@@ -143,7 +143,7 @@ See the [engineering queue](../TASKS.md) for additional experiments. Treat targe
 
 ## Ten release phases and evidence gaps
 
-Updated 14 December 2026. Use Node OS `1613acf` and Flutter `dfad43e` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
+Updated 14 December 2026. Use Node OS `1613acf` and Flutter `76de332` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
 
 | Phase | Implemented or exercised | Still required for release |
 |---|---|---|
