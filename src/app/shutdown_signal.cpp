@@ -55,7 +55,9 @@ int SignalWakeFd() {
 
 void DrainSignalWake() {
   unsigned char bytes[256];
-  (void)read(SignalWakeFd(), bytes, sizeof(bytes));
+  const int fd = SignalWakeFd();
+  if (fd < 0) return;
+  while (read(fd, bytes, sizeof(bytes)) < 0 && errno == EINTR) {}
 }
 
 void InstallShutdownSignals() {
