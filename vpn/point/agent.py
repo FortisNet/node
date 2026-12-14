@@ -169,9 +169,19 @@ def verify_dns(worker, adapter, tun, control):
     raise ConnectionError("private DNS verification failed")
 
 
+DESKTOP = Path("/run/fortiswire/control")
+
+
+def desktop_allowed(conn, uid):
+    size = struct.calcsize("3i")
+    _, actual, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size))
+    return actual == uid
+
+
 def serve_client(args, control):
     control.settimeout(3)
-    if control.recv(1) != b"C":
+    desktop = getattr(args, "desktop_uid", None) is not None
+    if control.recv(1) != (b"L" if desktop else b"C"):
         return
     with link(args, control) as (worker, adapter):
         if getattr(args, "internet", False):
@@ -179,7 +189,7 @@ def serve_client(args, control):
             verify_internet()
             if worker.poll() is not None:
                 raise ConnectionError("worker exited during check")
-            control.sendall(b"E")
+            control.sendall(b"L" if desktop else b"E")
         else:
             verify_dns(worker, adapter, args.tun, control)
             control.sendall(b"T" if args.tun else b"D")
@@ -199,17 +209,28 @@ def serve_client(args, control):
 def listen(args):
     path = Path(args.control)
     directory = path.parent.stat()
-    if not path.is_absolute() or directory.st_uid != os.getuid() or directory.st_mode & 0o077:
+    uid = getattr(args, "desktop_uid", None)
+    if uid is not None:
+        if (sys.platform != "linux" or os.getuid() != 0 or not 0 < uid < 2**31 or
+                not args.internet or path != DESKTOP or path.parent.resolve() != DESKTOP.parent or
+                directory.st_uid != 0 or directory.st_mode & 0o777 != 0o711):
+            raise ValueError("invalid desktop control directory or identity")
+    elif not path.is_absolute() or directory.st_uid != os.getuid() or directory.st_mode & 0o077:
         raise ValueError("control socket requires an absolute path in an owner-only directory")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(path))
         try:
+            if uid is not None:
+                os.chmod(path, 0o600)
+                os.chown(path, uid, -1)
             listener.listen(1)
             print("listening", flush=True)
             while True:
                 conn, _ = listener.accept()
                 with conn:
                     try:
+                        if uid is not None and not desktop_allowed(conn, uid):
+                            continue
                         serve_client(args, conn)
                     except OSError as error:
                         print(f"connection closed ({error})", file=sys.stderr)
@@ -225,6 +246,7 @@ def main():
     parser.add_argument("--local", nargs=2, required=True)
     parser.add_argument("--peer", nargs=2, required=True)
     parser.add_argument("--control")
+    parser.add_argument("--desktop-uid", type=int)
     parser.add_argument("--tun", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--pool", action="store_true")

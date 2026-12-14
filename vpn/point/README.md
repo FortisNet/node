@@ -108,3 +108,9 @@ FW_SHARED_GATEWAY=yes FW_DUAL_TEST=1 sh vpn/point/linux-test.sh
 ```
 
 The first check keeps the same TCP stream across a rejected pin and two valid replacements while another device is connected. The second checks IPv6 full-MTU UDP, 128 KiB of TCP and removal of the client interface. Use the Node OS routed check for a separate IPv6 backend. Both profiles remain lab-only. Existing nonpooled clients and the original process-per-device pool remain available.
+
+### Direct Linux desktop control
+
+Use the sibling Node OS `FW_DESKTOP_TEST=yes` fixture for this path. The privileged isolated client uses `--desktop-uid UID --internet --tun --control /run/fortiswire/control`. It requires Linux, a positive numeric user ID and a root-owned directory of mode 0711 at the exact path. The agent creates a socket of mode 0600 owned by that user and independently checks SO_PEERCRED on accept. There is no TCP control service.
+
+The desktop sends ASCII L. An L reply means pinned admission, route configuration and the agent's HTTPS check all succeeded. The Flutter client then checks HTTPS separately. A diagnostic C command cannot acquire the desktop route. X requests teardown, acknowledged with X after the worker exits. Closing the channel releases the link. The protocol carries no address, path, flags or credentials. The namespace has a directly connected gateway and no other internet route. It is unsuitable for switching the default route on an existing desktop.

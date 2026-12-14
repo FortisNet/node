@@ -16,8 +16,8 @@ The workspace contains three independent Git repositories. Paths below assume th
 | Repository | Evidence snapshot | Responsibility |
 |---|---|---|
 | node |  `vpn`, this revision | C++20 protocol, profiles, lab workers, benchmarks and this guide |
-| node-os | `fortiswire/remove-wireguard`,  `8108a69` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
-| app-vpn | `vpn`, `0e8d3d2` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
+| node-os | `fortiswire/remove-wireguard`,  `ed13b01` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
+| app-vpn | `vpn`, `96aa2d9` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
 
 From the workspace root, inspect each checkout without changing it.
 
@@ -141,21 +141,23 @@ See the [engineering queue](../TASKS.md) for additional experiments. Treat targe
 
 ## Ten release phases and evidence gaps
 
-Updated 14 December 2026. Use Node OS `8108a69` and Flutter `0e8d3d2` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
+Updated 14 December 2026. Use Node OS `ed13b01` and Flutter `96aa2d9` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
 
 | Phase | Implemented or exercised | Still required for release |
 |---|---|---|
 | 1. Continuity | Overlapping admission, retained TUN, continuous Linux TCP across two replacements and planned Android AES refresh. | Prove uninterrupted TCP, reordering and key replacement through sleep, handoff and heavy loss. |
-| 2. Identity | Pinned authentication, per-slot suspension, Android Keystore wrapping of the disposable import and corrupted-envelope denial. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
-| 3. Routing | Public IPv4, DNS policy, independent Android checks and routed IPv6 to a private lab backend. | Public IPv6 egress, mobile dual stack, DNS fallback, path MTU and ICMP errors. |
+| 2. Identity | Pinned authentication, per-slot suspension, Local P-256 generation, signed challenge, one-use issuer, Android Keystore wrapping and corrupted-envelope denial. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
+| 3. Routing | Public IPv4, DNS policy, independent Android TCP 80 and UDP 123 outage checks and routed IPv6 to a private lab backend. | Public IPv6 egress, mobile dual stack, DNS fallback, path MTU and ICMP errors. |
 | 4. Server | Shared Linux pool and exit, bounded turns and two-device PSS measurements. | Load and admission stalls, multi-core scaling, worker failure isolation and capacity testing. |
 | 5. Android | ARM64 emulator, negotiated cipher, recovery, per-session byte totals and verified HTTPS. | Physical devices, production signing, protected profile storage and always-on behavior. |
 | 6. Kernel | Generic network capabilities retained. Read-only queue, drop and cgroup sampling in the isolated gateway. | Boot the release image and measure real NICs, IRQs and offloads per provider before tuning. |
-| 7. Other platforms | Desktop debug FFI and isolated Linux route tests. | Implement and qualify native system tunnels for macOS, iOS, Windows and Linux with platform signing and permissions. |
+| 7. Other platforms | Desktop debug FFI, direct Linux UID checks and isolated Linux HTTPS. | Qualify the Linux GUI with route and resolver recovery. Implement signed native tunnels for macOS, iOS and Windows. |
 | 8. Resources | Background Flutter polling stops. Fresh status on resume and bounded recovery. | Device energy, thermal, memory and connection quality under field conditions. |
 | 9. Endurance | Repeated paired point measurements, local DNS/HTTPS forwarding and gateway loss. | Multi-day tests across provider hardware, architectures and network changes. |
 | 10. Assurance | Debug and release FFI export checks, fuzzing, sanitizers and negative admission tests. | Independent review, remediation, rollback rehearsal and a controlled beta. |
 
 See the [14 December results](benchmarks/handover/README.md), including the failed loaded throughput repeat. Keep the benchmark and the real gateway results separate. Run `FW_ROUTED_V6=1 sh tools/fortiswire/gateway-test.sh "$PACKAGE" "$NODE_OS_IMAGE"` in Node OS for two isolated bridges. Public egress requires separate evidence.
+
+For device generation and issuer checks see [local enrollment](FortisWire.md#local-enrollment-and-linux-desktop-control). In Node OS run `sh tools/fortiswire/test-issue-device.sh` and `FW_DESKTOP_TEST=yes FW_SHARED_GATEWAY=yes FW_PUBLIC_TRANSPORT=yes sh tools/fortiswire/internet-test.sh "$PACKAGE" "$NODE_OS_IMAGE"`. The direct desktop harness uses a non-root Linux caller. It does not launch Flutter. Only the local Android launcher uses the new challenge. The separate staging flow still imports a disposable key.
 
 For the emulator, run `sh tool/fortiswire-android.sh --local` from the Flutter checkout. A successful local exit-IP match can also occur over direct routing. Require independent VPN/DNS checks, gateway counters and a negative outage probe. For the separate desktop path run `sh tool/test-native.sh`, then `FW_FLUTTER_TEST=1 sh tool/fortiswire-internet.command`. Keep these local tests separate from any deployment.
