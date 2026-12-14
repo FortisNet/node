@@ -17,7 +17,7 @@ The workspace contains three independent Git repositories. Paths below assume th
 |---|---|---|
 | node |  `vpn`, this revision | C++20 protocol, profiles, lab workers, benchmarks and this guide |
 | node-os | `fortiswire/remove-wireguard`,  `1613acf` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
-| app-vpn | `vpn`, `685f7c8` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
+| app-vpn | `vpn`, `dfad43e` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
 
 From the workspace root, inspect each checkout without changing it.
 
@@ -76,7 +76,7 @@ Edit the canonical portable headers under `vpn/fortiswire/include/fortiswire/`. 
 
 **Flutter Android.** In `app-vpn`, start at `lib/android_lab.dart`, then `android/app/src/debug/kotlin/io/fortisnet/vpn/{MainActivity,FortisService,RetryPolicy}.kt` and `android/app/src/debug/cpp/wire.cpp`. The JNI build consumes the sibling Node headers. Rebuild it after C++ changes. Android owns the TUN and protects the outer UDP socket from routing back into the tunnel. The debug service retains the TUN while retrying at 1, 2, 4 and 8 seconds following a previously ready session. Exhaustion or initial failure leaves traffic blocked while the service holds the route. Process death, permission revocation and explicit disconnect have different consequences. This is not a production kill-switch guarantee.
 
-**Flutter iOS.** Both mobile apps use `io.fortisnet.vpn`. Read `app-vpn/ios/README.md` before changing either iOS target. The Runner app uses NETunnelProviderManager for status only. The embedded `io.fortisnet.vpn.PacketTunnel` extension refuses startup until it can authenticate and bridge packetFlow to FortisWire. The app and extension request the packet tunnel entitlement. Multipath TCP is unused by the UDP transport. The simulator packaging test does not exercise VPN traffic. Physical-device signing and independent exit and outage checks remain necessary.
+**Flutter iOS.** Both mobile apps use `io.fortisnet.vpn`. Read `app-vpn/ios/README.md`. Run `sh tool/build-ios-wire.sh` from Flutter after cleaning build outputs. Runner manages the system configuration and the `io.fortisnet.vpn.PacketTunnel` extension links the same C++ worker as Android. Both targets require Network Extensions and the same Keychain access group. The signing adapter is now in `app-vpn/native/platform_key.hpp`. The [integration report](FortisWire.md#ios-packet-tunnel) records the limits of the tests. Run `sh tool/test-ios-wire.sh` for the macOS loopback test, and RunnerTests for simulator checks. Never use test credential generation with a production CA. Device provisioning, physical Secure Enclave use, internet exit, packet loss and network transitions on iPhone need separate evidence.
 
 **Other clients.** The macOS desktop preview and isolated Linux diagnostics do not establish a system-wide desktop VPN. Physical Android release builds and independent iOS, macOS, Windows and Linux product adapters still need qualification. Keep host routes and DNS unchanged during isolated tests. Use the disposable FortisLab emulator for full-device testing.
 
@@ -143,7 +143,7 @@ See the [engineering queue](../TASKS.md) for additional experiments. Treat targe
 
 ## Ten release phases and evidence gaps
 
-Updated 14 December 2026. Use Node OS `1613acf` and Flutter `685f7c8` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
+Updated 14 December 2026. Use Node OS `1613acf` and Flutter `dfad43e` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
 
 | Phase | Implemented or exercised | Still required for release |
 |---|---|---|
@@ -153,7 +153,7 @@ Updated 14 December 2026. Use Node OS `1613acf` and Flutter `685f7c8` together w
 | 4. Server | All 32 reserved slots active, isolated broker stall and 32 reconnects with stable descriptor counts, abrupt worker and broker termination with explicit restarts. | Sustained high traffic, multi-core scaling, worker failure isolation and automatic service recovery. |
 | 5. Android | ARM64 emulator, negotiated cipher, recovery, per-session byte totals and verified HTTPS. | Physical devices, production signing, protected profile storage and always-on behavior. |
 | 6. Kernel | Direct kernel boots with the cached test root on three QEMU storage buses. Separate Docker forwarding tests. | Boot the release image and measure real NICs, IRQs and offloads per provider before tuning. |
-| 7. Other platforms | Desktop debug FFI, direct Linux UID checks, isolated Linux HTTPS and iOS extension packaging. | Qualify the Linux GUI with route and resolver recovery. Implement signed native tunnels for macOS, iOS and Windows. |
+| 7. Other platforms | Desktop debug FFI, direct Linux UID checks, isolated Linux HTTPS, iOS extension build, native Apple loopback and packet bridge tests. | Qualify the Linux GUI with route and resolver recovery. Qualify the signed iOS tunnel on devices and implement macOS and Windows adapters. |
 | 8. Resources | Background Flutter polling stops. Android debug CPU, RSS and swap samples plus gateway cgroup counters. | Device energy, thermal, memory and connection quality under field conditions. |
 | 9. Endurance | Three 512-session fixture runs, 24,576 renewals total and two-device gateway reconnect tests. | Multi-day tests across provider hardware, architectures and network changes. |
 | 10. Assurance | Debug and release FFI export checks, fuzzing, sanitizers and negative admission tests. | Independent review, remediation, rollback rehearsal and a controlled beta. |
