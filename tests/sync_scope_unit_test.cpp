@@ -160,9 +160,9 @@ void concurrent_cache_invalidation() {
         return;
       }
       if (i % 8 == 0) fixture.scope.Invalidate(kDevice);
-      const unsigned first = !strcmp(rows[0].id, fixture.first.id) ? 0 : 1;
-      if (strcmp(rows[first].id, fixture.first.id) || strcmp(rows[first].address, "account:first") ||
-          strcmp(rows[1 - first].id, fixture.second.id) || strcmp(rows[1 - first].address, "account:second"))
+      const unsigned first = strcmp(rows[0].id, fixture.first.id) == 0 ? 0 : 1;
+      if (strcmp(rows[first].id, fixture.first.id) != 0 || strcmp(rows[first].address, "account:first") != 0 ||
+          strcmp(rows[1 - first].id, fixture.second.id) != 0 || strcmp(rows[1 - first].address, "account:second") != 0)
         valid = false;
     }
   };

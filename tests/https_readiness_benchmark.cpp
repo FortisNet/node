@@ -58,7 +58,10 @@ void compare(int count) {
 }
 }  // namespace
 
-int main() {
+int main() try {
   std::puts("sockets,ready,poll_us,epoll_us");
   for (int count : {64, 256, 1024, 4096}) compare(count);
+} catch (...) {
+  std::fputs("readiness benchmark failed\n", stderr);
+  return 1;
 }
