@@ -61,7 +61,7 @@ std::vector<std::string> config() {
           (args[0] == "private" || args[0] == "exit"), "gateway configuration");
   auto local = address(args[1].c_str(), "41202");
   for (size_t i = 2; i < args.size(); ++i)
-    require(address(args[i].c_str(), "1").sin_addr.s_addr != local.sin_addr.s_addr, "gateway peer");
+    PeerSources::parse(args[i], local.sin_addr);
   return args;
 }
 

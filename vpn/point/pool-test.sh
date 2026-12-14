@@ -104,6 +104,11 @@ fi
 exercise "$c" 192.0.2.3
 probe "$a"
 probe "$c"
+if test "${FW_ROAM_TEST:-0}" = 1; then
+  test "${FW_MANAGED_TEST:-0}" = 1
+  check_roaming
+  exit 0
+fi
 if test "${FW_SAMPLE_POOL:-0}" = 1; then
   docker exec "$b" python3 -B /point/pool_sample.py
   probe "$a"

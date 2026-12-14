@@ -11,7 +11,11 @@ a=
 b=
 c=
 created=
+alternate_path=
+unknown_path=
 cleanup() {
+  if test -n "$alternate_path"; then docker rm -f "$alternate_path" >/dev/null || true; fi
+  if test -n "$unknown_path"; then docker rm -f "$unknown_path" >/dev/null || true; fi
   if test -n "$a"; then docker rm -f "$a" >/dev/null || true; fi
   if test -n "$b"; then docker rm -f "$b" >/dev/null || true; fi
   if test -n "$c"; then docker rm -f "$c" >/dev/null || true; fi
