@@ -5,6 +5,7 @@
 #include "point_state.hpp"
 #include "point_lease.hpp"
 #include "exit_route.hpp"
+#include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <csignal>
@@ -41,6 +42,11 @@ inline sockaddr_in address(const char* host, const char* port) {
   return result;
 }
 
+// Optional per-association counters. Count accepted inner IP bytes only.
+struct Traffic {
+  std::atomic<uint64_t> sent{0}, received{0};
+};
+
 // Embedded clients supply their own control channel and credential directory.
 // They never redirect process-wide stdio or change the working directory.
 struct Supervisor {
@@ -48,6 +54,9 @@ struct Supervisor {
   int output = STDOUT_FILENO;
   std::string directory;
   bool mobile = false;
+  bool overlap = false;
+  Traffic* traffic = nullptr;
+  EVP_PKEY* private_key = nullptr;
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -82,11 +91,12 @@ inline void restrict_worker(int packets) {
 // The packet descriptor carries whole datagrams. A full adapter should
 // lose only this packet, never block the DTLS control loop. A short write
 // or a permanent descriptor error still terminates the worker.
-inline void deliver_packet(int fd, Bytes packet) {
+inline void deliver_packet(int fd, Bytes packet, Traffic* traffic = nullptr) {
   auto n = write(fd, packet.data(), packet.size());
   if (n < 0 && errno == EINTR) n = write(fd, packet.data(), packet.size());
   if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR)) return;
   require(n == ssize_t(packet.size()), "packet write");
+  if (traffic) traffic->received.fetch_add(packet.size(), std::memory_order_relaxed);
 }
 
 inline void transfer(bool server, Socket& sock, int packets, bool pooled = false, Byte slot = 0,
@@ -95,10 +105,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   const auto* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish_checksum = internet && server && offload && !std::strcmp(offload, "yes");
   Assignment assignment(server, server && !pooled ? 1 : slot);
-  const auto profile = internet ? fortiswire::Profile::internet : pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
+  const bool dual = internet && dual_stack();
+  const auto profile = dual ? fortiswire::Profile::dual : internet ? fortiswire::Profile::internet : pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
   const auto& prefix = supervisor.directory;
   Credentials credentials(prefix + (server ? "server" : "client"), device_suites(), BufferMode::compact, profile,
-                          (prefix + "ca.pem").c_str());
+                          (prefix + "ca.pem").c_str(), supervisor.private_key);
   std::optional<PeerCertificate> expected;
   if (!pinned) pinned = &expected.emplace((prefix + (server ? "client.pem" : "server.pem")).c_str());
   Endpoint ep(credentials, sock, server);
@@ -119,7 +130,14 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
     extended.back() = assignment.slot();
     return ep.write(extended);
   };
+  auto transmit = [&](Bytes record) {
+    if (record.empty()) return;
+    require(ep.write(record), "packet send");
+    if (supervisor.traffic)
+      supervisor.traffic->sent.fetch_add(record.size() - single_header, std::memory_order_relaxed);
+  };
   uint32_t received = 0;
+  bool requested = false;
   // Only opportunistically drain a nonblocking adapter. A duplex wakeup
   // gets one record per direction. No packet waits for a batch to fill.
   Drain drain;
@@ -128,10 +146,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   while (ep.ready()) {
     auto now = Time::now();
     require(state.valid(now), "lease or peer expired");
-    if (supervisor.mobile && state.refresh_due(now, ep.writes_left(), received)) {
-      require(send_control(true), "close before refresh");
+    if (supervisor.mobile && !requested && state.refresh_due(now, ep.writes_left(), received)) {
+      requested = true;
+      if (!supervisor.overlap) require(send_control(true), "close before refresh");
       supervisor.notify('N');
-      return;
+      if (!supervisor.overlap) return;
     }
     if (now >= next) {
       require(send_control(), "control write");
@@ -148,6 +167,16 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
       char command{};
       if (read(supervisor.input, &command, 1) != 1 || command == 'X') {
         send_control(true);
+        return;
+      }
+      // The local controller has authenticated a successor on a different
+      // socket. Relinquish the adapter without closing the peer's route.
+      if (command == 'H' && !server && pooled && state.active()) {
+        supervisor.notify('H');
+        // Park the old socket until cutover so a final heartbeat cannot
+        // encounter a closed port. No adapter or DTLS I/O after H.
+        pollfd release{supervisor.input, POLLIN, 0};
+        poll(&release, 1, 6000);
         return;
       }
       require(command == 'G' && state.grant(), "invalid grant");
@@ -184,6 +213,11 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         }
       } else if (state.active()) {
         // Exit mode deliberately carries a single member with no padding.
+        if (dual && data.size() > single_header && data[single_header] >> 4 == 6) {
+          auto packet = decode_v6(data, assignment.slot(), server);
+          if (!packet.empty()) deliver_packet(packets, packet, supervisor.traffic);
+          continue;
+        }
         auto inbound = reverse;
         if (internet && (data.size() < 6 || data[1] != 1 || read16(data, 4) != data.size() - 6 ||
                          !exit_route(inbound, data.subspan(6), server))) continue;
@@ -191,7 +225,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         if (!decoded.count || decoded.count > balanced.limit || read16(data, 2)) continue;
         const auto members = std::span(decoded.members).first(decoded.count);
         if (std::any_of(members.begin(), members.end(), [](Bytes p) { return p.size() > inner_mtu; })) continue;
-        for (auto p : members) deliver_packet(packets, p);
+        for (auto p : members) deliver_packet(packets, p, supervisor.traffic);
       }
     }
     if (fds[2].revents & POLLIN) {
@@ -208,11 +242,16 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         if (len < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) break;
         require(len > 0, "adapter closed");
         if (size_t(len) > inner_mtu) continue;
+        if (dual && buf[0] >> 4 == 6) {
+          auto record = encode_v6(frame.first(single_header + len), assignment.slot(), !server);
+          transmit(record);
+          continue;
+        }
         auto outbound_route = route;
         if (internet && !exit_route(outbound_route, Bytes(buf).first(len), !server)) continue;
         if (finish_checksum) finish_tcp_checksum(buf.first(len));
         auto record = encode_single_in_place(frame.first(single_header + len), outbound_route);
-        if (!record.empty()) require(ep.write(record), "packet send");
+        transmit(record);
       }
       if (burst && !fds[1].revents) {
         drain.observe(ready);

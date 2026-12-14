@@ -2,7 +2,7 @@
 
 Use this guide to choose the right code path, preserve its security properties and verify a change. The [protocol manual](FortisWire.md) describes the implementation in detail. The [wire specification](protocol/specification.md), [threat model](security/threat-model.md) and [release checklist](security/fortiswire-qualification.md) cover compatibility, risks and evidence.
 
-**Status on 13 December 2026.** FortisWire is a development VPN. The Android debug app routed selected internet traffic through a dedicated Node OS test gateway using both supported ciphers. The stock Node OS image starts no FortisWire gateway. Production enrollment, seamless long sessions, general internet routing, physical-device testing and independent review are open.
+**Status on 14 December 2026.** FortisWire is a development VPN. The Android debug app routed selected internet traffic through a dedicated Node OS test gateway using both supported ciphers. The local shared gateway retained a Linux TCP stream through two replacements. Android completed separate HTTPS requests across scheduled refresh. The stock Node OS image starts no FortisWire gateway. Production enrollment, seamless long sessions, general internet routing, physical-device testing and independent review are open.
 
 **Two distinctions matter on nearly every task.**
 
@@ -15,9 +15,9 @@ The workspace contains three independent Git repositories. Paths below assume th
 
 | Repository | Evidence snapshot | Responsibility |
 |---|---|---|
-| node | `vpn`, `c5803e9` | C++20 protocol, profiles, lab workers, benchmarks and this guide |
-| node-os | `fortiswire/remove-wireguard`, `ba99be9` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
-| app-vpn | `vpn`, `554fa94` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
+| node |  `vpn`, this revision | C++20 protocol, profiles, lab workers, benchmarks and this guide |
+| node-os | `fortiswire/remove-wireguard`,  `8108a69` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
+| app-vpn | `vpn`, `0e8d3d2` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
 
 From the workspace root, inspect each checkout without changing it.
 
@@ -41,6 +41,7 @@ If a sibling is missing, work on the available components and identify the missi
 | Private point connection | [link.cpp](../vpn/src/link.cpp), [point_worker.hpp](../vpn/include/point_worker.hpp), [point_state.hpp](../vpn/include/point_state.hpp) | `fortiswire/point/1`. The Linux tool and embedded Android client share the transfer loop. |
 | Device reservations | [fortiswired.cpp](../vpn/src/fortiswired.cpp), [point_lease.hpp](../vpn/include/point_lease.hpp) | `fortiswire/pool/1`. Up to 32 ordered slots, separate listener ports, allowed outer IPv4 addresses, distinct pins and individual TUNs. |
 | Flutter internet exit | [exit_route.hpp](../vpn/include/exit_route.hpp), [point lab](../vpn/point/README.md) | `fortiswire/exit/1`. Pool approval plus directional public-address policy. One unpadded member. |
+| Shared Linux gateway | [shared_gateway.hpp](../vpn/include/shared_gateway.hpp), [tests](../vpn/point/README.md#shared-gateway-and-handover) | `FW_SHARED_GATEWAY=yes`. One restricted poll loop and one TUN broker. Linux dual stack uses `FW_DUAL_STACK=yes` on both exit peers. |
 | High session counts | [session_engine.hpp](../vpn/include/session_engine.hpp), [receiver.hpp](../vpn/include/receiver.hpp) | Separate shared epoll fixture. The 10,000-session experiment does not establish gateway capacity. |
 
 Edit the canonical portable headers under `vpn/fortiswire/include/fortiswire/`. Several corresponding headers in `vpn/include/` only forward to those files. The native Node HTTP executable, preview library, supervised worker and exit service have different entry points. The experimental [TLS stream backend](../vpn/include/stream.hpp) is separate from DTLS.
@@ -66,7 +67,7 @@ Edit the canonical portable headers under `vpn/fortiswire/include/fortiswire/`. 
 
 - Supervised activation uses a private readiness and grant channel. The point path has its own encrypted controls and local supervisor. After authentication a fresh acknowledgement triggers configuration. Both grants precede forwarding. Pooled controls append the assigned slot. Do not accept a route chosen by a client.
 - [PointState](../vpn/include/point_state.hpp) limits setup to six seconds after handshake, requires an advancing acknowledgement within six seconds and caps the association at four minutes. Normal controls run once a second, with shorter setup and recovery intervals. Data and duplicate controls cannot extend liveness.
-- [Lifetime](../vpn/include/session.hpp) independently limits an endpoint to five minutes or 1,048,576 successful writes. High throughput can exhaust the counter much earlier. Preserve the limits until replacement is tested. The [supervised group handover](../vpn/tests/group.cpp) and Android reconnect are distinct from seamless exit rekeying.
+- [Lifetime](../vpn/include/session.hpp) independently limits an endpoint to five minutes or 1,048,576 successful writes. High throughput can exhaust the counter much earlier. Preserve the limits until replacement is tested. The [supervised group handover](../vpn/tests/group.cpp), the shared gateway replacement and the Android staging reconnect follow different paths.
 - A protected connection needs separate evidence for authentication, routing, working HTTPS and observed exit address. An HTTPS failure is not proof of failed authentication. Never carry a previous successful verification across a reconnect.
 
 ## 4. Follow the kernel and client boundaries
@@ -130,7 +131,7 @@ The [guard](../vpn/bench/guard_mixed.py) compares unrounded medians for one and 
 
 ### Recommended order of work
 
-1. **Continuity.** Exercise time and write limits, then implement authenticated replacement before either expires. Verify live TCP, loss, replay protection and revocation across handover, network changes and sleep.
+1. **Continuity.** Exercise overlapping replacement near both time and write limits under load. Verify live TCP, loss, replay protection and revocation across handover, network changes and sleep.
 2. **Identity.** Bind secure on-device keys to enrollment, authorization, leases, renewal and revocation. Test denial, expiry, rotation and isolation. Keep preview and production credentials separate.
 3. **Routing and privacy.** Extend the restricted IPv4 lab deliberately. Qualify DNS, IPv6, ICMP, path MTU, NAT, network changes and leak prevention through process loss. The cloud fixture currently allows selected DNS and public HTTPS only.
 4. **Scale and performance.** Integrate the shared engine and batching into the real exit only after measuring fairness, memory, queue pressure, battery and tail latency. Profile actual NIC queues, IRQs, copies and CPU before kernel changes. Repeat on supported providers with realistic client identities.
@@ -140,19 +141,21 @@ See the [engineering queue](../TASKS.md) for additional experiments. Treat targe
 
 ## Ten release phases and evidence gaps
 
-Updated 13 December 2026. Use Node OS `3c177ee` and Flutter `f954346` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/mobile/README.md) cover point workers and a local gateway.
+Updated 14 December 2026. Use Node OS `8108a69` and Flutter `0e8d3d2` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
 
 | Phase | Implemented or exercised | Still required for release |
 |---|---|---|
-| 1. Continuity | Timed and record-based early retirement with a new pinned handshake on a retained adapter. Run `sh vpn/lab.sh renewal`. | Prove uninterrupted TCP, reordering and key replacement through sleep, handoff and heavy loss. |
-| 2. Identity | Disposable mutual authentication without a password. The Linux pool can suspend an individual slot. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
-| 3. Routing | Restricted IPv4, DNS policy and independent Android route checks. | IPv6 transport, DNS fallback, path MTU, ICMP and leak tests across failure modes. |
-| 4. Server | Bounded nonblocking reads, duplex fairness, isolation and overload checks. | Bring shared scheduling into the real exit after multi-client qualification. One device still uses a dedicated worker. |
-| 5. Android | Local ARM64 emulator, negotiated cipher, recovery and verified HTTPS. | Physical devices, production signing, protected profile storage and always-on behavior. |
+| 1. Continuity | Overlapping admission, retained TUN, continuous Linux TCP across two replacements and planned Android AES refresh. | Prove uninterrupted TCP, reordering and key replacement through sleep, handoff and heavy loss. |
+| 2. Identity | Pinned authentication, per-slot suspension, Android Keystore wrapping of the disposable import and corrupted-envelope denial. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
+| 3. Routing | Public IPv4, DNS policy, independent Android checks and routed IPv6 to a private lab backend. | Public IPv6 egress, mobile dual stack, DNS fallback, path MTU and ICMP errors. |
+| 4. Server | Shared Linux pool and exit, bounded turns and two-device PSS measurements. | Load and admission stalls, multi-core scaling, worker failure isolation and capacity testing. |
+| 5. Android | ARM64 emulator, negotiated cipher, recovery, per-session byte totals and verified HTTPS. | Physical devices, production signing, protected profile storage and always-on behavior. |
 | 6. Kernel | Generic network capabilities retained. Read-only queue, drop and cgroup sampling in the isolated gateway. | Boot the release image and measure real NICs, IRQs and offloads per provider before tuning. |
 | 7. Other platforms | Desktop debug FFI and isolated Linux route tests. | Implement and qualify native system tunnels for macOS, iOS, Windows and Linux with platform signing and permissions. |
 | 8. Resources | Background Flutter polling stops. Fresh status on resume and bounded recovery. | Device energy, thermal, memory and connection quality under field conditions. |
 | 9. Endurance | Repeated paired point measurements, local DNS/HTTPS forwarding and gateway loss. | Multi-day tests across provider hardware, architectures and network changes. |
 | 10. Assurance | Debug and release FFI export checks, fuzzing, sanitizers and negative admission tests. | Independent review, remediation, rollback rehearsal and a controlled beta. |
+
+See the [14 December results](benchmarks/handover/README.md), including the failed loaded throughput repeat. Keep the benchmark and the real gateway results separate. Run `FW_ROUTED_V6=1 sh tools/fortiswire/gateway-test.sh "$PACKAGE" "$NODE_OS_IMAGE"` in Node OS for two isolated bridges. Public egress requires separate evidence.
 
 For the emulator, run `sh tool/fortiswire-android.sh --local` from the Flutter checkout. A successful local exit-IP match can also occur over direct routing. Require independent VPN/DNS checks, gateway counters and a negative outage probe. For the separate desktop path run `sh tool/test-native.sh`, then `FW_FLUTTER_TEST=1 sh tool/fortiswire-internet.command`. Keep these local tests separate from any deployment.

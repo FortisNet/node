@@ -118,6 +118,9 @@ def link(args, control=None):
             if internet:
                 from exit_client import route_default
                 route_default()
+                if os.getenv("FW_DUAL_STACK") == "yes":
+                    from exit_client import configure_v6
+                    configure_v6(slot)
             yield worker, adapter
         finally:
             with contextlib.suppress(OSError):

@@ -10,21 +10,33 @@ HOST = "example.com"
 DEVICE = "fwpoint0"
 
 
-def route_default():
-    # RTM_NEWROUTE, main table, link scope. Never replace an existing route.
-    index = socket.if_nametoindex(DEVICE)
-    route = struct.pack("=8BI", socket.AF_INET, 0, 0, 0, 254, 4, 253, 1, 0)
-    route += struct.pack("=HHI", 8, 4, index)  # RTA_OIF
-    header = struct.pack("=IHHII", len(route) + 16, 24, 0x605, 1, 0)
+def netlink(kind, data):
+    # Exclusive creation. Never replace an existing address or route.
     with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as nl:
         nl.settimeout(2)
-        nl.sendto(header + route, (0, 0))
-        data = nl.recv(8192)
-        if len(data) < 20 or struct.unpack_from("=H", data, 4)[0] != 2:
+        nl.sendto(struct.pack("=IHHII", len(data) + 16, kind, 0x605, 1, 0) + data, (0, 0))
+        reply = nl.recv(8192)
+        if len(reply) < 20 or struct.unpack_from("=H", reply, 4)[0] != 2:
             raise ConnectionError("missing route acknowledgement")
-        error = -struct.unpack_from("=i", data, 16)[0]
+        error = -struct.unpack_from("=i", reply, 16)[0]
         if error:
             raise OSError(error, os.strerror(error))
+
+
+def route_default(family=socket.AF_INET):
+    index = socket.if_nametoindex(DEVICE)
+    scope = 253 if family == socket.AF_INET else 0
+    route = struct.pack("=8BI", family, 0, 0, 0, 254, 4, scope, 1, 0)
+    netlink(24, route + struct.pack("=HHI", 8, 4, index))
+
+
+def configure_v6(slot):
+    if os.getenv("FORTIS_DISPOSABLE_LAB") != "yes" or not 1 <= slot <= 32:
+        raise ValueError("invalid IPv6 lease")
+    index = socket.if_nametoindex(DEVICE)
+    local = ipaddress.ip_address(f"fd46:5700:{slot:x}::1").packed
+    netlink(20, struct.pack("=BBBBIHH16s", socket.AF_INET6, 128, 2, 0, index, 20, 1, local))
+    route_default(socket.AF_INET6)
 
 
 def web_socket():

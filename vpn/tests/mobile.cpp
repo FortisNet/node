@@ -26,12 +26,13 @@ int main() {
   Channel tun(SOCK_DGRAM), gateway(SOCK_DGRAM);
   for (int cycle = 0; cycle < 2; ++cycle) {
     Link link;
+    Traffic tx, rx;
     Channel client(SOCK_STREAM), server(SOCK_STREAM);
     std::thread remote([&] {
-      transfer(true, link.b, gateway.pair[1], true, 1, nullptr, true, {server.pair[1], server.pair[1], ""});
+      transfer(true, link.b, gateway.pair[1], true, 1, nullptr, true, {server.pair[1], server.pair[1], "", false, false, &rx});
     });
     std::thread local([&] {
-      transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, {client.pair[1], client.pair[1], "", true});
+      transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, {client.pair[1], client.pair[1], "", true, false, &tx});
     });
     client.expect('P');
     client.expect(1);
@@ -55,6 +56,8 @@ int main() {
     else require(write(client.pair[0], "X", 1) == 1, "disconnect");
     local.join();
     remote.join();
+    require(tx.sent == 2048 && rx.received == 2048 && tx.received == 0 && rx.sent == 0,
+            "per-association inner byte counters");
   }
   std::puts("Mobile suite signal, grants and fresh associations on retained adapter passed");
 }

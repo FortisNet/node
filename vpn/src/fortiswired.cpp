@@ -34,7 +34,7 @@ class Adapter {
     require(ioctl(fd(), TUNSETIFF, &req_) == 0, "exclusive TUN");
   }
   int fd() const { return file_.fd; }
-  void activate(unsigned slot) {
+  void activate(unsigned slot, bool dual = false) {
     Socket control;
     auto set = [&](unsigned long operation, uint32_t ip) {
       sockaddr_in addr{};
@@ -50,6 +50,22 @@ class Adapter {
     require(ioctl(control.fd(), SIOCSIFMTU, &req_) == 0, "MTU");
     req_.ifr_flags = IFF_UP | IFF_POINTOPOINT | IFF_NOARP;
     require(ioctl(control.fd(), SIOCSIFFLAGS, &req_) == 0, "activate");
+    if (dual) {
+      File ipv6(socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+      struct Address6 {
+        in6_addr address{};
+        uint32_t prefix = 64;
+        int index{};
+      } local;
+      local.index = int(if_nametoindex(req_.ifr_name));
+      auto& ip = local.address.s6_addr;
+      ip[0] = 0xfd;
+      ip[1] = 0x46;
+      ip[2] = 0x57;
+      ip[5] = static_cast<unsigned char>(slot);
+      ip[15] = 2;
+      require(local.index && ioctl(ipv6.fd, SIOCSIFADDR, &local) == 0, "IPv6 lease route");
+    }
   }
 };
 
@@ -135,7 +151,7 @@ void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool interne
         !expected || value != expected || stopping) break;
     if (!admitted(index)) break;
     if (value == 'P') {
-      tun.activate(index + 1);
+      tun.activate(index + 1, internet && dual_stack());
       if (send(channel.fd, "G", 1, MSG_NOSIGNAL) != 1) break;
       expected = 'R';
     } else {
@@ -156,6 +172,13 @@ struct Device {
   std::optional<PeerCertificate> pin;
   bool internet = false;
 };
+
+void reusable(Socket& socket) {
+  int yes = 1;
+  require(!setsockopt(socket.fd(), SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)), "gateway bind");
+}
+
+#include "shared_gateway.hpp"
 
 void service(Device& device, unsigned index) {
   while (!stopping) {
@@ -255,7 +278,9 @@ int main(int argc, char** argv) {
       }
       listen_on(*device.udp, device.local);
     }
-    if (pooled) pool(devices);
+    const char* shared = std::getenv("FW_SHARED_GATEWAY");
+    if (pooled && shared && !std::strcmp(shared, "yes")) shared_gateway(devices);
+    else if (pooled) pool(devices);
     else service(devices.front(), 0);
   } catch (const std::exception& error) {
     std::fprintf(stderr, "FortisWire supervisor stopped (%s)\n", error.what());

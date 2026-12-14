@@ -12,10 +12,11 @@
 #include <string>
 
 namespace vpn::lab {
-inline void verify_peers(SSL_CTX* ctx, const std::string& role, const char* ca = "ca.pem") {
+inline void verify_peers(SSL_CTX* ctx, const std::string& role, const char* ca = "ca.pem", EVP_PKEY* supplied = nullptr) {
   require(SSL_CTX_load_verify_locations(ctx, ca, nullptr) == 1 &&
               SSL_CTX_use_certificate_file(ctx, (role + ".pem").c_str(), SSL_FILETYPE_PEM) == 1 &&
-              SSL_CTX_use_PrivateKey_file(ctx, (role + ".key").c_str(), SSL_FILETYPE_PEM) == 1 &&
+              (supplied ? SSL_CTX_use_PrivateKey(ctx, supplied) :
+                          SSL_CTX_use_PrivateKey_file(ctx, (role + ".key").c_str(), SSL_FILETYPE_PEM)) == 1 &&
               SSL_CTX_check_private_key(ctx) == 1,
           "credentials");
   SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
@@ -31,7 +32,8 @@ class Credentials {
 
  public:
   Credentials(const std::string& role, Suite suite, BufferMode mode = BufferMode::compact,
-              fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem") : policy_(suite), mode_(mode), profile_(profile) {
+              fortiswire::Profile profile = fortiswire::Profile::supervised, const char* ca = "ca.pem",
+              EVP_PKEY* supplied = nullptr) : policy_(suite), mode_(mode), profile_(profile) {
     auto* ctx = ctx_.get();
     require(ctx && fortiswire::configure(ctx, profile_) && SSL_CTX_set_min_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
                 SSL_CTX_set_max_proto_version(ctx, DTLS1_2_VERSION) == 1 &&
@@ -52,7 +54,7 @@ class Credentials {
     }
     // Local write cap only. Keep the full receive path for oversize rejection.
     if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
-    verify_peers(ctx, role, ca);
+    verify_peers(ctx, role, ca, supplied);
     SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_QUERY_MTU);
   }
   fortiswire::Profile profile() const { return profile_; }

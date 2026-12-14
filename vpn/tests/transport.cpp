@@ -22,7 +22,7 @@ void cipher_policy_tests(Bytes payload) {
               !allows(Suite::aes_preferred, "unapproved") && !allows(Suite::chacha, name(Suite::aes128)),
           "cipher allowlist");
   std::array<Byte, 16384> scratch{};
-  for (auto profile : {Profile::supervised, Profile::point, Profile::pool, Profile::internet}) {
+  for (auto profile : {Profile::supervised, Profile::point, Profile::pool, Profile::internet, Profile::dual}) {
     for (bool client_fast : {false, true}) {
       for (bool server_fast : {false, true}) {
         Credentials client("client", device_suites({client_fast, client_fast, true}), BufferMode::compact, profile);
@@ -51,7 +51,7 @@ void cipher_policy_tests(Bytes payload) {
   Pair aes(accelerated, fast_server), chacha(accelerated, software);
   require(aes.establish() && chacha.establish() && !aes.client.same_association(chacha.client),
           "suite changes require fresh admission");
-  std::printf("16 DTLS policy combinations passed, local suite %s\n", native.client.negotiated_suite().data());
+  std::printf("20 DTLS policy combinations passed, local suite %s\n", native.client.negotiated_suite().data());
 }
 
 void exit_tests() {
@@ -64,6 +64,40 @@ void exit_tests() {
     require(!exit_route(route, packet.first(27), outbound), "truncated exit");
     return exit_route(route, packet, outbound);
   };
+  std::array<Byte, single_header + 48> frame{};
+  auto ip6 = std::span(frame).subspan(single_header);
+  ip6[0] = 0x60;
+  ip6[5] = 8;
+  ip6[6] = 17;
+  ip6[7] = 64;
+  require(inet_pton(AF_INET6, "fd46:5700:1::1", ip6.data() + 8) == 1 &&
+          inet_pton(AF_INET6, "2606:4700:4700::1111", ip6.data() + 24) == 1, "v6 fixture");
+  ip6[45] = 8;
+  ip6[47] = 1;
+  require(encode_v6(frame, 1, true).size() == frame.size() && decode_v6(frame, 1, true).size() == 48 &&
+          decode_v6(frame, 1, false).empty() && decode_v6(frame, 2, true).empty(), "v6 lease binding");
+  for (size_t i = 0; i < frame.size(); ++i)
+    require(decode_v6(Bytes(frame).first(i), 1, true).empty(), "v6 truncation");
+  for (int offset : {0, 1, 2, 3, 4, 5}) {
+    frame[offset] ^= 1;
+    require(decode_v6(frame, 1, true).empty(), "v6 invalid framing");
+    frame[offset] ^= 1;
+  }
+  for (int offset : {5, 7, 45, 47}) {
+    auto saved = ip6[offset];
+    ip6[offset] = 0;
+    require(!exit_v6(ip6, 1, true), "v6 invalid header");
+    ip6[offset] = saved;
+  }
+  for (int next : {0, 6, 43, 44, 50, 59, 60}) {
+    ip6[6] = Byte(next);
+    require(!exit_v6(ip6, 1, true), "v6 extension, fragment or short TCP");
+  }
+  ip6[6] = 17;
+  for (auto addr : {"::1", "::ffff:1.1.1.1", "fe80::1", "fd46:5700:2::1", "ff02::1",
+                    "2001:db8::1", "2001::1", "2002::1", "3fff::1"}) {
+    require(inet_pton(AF_INET6, addr, ip6.data() + 24) == 1 && !exit_v6(ip6, 1, true), "v6 special address");
+  }
   Route web{forward.source, {1, 1, 1, 1}};
   require(allowed(web, true) && allowed({web.destination, web.source}, false), "public exit");
   auto other = lease_route(2).source;
@@ -161,6 +195,28 @@ void point_tests() {
   Credentials pool_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::pool);
   Credentials exit_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::internet);
   Credentials exit_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::internet);
+  Credentials dual_client("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::dual);
+  Credentials dual_server("server", Suite::aes128, BufferMode::compact, fortiswire::Profile::dual);
+  require(!Pair(dual_client, exit_server).establish() && !Pair(exit_client, dual_server).establish(),
+          "no silent exit downgrade");
+  auto read_key = [](const char* filename) {
+    std::unique_ptr<BIO, decltype(&BIO_free)> input(BIO_new_file(filename, "r"), BIO_free);
+    require(input != nullptr, "open test key");
+    return std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>(
+        PEM_read_bio_PrivateKey(input.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
+  };
+  auto device = read_key("client.key"), rejected = read_key("alternate.key");
+  require(device && rejected, "load supplied keys");
+  Credentials supplied("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::internet,
+                       "ca.pem", device.get());
+  device.reset();
+  require(Pair(supplied, exit_server).establish(), "supplied key lifetime");
+  bool refused = false;
+  try {
+    Credentials wrong_key("client", Suite::aes128, BufferMode::compact, fortiswire::Profile::internet,
+                          "ca.pem", rejected.get());
+  } catch (const std::runtime_error&) { refused = true; }
+  require(refused, "mismatched supplied key cannot fall back to disk");
   Pair internet(exit_client, exit_server), wrong_pool(pool_client, exit_server),
        wrong_exit(exit_client, pool_server), wrong_point(point_client, exit_server);
   require(internet.establish() && !wrong_pool.establish() && !wrong_exit.establish() &&

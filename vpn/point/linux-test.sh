@@ -33,9 +33,11 @@ chmod 755 "$tmp/fortis-link" "$tmp/fortiswired"
 docker network create --internal "$network" >/dev/null
 created=1
 start() {
-  docker run -d --network "$network" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_BIND_SERVICE \
+  dual=no
+  if test "${FW_DUAL_TEST:-0}" = 1; then dual=yes; fi
+  docker run -d -e FW_DUAL_STACK="$dual" --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 --network "$network" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_BIND_SERVICE \
     --security-opt no-new-privileges --device /dev/net/tun:/dev/net/tun:rw \
-    -e FORTIS_DISPOSABLE_LAB=yes --tmpfs /run/fw:rw,exec,nosuid,mode=0700 \
+    -e FORTIS_DISPOSABLE_LAB=yes -e FW_SHARED_GATEWAY="${FW_SHARED_GATEWAY:-no}" --tmpfs /run/fw:rw,exec,nosuid,mode=0700 \
     -v "$root/point:/point:ro" -w /run/fw "$image" sleep 1800
 }
 a=$(start)
@@ -52,6 +54,16 @@ addr() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddres
 client=$(addr "$a")
 server=$(addr "$b")
 test -n "$client" && test -n "$server" && test "$server" != "$client"
+if test "${FW_DUAL_TEST:-0}" = 1; then
+  docker exec "$b" cp client.pem client-1.pem
+  docker exec -d "$b" sh -ec 'exec ./fortiswired --exit "$1" 41202 "$2" 2>daemon.log' sh "$server" "$client"
+  docker exec -d "$b" sh -ec 'exec python3 -B /point/dual_check.py server 2>dual.log'
+  docker exec "$a" python3 -B /point/dual_check.py "$client" "$server" || {
+    docker exec "$b" cat daemon.log dual.log
+    exit 1
+  }
+  exit 0
+fi
 if test "${FW_POOL_TEST:-0}" = 1; then
   . ./point/pool-test.sh
   exit 0

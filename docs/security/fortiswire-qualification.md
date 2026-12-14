@@ -28,3 +28,9 @@ Run the sibling Node OS guest check separately. For Flutter, build macOS debug a
 1. Bind all evidence to source revisions, dependency versions, binary hashes and platform. Review [framing and cryptographic boundaries](../FortisWire.md), certificate lifecycle, replay handling, routing, resource exhaustion, lease failure and privilege separation. Record reviewer identity, scope, findings, severity, remediation commits and independent retest results.
 2. Follow the [staging plan](../deployment/vpn-lab.md) on approved isolated hosts. Preserve raw counters, workload schedules and failures. Report generator costs separately. Establish deployment-specific throughput, tail latency, memory, loss and recovery budgets before testing.
 3. Require the reviewed build to pass the complete device, provider, failure and rollback matrix. Keep the release blocked on missing evidence, unresolved high-impact findings, absent owner approval or changed unreviewed binaries. Local scripts have no release authority.
+
+## Shared gateway evidence, 14 December 2026
+
+The [Linux handover case](../../vpn/point/handover_check.py) uses an existing TCP socket, rejected leaf and two fresh grants. The [dual-stack case](../../vpn/point/dual_check.py) verifies IPv6 on the kernel route. A separate Node OS test forwards packets between two internal bridges. Public IPv6 egress, external roaming and physical mobile platforms remain unqualified.
+
+Reproduce the supervised worker tests from the [current measurements](../benchmarks/handover/README.md). The loaded repeat missed the 1% limit. Both isolated runs passed. Record the concurrent workload and retain the failing sample. Qualification on dedicated provider hardware, sustained concurrent load, broker failure injection, signing and independent review remain release blockers.

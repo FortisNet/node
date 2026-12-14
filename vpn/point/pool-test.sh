@@ -54,6 +54,14 @@ sleep .5
 exercise "$c" 192.0.2.3
 probe "$a"
 probe "$c"
+if test "${FW_SAMPLE_POOL:-0}" = 1; then
+  docker exec "$b" python3 -B /point/pool_sample.py
+  probe "$a"
+  probe "$c"
+  finish "$a"
+  finish "$c"
+  exit 0
+fi
 finish "$a"
 probe "$c"
 docker exec "$b" test ! -e /sys/class/net/fwpoint0
@@ -63,6 +71,20 @@ probe "$c"
 finish "$c"
 probe "$a"
 finish "$a"
+if test "${FW_SHARED_GATEWAY:-no}" = yes; then
+  exercise "$c" 192.0.2.3
+  docker exec -d "$b" python3 -B /point/linux_check.py echo
+  docker exec "$a" sh -ec 'mkdir wrong; cp ca.pem server.pem wrong/'
+  for suffix in pem key; do
+    docker exec -i "$a" sh -ec 'umask 077; cat > "wrong/client.$1"' sh "$suffix" <"$tmp/alternate.$suffix"
+  done
+  docker exec "$a" python3 -B /point/handover_check.py "$client" "$server" || {
+    docker exec "$b" cat daemon.log
+    exit 1
+  }
+  probe "$c"
+  finish "$c"
+fi
 if test "${FW_FLUTTER_TEST:-0}" = 1; then
   python3 -B point/relay.py "$a" "$PWD/../../app-vpn"
 fi

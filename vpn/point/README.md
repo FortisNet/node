@@ -95,3 +95,16 @@ These are fault-injection checks, not throughput measurements. They isolate queu
 The previous ARM64 worker stopped at packet ten in the blocked-adapter test. When five consecutive controls were lost, its session expired after 2,999 data packets had arrived. In the updated static ARM64 and emulated x86-64 runs, both workers recovered on the original session after the blocked queue drained. Both delivered all 4,000 test data packets during the five-control loss run. With all server controls suppressed, they closed at 6.00 and 6.02 seconds respectively. Counts can vary with scheduling.
 
 On the Android 35 ARM64 emulator and temporary London x86-64 gateway, the independent exit app passed five consecutive checks. The forced outage produced a timeout and the next successful exit check used the same Android interface. An additional post-recovery HTTPS request timed out on that run, without another gateway authentication. A fresh run with timing diagnostics passed the outage test and all five post-recovery checks on one association. The five elapsed times were 1,056, 3,170, 364, 495 and 1,673 ms. The slowest spent 3,063 ms reaching completion of connection setup with TLS. The emulator had a 3,072 kbit/s network cap and background traffic. These observations leave occasional slow HTTPS setup and the cause of the original uncontrolled timeout open for investigation.
+
+### Shared gateway and handover
+
+Set `FW_SHARED_GATEWAY=yes` for an isolated pooled or exit gateway. The [shared loop](../include/shared_gateway.hpp) uses one capability-restricted child and one privileged supervisor per pool. Each of at most 32 slots keeps its own allowed address, UDP port, certificate and TUN. The parent passes a newly activated adapter over a private Unix socket after admission. It does not parse DTLS. The child shares credentials and a 16 KiB scratch area, checks revocation every 200 ms and rotates through all slots. Dispatch handles one inbound record and up to four outbound packets per slot per pass, with one outbound packet on duplex readiness. There is no shared-port discovery. A worker failure affects its pool. Adapter setup is synchronous, so measure admission latency under load before increasing capacity.
+
+Run these from Node with disposable Docker networks.
+
+```sh
+FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh
+FW_SHARED_GATEWAY=yes FW_DUAL_TEST=1 sh vpn/point/linux-test.sh
+```
+
+The first check keeps the same TCP stream across a rejected pin and two valid replacements while another device is connected. The second checks IPv6 full-MTU UDP, 128 KiB of TCP and removal of the client interface. Use the Node OS routed check for a separate IPv6 backend. Both profiles remain lab-only. Existing nonpooled clients and the original process-per-device pool remain available.
