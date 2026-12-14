@@ -3,7 +3,7 @@
 set -eu
 umask 077
 openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-  -subj /CN=Disposable-Lab-CA -addext 'basicConstraints=critical,CA:TRUE' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' -subj /CN=Disposable-Lab-CA -addext 'basicConstraints=critical,CA:TRUE' \
   -keyout ca.key -out ca.pem
 for role in client server outsider alternate; do
   name=$role
