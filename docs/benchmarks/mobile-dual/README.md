@@ -22,6 +22,10 @@ A separate run against the static Linux ARM64 gateway used two pinned clients. O
 
 The separate [in-process fixture](../../../vpn/bench/churn.cpp) created 512 sessions per run, idled for one minute, forced partial descriptor allocation failure, then replaced each session 16 times. All three runs returned from 1,027 live descriptors to three. The [raw samples](churn.csv) report peak RSS for both sides in one process. They cannot establish the memory cost of a production gateway. Reproduce with `sh vpn/lab.sh churn`.
 
+### Abrupt loss of a gateway process
+
+A fresh two-slot pool ran the static ARM64 gateway on an internal Docker network. The [fault test](../../../vpn/point/pool_failure.py) terminated the worker and the privileged adapter broker in separate trials with two authenticated devices. Both clients lost their sessions in each trial. Both daemon processes stopped, the UDP ports were released and both server interfaces disappeared. The test harness suspended slot one while the server was down and restarted the daemon on its original ports. Slot two verified DNS while slot one was denied. After lifting the suspension, both verified DNS. A final graceful stop released both interfaces. This documents the shared failure domain. No live session survives a process crash.
+
 ## Resource samples
 
 These samples were taken during the second stream test under light echo traffic. The VPN app was in the background while the probe was visible. Several other builds ran on the host. The intervals are separate and neither is an idle baseline.
@@ -30,3 +34,23 @@ These samples were taken during the second stream test under light echo traffic.
 - The [gateway cgroup](gateway.csv) used 18,436 microseconds of CPU over ten seconds, approximately 0.18% of one core. Memory readings were 9,560,064 and 9,641,984 bytes. Drop and error counters on the TUN stayed at zero. This includes helpers and the container's other work. Enter `sample` in the local launcher to capture two readings.
 
 For the Android test, run `FW_PUBLIC_TRANSPORT=yes FW_DUAL_STACK=yes sh tool/fortiswire-android.sh --local` in Flutter. Connect in FortisLab and enter `stream6` in the launcher. Keep the emulator alive through the scheduled renewal.
+
+## Keystore signing and profile activation
+
+A fresh Android 15 ARM64 emulator was used for each trial. All used the same 3,072 kbit/s cap, a shared gateway and the separate probe app. Android signed DTLS handshakes through Keystore. HTTPS used public IPv4. The backend for the continuous TCP echo was on an isolated IPv6 bridge. The initial AES run used an intermediate build that still contained the older enrollment fallback. The subsequent build removed it and required activation before Connect. These runs establish functional behavior only. They are unsuitable for comparing cipher performance.
+
+The first automatic gateway used the same ARM64 binary as the second run above. The instrumented ChaCha-only gateway had SHA-256 `c5f32d142b4d1b17fb4f0061c6a30d8d4b1c7a1f12cdf98aa199813900ac99ab`. The Android debug APK in that trial had SHA-256 `e1e67708d78a0a2b6f9c46cc2e4b82869067957d1a37b7ffaa7a2e900fc4d548`. The [process sample](android-chacha.csv) recorded 96 CPU ticks at 100 Hz over 30.029 seconds, about 3.2% of one core. The first interval accounts for 74 ticks. RSS ranged from 66.6 to 70.5 MiB with substantial swap. This measures the entire debug app on a busy emulator.
+
+| Negotiated suite | Verified echoes | Elapsed | Longest echo | Client / gateway index |
+|---|---:|---:|---:|---|
+| AES-128-GCM, intermediate app | 918 | 235.257 s | 38 ms | 18 / 11 |
+| ChaCha20-Poly1305, activation required | 914 | 235.175 s | 242 ms | 18 / 11 |
+| AES-128-GCM, activation required | 920 | 235.244 s | 17 ms | 18 / 11 |
+
+In each trial the backend accepted one TCP connection, both forwarding counters advanced and the gateway admitted two authenticated associations. The probe exchanged verified bytes on both sides of the replacement. The app verified HTTPS on return to the foreground. A maximum includes scheduling and network delays. These samples do not isolate renewal time.
+
+After the ChaCha stream, the operator disconnected explicitly and ran the Flutter profile test. Adding whitespace to the pinned leaf and endpoint, removing the public marker and removing the profile tag each prevented connection. Each check started a new app process and confirmed that tun0 was absent. Restoring the original profile allowed the app to reconnect, verify HTTPS and disconnect. There were three authenticated gateway sessions in total, including initial admission, renewal and recovery.
+
+The final automatic gateway (SHA-256 `934d3c09cb3cdbd83607d125a96873621811b742a875abee25b64d233ea815e5`) negotiated AES-128-GCM with the same APK used for ChaCha. Both instrumented gateways logged the negotiated cipher at initial admission and renewal. The [AES process sample](android-aes.csv) recorded 62 CPU ticks at 100 Hz over 30.036 seconds, about 2.1% of a core, with RSS between 70.8 and 84.1 MiB. The first interval accounted for 47 ticks. The emulator was running background traffic and the host ran other tests. Do not use these samples to rank ciphers or estimate battery life.
+
+After the final AES stream, the independent Android probe verified the configured DNS and both default routes. A public IPv4 TCP connection succeeded, failed during suspension and succeeded again after a new authenticated session. Android tun0 retained index 18 throughout. Flutter verified HTTPS again. Run `recovery` in the local Node OS launcher with the public profile enabled to repeat this check.

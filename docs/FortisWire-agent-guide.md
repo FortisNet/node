@@ -16,8 +16,8 @@ The workspace contains three independent Git repositories. Paths below assume th
 | Repository | Evidence snapshot | Responsibility |
 |---|---|---|
 | node |  `vpn`, this revision | C++20 protocol, profiles, lab workers, benchmarks and this guide |
-| node-os | `fortiswire/remove-wireguard`,  `c4d83bd` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
-| app-vpn | `vpn`, `a17000a` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
+| node-os | `fortiswire/remove-wireguard`,  `9808ebe` | Kernel, image, firewall, isolated network tests and temporary staging lifecycle |
+| app-vpn | `vpn`, `f8775aa` | Flutter, Android VpnService, JNI, independent probe and desktop diagnostics |
 
 From the workspace root, inspect each checkout without changing it.
 
@@ -141,14 +141,14 @@ See the [engineering queue](../TASKS.md) for additional experiments. Treat targe
 
 ## Ten release phases and evidence gaps
 
-Updated 14 December 2026. Use Node OS `c4d83bd` and Flutter `a17000a` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
+Updated 14 December 2026. Use Node OS `9808ebe` and Flutter `f8775aa` together with this Node revision. The [session and supervisor contract](FortisWire.md#mobile-session-refresh-and-per-device-suspension) explains the new local events. Rebuild JNI whenever the shared headers change. The [measurements](benchmarks/handover/README.md) cover supervised workers and the shared gateway.
 
 | Phase | Implemented or exercised | Still required for release |
 |---|---|---|
-| 1. Continuity | Overlapping admission, retained TUN, continuous Linux TCP across two replacements and continuous Android IPv6 TCP during planned AES refresh. | Test TCP and key replacement over sleep, handoff and heavy loss with both cipher profiles. |
-| 2. Identity | Pinned authentication, per-slot suspension, Local P-256 generation, signed challenge, one-use issuer, Android Keystore wrapping and corrupted-envelope denial. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
-| 3. Routing | Public IPv4, DNS policy, Android TCP 80 and UDP 123 outage checks and mobile dual stack to an isolated IPv6 backend. | Public IPv6 egress, DNS fallback, path MTU and ICMP errors. |
-| 4. Server | All 32 reserved slots active, isolated broker stall and 32 reconnects with stable descriptor counts. | Sustained high traffic, multi-core scaling, worker failure isolation and broker crash recovery. |
+| 1. Continuity | Overlapping admission, retained TUN, continuous Linux TCP across two replacements and continuous Android IPv6 TCP during planned refresh with both cipher profiles. | Test TCP and key replacement over sleep, handoff and heavy loss with both cipher profiles. |
+| 2. Identity | Pinned authentication, per-slot suspension, Android Keystore P-256 signing, signed challenge, one-use issuer and authenticated saved profiles. | Hardware-backed device keys, enrollment, fleet revocation, credential rotation and audit history. |
+| 3. Routing | Public IPv4, alternate TCP and UDP DNS denial in Linux, Android TCP 80 and UDP 123 outage checks and mobile dual stack to an isolated IPv6 backend. | Public IPv6 egress, DNS fallback, path MTU and ICMP errors. |
+| 4. Server | All 32 reserved slots active, isolated broker stall and 32 reconnects with stable descriptor counts, abrupt worker and broker termination with explicit restarts. | Sustained high traffic, multi-core scaling, worker failure isolation and automatic service recovery. |
 | 5. Android | ARM64 emulator, negotiated cipher, recovery, per-session byte totals and verified HTTPS. | Physical devices, production signing, protected profile storage and always-on behavior. |
 | 6. Kernel | Direct kernel boots with the cached test root on three QEMU storage buses. Separate Docker forwarding tests. | Boot the release image and measure real NICs, IRQs and offloads per provider before tuning. |
 | 7. Other platforms | Desktop debug FFI, direct Linux UID checks and isolated Linux HTTPS. | Qualify the Linux GUI with route and resolver recovery. Implement signed native tunnels for macOS, iOS and Windows. |
@@ -158,8 +158,10 @@ Updated 14 December 2026. Use Node OS `c4d83bd` and Flutter `a17000a` together w
 
 See the [14 December results](benchmarks/handover/README.md), including the failed loaded throughput repeat. Keep the benchmark and the real gateway results separate. Run `FW_ROUTED_V6=1 sh tools/fortiswire/gateway-test.sh "$PACKAGE" "$NODE_OS_IMAGE"` in Node OS for two isolated bridges. Public egress requires separate evidence.
 
-For device generation and issuer checks see [local enrollment](FortisWire.md#local-enrollment-and-linux-desktop-control). In Node OS run `sh tools/fortiswire/test-issue-device.sh` and `FW_DESKTOP_TEST=yes FW_SHARED_GATEWAY=yes FW_PUBLIC_TRANSPORT=yes sh tools/fortiswire/internet-test.sh "$PACKAGE" "$NODE_OS_IMAGE"`. The direct desktop harness uses a non-root Linux caller. It does not launch Flutter. Only the local Android launcher uses the new challenge. The separate staging flow still imports a disposable key.
+For device generation and issuer checks see [local enrollment](FortisWire.md#local-enrollment-and-linux-desktop-control). In Node OS run `sh tools/fortiswire/test-issue-device.sh` and `FW_DESKTOP_TEST=yes FW_SHARED_GATEWAY=yes FW_PUBLIC_TRANSPORT=yes sh tools/fortiswire/internet-test.sh "$PACKAGE" "$NODE_OS_IMAGE"`. The direct desktop harness uses a non-root Linux caller. It does not launch Flutter. Both Android launchers now use the same enrollment and profile activation helper. Use a fresh emulator each time. The staging path needs a separate retest after this change. Never copy a PEM private key to Android.
+
+Run `FW_SANITIZE=yes sh tool/test-platform-key.sh` from Flutter for the OpenSSL adapter. It uses disposable software signers with different keys on simultaneous threads. Test the actual Android Keystore by launching the local emulator. After a successful connection and explicit Disconnect in public IPv4 mode, run `python3 -B tool/check-android-profile.py` from Flutter with the app visible. It checks saved profile rejection and recovery. The app must have already obtained Android consent. Never run these tests with a personal profile.
 
 For the emulator, run `sh tool/fortiswire-android.sh --local` from the Flutter checkout. A successful local exit-IP match can also occur over direct routing. Require independent VPN/DNS checks, gateway counters and a negative outage probe. For the separate desktop path run `sh tool/test-native.sh`, then `FW_FLUTTER_TEST=1 sh tool/fortiswire-internet.command`. Keep these local tests separate from any deployment.
 
-For the [mobile dual-stack results](benchmarks/mobile-dual/README.md) use `FW_DUAL_STACK=yes FW_PUBLIC_TRANSPORT=yes sh tool/fortiswire-android.sh --local` from Flutter. Connect and enter `stream6`. The launcher requires the same Android interface and gateway interface, a new authenticated association and exactly one backend connection. To record Android resource counters run `python3 -B tool/sample-android.py` while the probe is visible. The launcher still defaults to IPv4. Run `FW_CHURN_TEST=1 FW_POOL_TEST=1 FW_SHARED_GATEWAY=yes sh vpn/point/linux-test.sh` from Node to check 32 sequential reconnects. The distinct 32-slot simultaneous test and the paused broker check run in `sh vpn/qualify.sh`.
+For the [mobile dual-stack results](benchmarks/mobile-dual/README.md) use `FW_DUAL_STACK=yes FW_PUBLIC_TRANSPORT=yes sh tool/fortiswire-android.sh --local` from Flutter. Connect and enter `stream6`. After the stream finishes, enter `recovery` to check public TCP before, during and after suspension. The launcher requires the same Android interface and gateway interface, a new authenticated association and exactly one backend connection. To record Android resource counters run `python3 -B tool/sample-android.py` while the probe is visible. The launcher still defaults to IPv4. Run `FW_CHURN_TEST=1 FW_POOL_TEST=1 FW_SHARED_GATEWAY=yes sh vpn/point/linux-test.sh` from Node to check 32 sequential reconnects. The distinct 32-slot simultaneous test and the paused broker check run in `sh vpn/qualify.sh`.

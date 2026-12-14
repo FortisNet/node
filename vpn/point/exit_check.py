@@ -1,5 +1,6 @@
 """The disposable Linux client has no direct internet uplink."""
 from pathlib import Path
+import os
 import socket
 import sys
 
@@ -27,6 +28,22 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as ctl:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.connect(("1.1.1.1", 53))
         check(probe.getsockname()[0] == "192.0.2.1", "incorrect DNS route")
+    if os.getenv("FW_DNS_CHECK") == "yes":
+        check(os.getenv("FORTIS_DISPOSABLE_LAB") == "yes", "isolated lab required")
+        # The gateway checks both protocol counters. Timeout alone cannot
+        # distinguish policy enforcement from an unresponsive resolver.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.connect(("1.0.0.1", 53))
+            check(udp.getsockname()[0] == "192.0.2.1", "alternate DNS route")
+            udp.send(bytes(12))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
+            tcp.settimeout(0.5)
+            try:
+                tcp.connect(("1.0.0.1", 53))
+            except socket.timeout:
+                pass
+            else:
+                raise RuntimeError("alternate DNS accepted")
     verify_internet()
     if sys.argv[1:] == ["loss"]:
         Path("exit-live").touch()

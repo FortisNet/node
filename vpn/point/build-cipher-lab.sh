@@ -23,8 +23,14 @@ make -sj4 build_libs
 for mode in auto chacha; do
  mkdir /tmp/$mode /out/$mode
  sed "/require(ep.authorized_peer(\*pinned)/a\\  if (server) std::fprintf(stderr, \"Authenticated suite %s\\\\n\", ep.negotiated_suite().data());" /vpn/include/point_worker.hpp >/tmp/$mode/point_worker.hpp
- if test "$mode" = chacha; then sed -i "s/device_suites(), BufferMode::compact/Suite::chacha, BufferMode::compact/" /tmp/$mode/point_worker.hpp; grep Suite::chacha /tmp/$mode/point_worker.hpp; fi
- grep "Authenticated suite" /tmp/$mode/point_worker.hpp
+ sed "/require(ep.authorized_peer(pin)/a\\  std::fprintf(stderr, \"Authenticated suite %s\\\\n\", ep.negotiated_suite().data());" /vpn/include/shared_gateway.hpp >/tmp/$mode/shared_gateway.hpp
+ for header in /tmp/$mode/point_worker.hpp /tmp/$mode/shared_gateway.hpp; do
+   if test "$mode" = chacha; then
+     sed -i "s/device_suites(), BufferMode::compact/Suite::chacha, BufferMode::compact/" "$header"
+     grep Suite::chacha "$header"
+   fi
+   grep "Authenticated suite" "$header"
+ done
  g++ -std=c++20 -O2 -pthread -static -I/tmp/$mode -I/vpn/include -Iinclude /vpn/src/fortiswired.cpp -L. -lssl -lcrypto -o /tmp/$mode/fortiswired
  strip -o /out/$mode/fortiswired /tmp/$mode/fortiswired
  cp LICENSE.txt /out/$mode/OpenSSL-LICENSE.txt
