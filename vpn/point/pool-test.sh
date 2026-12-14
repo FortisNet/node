@@ -51,6 +51,46 @@ for suffix in pem key; do
   docker exec -i "$c" sh -ec 'umask 077; cat > "client.$1"' sh "$suffix" <"$tmp/alternate.$suffix"
 done
 sleep .5
+if test "${FW_SHARED_GATEWAY:-no}" = yes && test "${FW_CHURN_TEST:-0}" = 1; then
+  initial=$(docker exec "$b" python3 -B /point/pool_churn.py descriptors)
+  docker exec "$c" python3 -B /point/pool_churn.py cycle || {
+    docker exec "$c" cat agent.log
+    docker exec "$b" cat daemon.log
+    exit 1
+  }
+  probe "$a"
+  final=$(docker exec "$b" python3 -B /point/pool_churn.py descriptors)
+  echo "Shared daemon descriptors by PID before $initial after $final"
+  test "$initial" = "$final"
+  finish "$a"
+  exit 0
+fi
+if test "${FW_SHARED_GATEWAY:-no}" = yes && test "${FW_STALL_TEST:-0}" = 1; then
+  # Stop only the privileged descriptor broker. The child must keep serving
+  # the first device and discard a late reply before reusing slot two.
+  docker exec "$b" sh -ec 'kill -STOP "$(cat daemon.pid)"'
+  docker exec -d "$c" sh -ec 'python3 -B /point/pool_check.py reject && touch expired'
+  docker exec "$b" sh -ec '
+    for i in $(seq 1 60); do
+      if grep -q "^Adapter request expired" daemon.log; then exit 0; fi
+      sleep .1
+    done
+    cat daemon.log
+    exit 1'
+  probe "$a"
+  docker exec "$b" sh -ec 'kill -CONT "$(cat daemon.pid)"'
+  await_file "$c" expired
+  docker exec "$b" sh -ec '
+    for i in $(seq 1 40); do
+      if grep -q "^Late adapter reply discarded" daemon.log; then exit 0; fi
+      sleep .05
+    done
+    cat daemon.log
+    exit 1'
+  docker exec "$b" test ! -e /sys/class/net/fwpoint1
+  probe "$a"
+  echo "Stalled broker isolated, late TUN released, first device stayed live"
+fi
 exercise "$c" 192.0.2.3
 probe "$a"
 probe "$c"

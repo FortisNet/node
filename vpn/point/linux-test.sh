@@ -54,6 +54,10 @@ addr() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddres
 client=$(addr "$a")
 server=$(addr "$b")
 test -n "$client" && test -n "$server" && test "$server" != "$client"
+if test "${FW_CAPACITY_TEST:-0}" = 1; then
+  . ./point/capacity.sh
+  exit 0
+fi
 if test "${FW_DUAL_TEST:-0}" = 1; then
   docker exec "$b" cp client.pem client-1.pem
   docker exec -d "$b" sh -ec 'exec ./fortiswired --exit "$1" 41202 "$2" 2>daemon.log' sh "$server" "$client"

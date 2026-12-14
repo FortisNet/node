@@ -98,19 +98,29 @@ On the Android 35 ARM64 emulator and temporary London x86-64 gateway, the indepe
 
 ### Shared gateway and handover
 
-Set `FW_SHARED_GATEWAY=yes` for an isolated pooled or exit gateway. The [shared loop](../include/shared_gateway.hpp) uses one capability-restricted child and one privileged supervisor per pool. Each of at most 32 slots keeps its own allowed address, UDP port, certificate and TUN. The parent passes a newly activated adapter over a private Unix socket after admission. It does not parse DTLS. The child shares credentials and a 16 KiB scratch area, checks revocation every 200 ms and rotates through all slots. Dispatch handles one inbound record and up to four outbound packets per slot per pass, with one outbound packet on duplex readiness. There is no shared-port discovery. A worker failure affects its pool. Adapter setup is synchronous, so measure admission latency under load before increasing capacity.
+Set `FW_SHARED_GATEWAY=yes` for an isolated pooled or exit gateway. The [shared loop](../include/shared_gateway.hpp) uses one capability-restricted child and one privileged supervisor per pool. Each of at most 32 slots keeps its own allowed address, UDP port, certificate and TUN. The parent passes a newly activated adapter over a private Unix socket after admission. It does not parse DTLS. The child shares credentials and a 16 KiB scratch area, checks revocation every 200 ms and rotates through all slots. Dispatch handles one inbound record and up to four outbound packets per slot per pass, with one outbound packet on duplex readiness. There is no shared-port discovery. A worker failure affects its pool. The parent configures adapters serially. The child requests an adapter without blocking other devices and receives the descriptor through its poll loop. It allows one outstanding request per slot for up to two seconds. After timeout or revocation it drains and closes the late descriptor before reusing the slot. A stalled parent can still delay all new adapters. An existing session can renew on its own adapter.
 
 Run these from Node with disposable Docker networks.
 
 ```sh
-FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh
+FW_STALL_TEST=1 FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh
 FW_SHARED_GATEWAY=yes FW_DUAL_TEST=1 sh vpn/point/linux-test.sh
 ```
 
-The first check keeps the same TCP stream across a rejected pin and two valid replacements while another device is connected. The second checks IPv6 full-MTU UDP, 128 KiB of TCP and removal of the client interface. Use the Node OS routed check for a separate IPv6 backend. Both profiles remain lab-only. Existing nonpooled clients and the original process-per-device pool remain available.
+The first check stops the privileged broker while a second client joins, requires the first client to keep receiving DNS replies and verifies late descriptor cleanup. It also keeps the same TCP stream across a rejected pin and two valid replacements while another device is connected. The second checks IPv6 full-MTU UDP, 128 KiB of TCP and removal of the client interface. Use the Node OS routed check for a separate IPv6 backend. Both profiles remain lab-only. Existing nonpooled clients and the original process-per-device pool remain available.
 
 ### Direct Linux desktop control
 
 Use the sibling Node OS `FW_DESKTOP_TEST=yes` fixture for this path. The privileged isolated client uses `--desktop-uid UID --internet --tun --control /run/fortiswire/control`. It requires Linux, a positive numeric user ID and a root-owned directory of mode 0711 at the exact path. The agent creates a socket of mode 0600 owned by that user and independently checks SO_PEERCRED on accept. There is no TCP control service.
 
 The desktop sends ASCII L. An L reply means pinned admission, route configuration and the agent's HTTPS check all succeeded. The Flutter client then checks HTTPS separately. A diagnostic C command cannot acquire the desktop route. X requests teardown, acknowledged with X after the worker exits. Closing the channel releases the link. The protocol carries no address, path, flags or credentials. The namespace has a directly connected gateway and no other internet route. It is unsuitable for switching the default route on an existing desktop.
+
+### Repeated admission on the shared daemon
+
+From Node run `FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 FW_CHURN_TEST=1 sh vpn/point/linux-test.sh`. The test keeps one pinned device making DNS requests while a second device creates 32 new authenticated sessions, alternating explicit disconnect and disappearance of its control client. Each cycle requires a distinct client TUN and verified DNS. The server test checks both daemon process IDs and open descriptor counts before and after the sequence. A successful run does not measure sustained throughput, peak memory, or maximum concurrent users. This exercises the actual gateway. The separate `sh vpn/lab.sh churn` fixture uses in-process sessions.
+
+### Exercising all reserved slots
+
+Run `FW_SHARED_GATEWAY=yes FW_CAPACITY_TEST=1 sh vpn/point/linux-test.sh` for the full 32-slot check. The harness creates 32 disposable P-256 signing keys and pins, one isolated Linux client namespace and one gateway namespace. Client workers share the same allowed outer address and use separate ports and datagram adapters. The shared server creates 32 actual TUN interfaces. Each client checks its assigned slot before granting. All 32 must be ready before the first round of DNS. In each of 16 rounds, every slot issues a query before the clients validate all replies. The responder checks the source address against the slot-specific source port. The test requires all 32 server interfaces to disappear after client teardown.
+
+This checks simultaneous admission and delivery at the current reservation limit. The client adapters are socket pairs, so this test does not model the routing tables of 32 separate devices. It supplies no bandwidth or connection-rate guarantee. The smaller two-device fixture tests real TUNs on both sides.

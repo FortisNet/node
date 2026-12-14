@@ -57,6 +57,7 @@ struct Supervisor {
   bool overlap = false;
   Traffic* traffic = nullptr;
   EVP_PKEY* private_key = nullptr;
+  bool mobile_dual = false;
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -105,7 +106,7 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
   const auto* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish_checksum = internet && server && offload && !std::strcmp(offload, "yes");
   Assignment assignment(server, server && !pooled ? 1 : slot);
-  const bool dual = internet && dual_stack();
+  const bool dual = internet && (supervisor.mobile ? supervisor.mobile_dual : dual_stack());
   const auto profile = dual ? fortiswire::Profile::dual : internet ? fortiswire::Profile::internet : pooled ? fortiswire::Profile::pool : fortiswire::Profile::point;
   const auto& prefix = supervisor.directory;
   Credentials credentials(prefix + (server ? "server" : "client"), device_suites(), BufferMode::compact, profile,

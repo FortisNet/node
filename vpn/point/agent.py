@@ -31,9 +31,9 @@ def answer(transaction):
             bytes.fromhex("c00c00010001000000000004") + socket.inet_aton(SERVER))
 
 
-def datagram(server, port, payload):
+def datagram(server, port, payload, *, client=CLIENT):
     """Build the one fixed diagnostic flow when the host has no TUN adapter."""
-    src, dst = (SERVER, CLIENT) if server else (CLIENT, SERVER)
+    src, dst = (SERVER, client) if server else (client, SERVER)
     ports = (53, port) if server else (port, 53)
     ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 28 + len(payload), 0, 0x4000, 64, 17, 0,
                      socket.inet_aton(src), socket.inet_aton(dst))

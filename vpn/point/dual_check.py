@@ -18,7 +18,7 @@ TARGET = "2606:4700:4700::1111"
 LEASE = "fd46:5700:1::1"
 
 
-def respond(backend=False):
+def respond(backend=False, mobile=False):
     if not backend:
         wait_for(TUN.exists, "gateway TUN")
     index = socket.if_nametoindex("lo" if backend else "fwpoint0")
@@ -27,15 +27,26 @@ def respond(backend=False):
     with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as udp, \
             socket.create_server((TARGET, 18443), family=socket.AF_INET6) as tcp:
         udp.bind((TARGET, 15353))
-        udp.settimeout(10)
-        tcp.settimeout(10)
-        data, source = udp.recvfrom(2048)
-        check(source[0] == LEASE, "lease")
-        udp.sendto(data, source)
-        with tcp.accept()[0] as stream:
-            stream.settimeout(5)
-            while data := stream.recv(8192):
-                stream.sendall(data)
+        while True:
+            udp.settimeout(None if mobile else 10)
+            tcp.settimeout(10)
+            data, source = udp.recvfrom(2048)
+            check(source[0] == LEASE, "lease")
+            udp.sendto(data, source)
+            try:
+                stream, peer = tcp.accept()
+                with stream:
+                    check(peer[0] == LEASE, "TCP lease")
+                    stream.settimeout(10)
+                    if mobile:
+                        print("One TCP connection accepted", flush=True)
+                    while data := stream.recv(8192):
+                        stream.sendall(data)
+            except (TimeoutError, ConnectionError):
+                if not mobile:
+                    raise
+            if not mobile:
+                return
 
 
 def exercise(local, server):
@@ -79,7 +90,9 @@ def exercise(local, server):
 
 if __name__ == "__main__":
     check(os.environ.get("FORTIS_DISPOSABLE_LAB") == "yes", "lab only")
-    if sys.argv[1:] in (["server"], ["backend"]):
+    if sys.argv[1:] == ["mobile"]:
+        respond(True, True)
+    elif sys.argv[1:] in (["server"], ["backend"]):
         respond(sys.argv[1] == "backend")
     else:
         exercise(*sys.argv[1:])

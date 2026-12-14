@@ -33,4 +33,8 @@ Run the sibling Node OS guest check separately. For Flutter, build macOS debug a
 
 The [Linux handover case](../../vpn/point/handover_check.py) uses an existing TCP socket, rejected leaf and two fresh grants. The [dual-stack case](../../vpn/point/dual_check.py) verifies IPv6 on the kernel route. A separate Node OS test forwards packets between two internal bridges. Public IPv6 egress, external roaming and physical mobile platforms remain unqualified.
 
-Reproduce the supervised worker tests from the [current measurements](../benchmarks/handover/README.md). The loaded repeat missed the 1% limit. Both isolated runs passed. Record the concurrent workload and retain the failing sample. Qualification on dedicated provider hardware, sustained concurrent load, broker failure injection, signing and independent review remain release blockers.
+Reproduce the supervised worker tests from the [current measurements](../benchmarks/handover/README.md). The loaded repeat missed the 1% limit. Both isolated runs passed. Record the concurrent workload and retain the failing sample. Qualification on dedicated provider hardware, sustained concurrent load, broker crash recovery, signing and independent review remain release blockers.
+
+### Additional release evidence
+
+The [Android and gateway report](../benchmarks/mobile-dual/README.md) covers continuous IPv6 TCP during planned renewal, a stalled adapter broker, admission across all 32 reserved slots, repeated device disconnects and resource samples. The automated tests use an isolated destination and disposable credentials. They cannot qualify an internet IPv6 service or a signed mobile client. Only the Android ARM64 emulator with AES was used for this renewal test. Repeat on both cipher profiles with physical devices and network changes.

@@ -24,13 +24,16 @@ struct Rights {
     std::memcpy(CMSG_DATA(h), &fd, sizeof(fd));
     require(sendmsg(channel, &msg, MSG_NOSIGNAL) == 1, "adapter reply");
   }
-  int request(int channel, unsigned index) {
+  void request(int channel, unsigned index) {
     slot = index + 1;
-    require(send(channel, &slot, 1, MSG_NOSIGNAL) == 1 &&
-            recvmsg(channel, &msg, MSG_CMSG_CLOEXEC) == 1, "adapter request");
+    require(send(channel, &slot, 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1, "adapter request");
+  }
+  int receive(int channel) {
+    require(recvmsg(channel, &msg, MSG_CMSG_CLOEXEC | MSG_DONTWAIT) == 1 &&
+            !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)), "adapter reply");
     auto* h = CMSG_FIRSTHDR(&msg);
     if (!h) return -1;
-    require(slot == index + 1 && !(msg.msg_flags & MSG_CTRUNC) && h->cmsg_level == SOL_SOCKET &&
+    require(h->cmsg_level == SOL_SOCKET &&
             h->cmsg_type == SCM_RIGHTS && h->cmsg_len == CMSG_LEN(sizeof(int)), "adapter identity");
     int fd;
     std::memcpy(&fd, CMSG_DATA(h), sizeof(fd));
@@ -145,6 +148,39 @@ struct GatewaySlot {
   std::unique_ptr<File> tun;
   Time::time_point earliest{};
   bool enabled = true;
+  // A slot cannot reuse a request until its single reply is drained. A
+  // cancelled candidate leaves a tombstone so late rights are closed.
+  bool pending = false;
+  Time::time_point deadline{};
+
+  void promote() {
+    const auto now = Time::now();
+    require(admitted(candidate->assignment.slot() - 1) && candidate->state->valid(now),
+            "admission expired");
+    candidate->control(now);
+    current = std::move(candidate);
+    std::fprintf(stderr, "Private point active\n");
+  }
+
+  void complete(int fd) {
+    std::unique_ptr<File> received;
+    if (fd >= 0) received = std::make_unique<File>(fd);
+    require(pending, "unexpected adapter reply");
+    pending = false;
+    if (!candidate) {
+      received.reset();
+      std::fprintf(stderr, "Late adapter reply discarded\n");
+      return;
+    }
+    try {
+      require(received && enabled && Time::now() < deadline, "adapter denied or late");
+      tun = std::move(received);
+      promote();
+    } catch (const std::exception&) {
+      tun.reset();
+      candidate.reset();
+    }
+  }
 
   void retire() {
     if (current) {
@@ -172,21 +208,29 @@ struct GatewaySlot {
           current->transmit(tun->fd, buf, d.internet, finish, f[1].revents ? 1 : 4);
       } catch (const std::exception&) { retire(); }
     }
-    if (!candidate && (f[0].revents & POLLIN) && select_peer(*d.udp, d.allowed)) {
+    if (!pending && !candidate && (f[0].revents & POLLIN) && select_peer(*d.udp, d.allowed)) {
       candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1);
       d.udp.reset();
       earliest = Time::now() + 250ms;
+    }
+    if (pending) {
+      if (candidate && Time::now() >= deadline) {
+        candidate.reset();
+        std::fprintf(stderr, "Adapter request expired\n");
+      }
+      return;
     }
     if (candidate && (f[3].revents || candidate->wake <= Time::now())) {
       try {
         if (candidate->advance(f[3].revents, *d.pin, buf, -1, d.internet)) {
           require(admitted(i), "revoked");
-          if (!tun) tun = std::make_unique<File>(Rights{}.request(channel, i));
-          // Single owner. Never consume a readiness event belonging to
-          // the previous socket after exchanging the association.
-          candidate->control(Time::now());
-          current = std::move(candidate);
-          std::fprintf(stderr, "Private point active\n");
+          if (tun) {
+            promote();
+          } else {
+            Rights{}.request(channel, i);
+            pending = true;
+            deadline = Time::now() + 2s;
+          }
         }
       } catch (const std::exception& error) {
         std::fprintf(stderr, "Admission ended (%s)\n", error.what());
@@ -194,7 +238,7 @@ struct GatewaySlot {
         if (!current) tun.reset();
       }
     }
-    if (!candidate && !d.udp) {
+    if (!pending && !candidate && !d.udp) {
       d.udp.emplace();
       reusable(*d.udp);
       listen_on(*d.udp, d.local);
@@ -225,21 +269,28 @@ void dispatch(std::vector<Device>& devices, int channel) {
       auto& s = slots[i];
       auto* f = &fds[i * 4];
       auto& sock = devices[i].udp;
-      f[0] = {sock && now >= s.earliest ? sock->fd() : -1, POLLIN, 0};
+      f[0] = {sock && !s.pending && now >= s.earliest ? sock->fd() : -1, POLLIN, 0};
       f[1] = {s.current ? s.current->socket.fd() : -1, POLLIN, 0};
       f[2] = {s.tun ? s.tun->fd : -1, POLLIN, 0};
-      f[3] = {s.candidate ? s.candidate->socket.fd() : -1, POLLIN, 0};
+      f[3] = {s.candidate && !s.pending ? s.candidate->socket.fd() : -1, POLLIN, 0};
       if (s.current) until = std::min(until, s.current->wake);
-      if (s.candidate) until = std::min(until, s.candidate->wake);
+      if (s.candidate) until = std::min(until, s.pending ? s.deadline : s.candidate->wake);
       if (!s.enabled && (s.current || s.candidate)) until = now;
     }
     auto ms = std::chrono::ceil<std::chrono::milliseconds>(until - now).count();
     int n = poll(fds.data(), fds.size(), std::max(0, int(ms)));
     if (n < 0 && errno == EINTR) continue;
     require(n >= 0, "gateway poll");
-    if (fds.back().revents || stopping) break;
+    if ((fds.back().revents & (POLLHUP | POLLERR | POLLNVAL)) || stopping) break;
     for (unsigned i = 0; i < slots.size(); ++i)
       slots[i].run(devices[i], i, keys, channel, &fds[4 * i], scratch, finish);
+    // Finish after consuming the readiness snapshot for the previous owners.
+    if (fds.back().revents & POLLIN) {
+      Rights reply;
+      int fd = reply.receive(channel);
+      require(reply.slot && reply.slot <= slots.size(), "adapter slot");
+      slots[reply.slot - 1].complete(fd);
+    }
   }
   for (auto& s : slots) s.retire();
 }

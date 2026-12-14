@@ -32,11 +32,12 @@ sh vpn/build-fortiswire.sh "$tmp/package"
 FW_BATCH_TEST=auto sh vpn/tests/fortiswire.sh "$tmp/package"
 sh vpn/point/pressure-test.sh "$tmp/package/fortis-link"
 # Do not inherit shortened sampling paths or optional profiles from a benchmark shell.
-export FW_SAMPLE_POOL=0 FW_SHARED_GATEWAY=no FW_DUAL_TEST=0 FW_POOL_TEST=0
+export FW_CAPACITY_TEST=0 FW_SAMPLE_POOL=0 FW_CHURN_TEST=0 FW_SHARED_GATEWAY=no FW_DUAL_TEST=0 FW_POOL_TEST=0
 for pool in 0 1; do
   FW_POOL_TEST=$pool FW_FLUTTER_TEST=0 sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
 done
-FW_POOL_TEST=1 FW_SHARED_GATEWAY=yes FW_FLUTTER_TEST=0 sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
+FW_STALL_TEST=1 FW_POOL_TEST=1 FW_SHARED_GATEWAY=yes FW_FLUTTER_TEST=0 sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
+FW_CAPACITY_TEST=1 FW_SHARED_GATEWAY=yes sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
 FW_DUAL_TEST=1 FW_SHARED_GATEWAY=yes sh vpn/point/linux-test.sh "$tmp/package/fortis-link"
 cat "$tmp/package/SHA256SUMS"
 if test "$#" = 0; then
