@@ -327,6 +327,10 @@ build/resource_snapshot_test: tests/resource_snapshot_test.cpp build/resource_sn
 # Opt-in measurement; timing is evidence, never a correctness threshold.
 test-prereqs: build/mexc_price_test build/price_fallback_warmer_test build/defillama_price_test build/kraken_price_test build/api_telemetry_benchmark
 
+# Linux-only, opt-in epoll comparison. Also exposes compiler flags to lint.
+build/https_readiness_benchmark: tests/https_readiness_benchmark.cpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
+
 build/api_telemetry_benchmark: tests/api_telemetry_benchmark.cpp build/api_telemetry.o build/service_traffic.o build/price_history_batch_codec.o build/proto_wire.o
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_PTHREAD_FLAGS) $(filter %.cpp %.o,$^) -o $@
 
