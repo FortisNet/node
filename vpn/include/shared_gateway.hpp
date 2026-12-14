@@ -246,11 +246,35 @@ struct GatewaySlot {
   }
 };
 
-void dispatch(std::vector<Device>& devices, int channel) {
+// Refresh permissions even when there is no traffic. Retire both the
+// established flow and any renewal before installing a different pin.
+void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
+  auto id = registry::active(i);
+  if (id != registry::loaded[i]) {
+    slot.candidate.reset();
+    slot.retire();
+    device.pin.reset();
+    if (!id.empty()) {
+      device.pin.emplace(("pin-" + id + ".pem").c_str());
+      require(registry::fingerprint(device.pin->certificate()) == id, "stored pin digest");
+    }
+    registry::loaded[i] = id;
+  }
+  slot.enabled = device.pin && device.pin->current();
+}
+
+void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   const bool internet = devices.front().internet;
+  if (!registry::managed) restrict_worker(devices.front().udp->fd());
   Credentials keys("server", device_suites(), BufferMode::compact,
                    internet && dual_stack() ? fortiswire::Profile::dual :
                    internet ? fortiswire::Profile::internet : fortiswire::Profile::pool);
+  if (registry::managed) {
+    // Load the server key before giving up filesystem and network privileges.
+    require(!setgroups(0, nullptr) && !setgid(65533) && !setuid(65533) &&
+            !prctl(PR_SET_PDEATHSIG, SIGKILL) && getppid() == parent, "gateway identity");
+    restrict_worker(devices.front().udp->fd());
+  }
   const char* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish = offload && !std::strcmp(offload, "yes");
   std::vector<GatewaySlot> slots(devices.size());
@@ -261,7 +285,10 @@ void dispatch(std::vector<Device>& devices, int channel) {
   while (!stopping) {
     auto now = Time::now();
     if (now >= check) {
-      for (unsigned i = 0; i < slots.size(); ++i) slots[i].enabled = admitted(i);
+      for (unsigned i = 0; i < slots.size(); ++i) {
+        if (registry::managed) refresh_pin(devices[i], slots[i], i);
+        else slots[i].enabled = admitted(i);
+      }
       check = now + 200ms;
     }
     auto until = check;
@@ -307,8 +334,7 @@ void shared_gateway(std::vector<Device>& devices) {
     supervisor.reset();
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
     try {
-      restrict_worker(devices.front().udp->fd());
-      dispatch(devices, worker.fd);
+      dispatch(devices, worker.fd, parent);
       _exit(0);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "Gateway stopped (%s)\n", e.what());

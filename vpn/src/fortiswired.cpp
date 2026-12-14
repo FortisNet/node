@@ -1,4 +1,4 @@
-// Linux foreground supervisor for pinned point peers in a private lab.
+// Linux foreground supervisor for managed gateways and disposable point tests.
 // Only the child handles DTLS or inner packets. No forwarding or DNS changes.
 #include "point_worker.hpp"
 #include <linux/if_tun.h>
@@ -7,6 +7,11 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <vector>
+#include <grp.h>
+#include <iostream>
+#include <sstream>
+#include <sys/file.h>
+#include <openssl/x509v3.h>
 
 namespace {
 using namespace vpn::point;
@@ -105,9 +110,15 @@ struct Child {
   }
 };
 
+#include "gateway_registry.hpp"
+
 // Operator-owned credential directory. A marker of any type (even a
 // dangling symlink) denies the slot. Unexpected lookup errors fail closed.
 bool admitted(unsigned index) {
+  if (registry::managed) {
+    auto id = registry::active(index);
+    return !id.empty() && (registry::loaded[index].empty() || registry::loaded[index] == id);
+  }
   struct stat info{};
   auto marker = "revoked-" + std::to_string(index + 1);
   return lstat(marker.c_str(), &info) < 0 && errno == ENOENT;
@@ -249,10 +260,29 @@ void pool(std::vector<Device>& devices) {
 int main(int argc, char** argv) {
   try {
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
+    if (argc == 2 && std::string_view(argv[1]) == "--manage") return registry::manage();
+    std::vector<std::string> config;
+    std::vector<char*> args;
+    if (argc == 2 && std::string_view(argv[1]) == "--gateway") {
+      config = registry::config();
+      struct stat st{};
+      require(!lstat("server.key", &st) && S_ISREG(st.st_mode) && !st.st_uid &&
+              !(st.st_mode & 0077), "server key permissions");
+      registry::managed = true;
+      config[0] = config[0] == "exit" ? "--exit" : "--pool";
+      config.insert(config.begin() + 2, "41202");
+      args.push_back(argv[0]);
+      for (auto& arg : config) args.push_back(arg.data());
+      argc = int(args.size());
+      argv = args.data();
+      unsetenv("FW_DUAL_STACK");
+      const auto* disposable = std::getenv("FORTIS_DISPOSABLE_LAB");
+      if (!disposable || std::strcmp(disposable, "yes")) unsetenv("FORTIS_DOCKER_RX_OFFLOAD");
+    }
     auto lab = std::getenv("FORTIS_DISPOSABLE_LAB");
     const bool internet = argc >= 5 && !std::strcmp(argv[1], "--exit");
     const bool pooled = internet || (argc >= 5 && !std::strcmp(argv[1], "--pool"));
-    require(lab && !std::strcmp(lab, "yes") && (pooled || argc == 4),
+    require(registry::managed || (lab && !std::strcmp(lab, "yes") && (pooled || argc == 4)),
             "lab only: fortiswired [--pool|--exit] LOCAL BASE_PORT CLIENT_IP ...");
     if (pooled) { --argc; ++argv; }
     auto count = unsigned(argc - 3);
@@ -271,7 +301,7 @@ int main(int argc, char** argv) {
       require(local.sin_addr.s_addr != device.allowed.s_addr, "distinct endpoints");
       device.local = local;
       device.local.sin_port = htons(base + i);
-      if (pooled) {
+      if (pooled && !registry::managed) {
         device.pin.emplace(("client-" + std::to_string(i + 1) + ".pem").c_str());
         for (unsigned j = 0; j < i; ++j)
           require(!device.pin->same_pin(*devices[j].pin), "duplicate client certificate");
@@ -279,7 +309,7 @@ int main(int argc, char** argv) {
       listen_on(*device.udp, device.local);
     }
     const char* shared = std::getenv("FW_SHARED_GATEWAY");
-    if (pooled && shared && !std::strcmp(shared, "yes")) shared_gateway(devices);
+    if (registry::managed || (pooled && shared && !std::strcmp(shared, "yes"))) shared_gateway(devices);
     else if (pooled) pool(devices);
     else service(devices.front(), 0);
   } catch (const std::exception& error) {
