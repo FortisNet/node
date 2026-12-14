@@ -59,7 +59,9 @@ def web_socket():
 
 
 def verify_internet():
-    ctx = ssl.create_default_context(cafile="/etc/ssl/certs/ca-certificates.crt")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_verify_locations(cafile="/etc/ssl/certs/ca-certificates.crt")
     with web_socket() as sock, ctx.wrap_socket(sock, server_hostname=HOST) as tls:
         tls.sendall(b"HEAD / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
         with tls.makefile("rb") as response:

@@ -19,7 +19,9 @@ def host(slot):
 
 def dns():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind(("0.0.0.0", 53))
+        # The Linux gateway assigns SERVER only after the first client connects.
+        sock.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
+        sock.bind((SERVER, 53))
         Path("dns-ready").touch()
         sock.settimeout(12)
         while True:
