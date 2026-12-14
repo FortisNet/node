@@ -41,6 +41,8 @@ struct Rights {
   }
 };
 
+#include "roaming.hpp"
+
 struct Association {
   Socket socket;
   Endpoint ep;
@@ -50,8 +52,9 @@ struct Association {
   unsigned steps = 0;
   const bool dual;
 
-  Association(Socket&& sock, const Credentials& keys, unsigned slot)
-      : socket(std::move(sock)), ep(keys, socket, true), assignment(true, slot),
+  Association(Socket&& sock, const Credentials& keys, unsigned slot,
+              Endpoint::Handle listener = {nullptr, SSL_free})
+      : socket(std::move(sock)), ep(keys, socket, true, std::move(listener)), assignment(true, slot),
         dual(keys.profile() == fortiswire::Profile::dual) {}
 
   void control(Time::time_point now, bool close = false) {
@@ -144,6 +147,7 @@ struct Association {
 };
 
 struct GatewaySlot {
+  std::optional<RoamingCookie> cookie;
   std::unique_ptr<Association> current, candidate;
   std::unique_ptr<File> tun;
   Time::time_point earliest{};
@@ -208,10 +212,17 @@ struct GatewaySlot {
           current->transmit(tun->fd, buf, d.internet, finish, f[1].revents ? 1 : 4);
       } catch (const std::exception&) { retire(); }
     }
-    if (!pending && !candidate && (f[0].revents & POLLIN) && select_peer(*d.udp, d.allowed)) {
-      candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1);
-      d.udp.reset();
-      earliest = Time::now() + 250ms;
+    if (!pending && !candidate && (f[0].revents & POLLIN)) {
+      Endpoint::Handle hello(nullptr, SSL_free);
+      if (cookie) {
+        earliest = Time::now() + 25ms;
+        hello = cookie->listen(*d.udp, keys, d.local);
+      }
+      if (hello || (!cookie && select_peer(*d.udp, d.allowed))) {
+        candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1, std::move(hello));
+        d.udp.reset();
+        earliest = Time::now() + 250ms;
+      }
     }
     if (pending) {
       if (candidate && Time::now() >= deadline) {
@@ -278,6 +289,11 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   const char* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish = offload && !std::strcmp(offload, "yes");
   std::vector<GatewaySlot> slots(devices.size());
+  if (registry::managed) {
+    keys.configure_listener(RoamingCookie::configure);
+    for (size_t i = 0; i < devices.size(); ++i)
+      if (devices[i].allowed.roaming) slots[i].cookie.emplace();
+  }
   std::vector<pollfd> fds(4 * slots.size() + 1);
   fds.back() = {channel, POLLIN, 0};
   alignas(16) Scratch scratch{};
@@ -300,6 +316,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
       f[1] = {s.current ? s.current->socket.fd() : -1, POLLIN, 0};
       f[2] = {s.tun ? s.tun->fd : -1, POLLIN, 0};
       f[3] = {s.candidate && !s.pending ? s.candidate->socket.fd() : -1, POLLIN, 0};
+      if (sock && s.earliest > now) until = std::min(until, s.earliest);
       if (s.current) until = std::min(until, s.current->wake);
       if (s.candidate) until = std::min(until, s.pending ? s.deadline : s.candidate->wake);
       if (!s.enabled && (s.current || s.candidate)) until = now;

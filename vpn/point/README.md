@@ -10,6 +10,8 @@ From the Node root, run `FW_MANAGED_TEST=1 FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 
 
 For approved source changes run `FW_ROAM_TEST=1 FW_MANAGED_TEST=1 FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh`. The test uses three isolated outer addresses for a single disposable client identity. Two addresses share one slot and the third must fail with the correct key. It verifies the original inner address after reconnect, revocation on both approved paths and continued connectivity on a separate slot. This is a reconnect test, with no guarantee of stream continuity across the change.
 
+Repeat the managed test with `FW_ROAM_TEST=dynamic` for an unlisted address. Only slot 1 uses the DTLS cookie listener. A peer with a different leaf from the same CA must fail while the active connection keeps passing DNS. The legitimate device reconnects from another address. Revocation must close that tunnel and block both addresses. Run the Linux `roaming` test in `make check` for cookie replay across addresses, ports and slots.
+
 The standalone server reads root-owned state from `/var/lib/fortis/fortiswire` with `--gateway`. A separate `--manage` invocation accepts one operation from a trusted administrator on stdin. Restrict it to the issuer. The [Node OS operator guide](../../../node-os/docs/fortiswire-managed-gateway.md) in the sibling checkout covers permissions, firewall, forced commands and rollback. Never expose the disposable test modes as a service.
 
 ## Run

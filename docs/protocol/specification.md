@@ -16,6 +16,14 @@ One connected IPv4 UDP pair per session with ephemeral ports and loopback addres
 
 The transport owns record numbers, nonces, replay checks and traffic secrets. Its visible epoch and sequence are not duplicated in the inner record. No change to the established key schedule, no custom header protection and no traffic-secret export. One worker exclusively owns each association. Limit a lab association to 2^20 successful application sends per direction or five minutes, whichever comes first. Retire on fatal error, rebind or exhaustion. Replace via a fresh authenticated association without moving replay state, accepting old keys or extending lease authority. This is a conservative lab cutoff, not a validated operational key lifetime. Production must also bound failed authentications, total blocks, rate and lifetime under independent review.
 
+### Managed roaming admission
+
+The managed shared gateway can mark an individual IPv4 slot `roam`. This does not change ALPN or the encrypted payload. A client from a new UDP tuple starts a new DTLS 1.2 handshake on the assigned port. The unconnected listener uses [OpenSSL DTLSv1_listen](https://docs.openssl.org/3.5/man3/DTLSv1_listen/) to issue HelloVerifyRequest and check the cookie before connecting UDP and continuing with the buffered ClientHello. The first hello must fit in one datagram. The gateway accepts handshake datagrams of 67 to 1500 bytes at this stage.
+
+The 32-byte cookie is HMAC-SHA256 under a random per-slot key generated in the worker. Its inputs are the source IPv4 address and UDP port in network byte order followed by a 64-bit local monotonic ten-second window number in host byte order. Only the issuing worker interprets this opaque value. The current and previous windows are accepted. Restart invalidates all cookies. A cookie can be reused at the same tuple during its short lifetime. It proves return reachability only.
+
+The full handshake must authenticate the device under the provisioned CA and match the slot's currently pinned leaf. Protected assignment and grant confirmation and the registry checks still apply. An unverified candidate cannot forward packets or replace an active association. A successful reconnect reuses the assigned inner address with fresh traffic keys. There is no in-place record migration or promise of TCP continuity.
+
 ## Application plaintext
 
 One application write is one DTLS record. Unsigned multibyte integers use network order.

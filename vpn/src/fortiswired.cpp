@@ -12,6 +12,8 @@
 #include <sstream>
 #include <sys/file.h>
 #include <openssl/x509v3.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
 
 namespace {
 using namespace vpn::point;
@@ -87,6 +89,7 @@ class PeerSources {
   size_t count_ = 0;
 
  public:
+  bool roaming = false;
   bool allows(in_addr peer) const {
     for (size_t i = 0; i < count_; ++i)
       if (sources_[i] == peer.s_addr) return true;
@@ -95,6 +98,10 @@ class PeerSources {
 
   static PeerSources parse(std::string_view list, in_addr local) {
     PeerSources result;
+    if (list == "roam") {
+      result.roaming = true;
+      return result;
+    }
     for (;;) {
       auto end = list.find(',');
       require(result.count_ < result.sources_.size(), "too many gateway sources");
@@ -324,7 +331,7 @@ int main(int argc, char** argv) {
     for (unsigned i = 0; i < count; ++i) {
       auto& device = devices[i];
       device.internet = internet;
-      require(registry::managed || !std::strchr(argv[i + 3], ','), "single lab peer required");
+      require(registry::managed || (!std::strchr(argv[i + 3], ',') && std::strcmp(argv[i + 3], "roam")), "single lab peer required");
       device.allowed = PeerSources::parse(argv[i + 3], local.sin_addr);
       device.local = local;
       device.local.sin_port = htons(base + i);

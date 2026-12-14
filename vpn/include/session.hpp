@@ -60,6 +60,7 @@ class Credentials {
   fortiswire::Profile profile() const { return profile_; }
   Suite policy() const { return policy_; }
   BufferMode mode() const { return mode_; }
+  void configure_listener(void (*configure)(SSL_CTX*)) { configure(ctx_.get()); }
   SSL* create() const { return SSL_new(ctx_.get()); }
 };
 
@@ -112,18 +113,28 @@ class Endpoint {
 
  public:
   static constexpr Carrier carrier = Carrier::datagram;
-  Endpoint(const Credentials& credentials, const Socket& socket, bool server)
-      : ssl_(credentials.create(), SSL_free), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
+  using Handle = std::unique_ptr<SSL, decltype(&SSL_free)>;
+  Endpoint(const Credentials& credentials, const Socket& socket, bool server,
+           Handle listener = {nullptr, SSL_free})
+      : ssl_(listener ? std::move(listener) : Handle(credentials.create(), SSL_free)), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
     auto* ssl = ssl_.get();
     sockaddr_in addr{};
     socklen_t len = sizeof(addr);
     require(ssl && getpeername(socket.fd(), reinterpret_cast<sockaddr*>(&addr), &len) == 0, "peer");
-    BIO* bio = BIO_new_dgram(socket.fd(), BIO_NOCLOSE);
-    require(bio, "BIO");
-    SSL_set_bio(ssl, bio, bio);
+    // Preserve the verified ClientHello buffered by DTLSv1_listen.
+    BIO* bio = SSL_get_rbio(ssl);
+    const bool accepted = bio != nullptr;
+    if (accepted) {
+      require(server && SSL_get_fd(ssl) == socket.fd(), "listener socket");
+    } else {
+      bio = BIO_new_dgram(socket.fd(), BIO_NOCLOSE);
+      require(bio, "BIO");
+      SSL_set_bio(ssl, bio, bio);
+    }
     require(BIO_ctrl_set_connected(bio, &addr) > 0 && DTLS_set_link_mtu(ssl, 1500) > 0 &&
                 SSL_set1_host(ssl, server ? "client.test" : "server.test") == 1,
             "peer binding");
+    if (accepted) return;
     if (server) SSL_set_accept_state(ssl);
     else SSL_set_connect_state(ssl);
   }

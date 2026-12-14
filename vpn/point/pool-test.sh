@@ -104,7 +104,7 @@ fi
 exercise "$c" 192.0.2.3
 probe "$a"
 probe "$c"
-if test "${FW_ROAM_TEST:-0}" = 1; then
+if test "${FW_ROAM_TEST:-0}" != 0; then
   test "${FW_MANAGED_TEST:-0}" = 1
   check_roaming
   exit 0

@@ -1,12 +1,19 @@
 # Sourced by pool-test.sh in an isolated Docker network.
 test "${FW_SHARED_GATEWAY:-no}" = yes
 first_sources=$client
-if test "${FW_ROAM_TEST:-0}" = 1; then
+if test "${FW_ROAM_TEST:-0}" != 0; then
   alternate_path=$(start)
   unknown_path=$(start)
   install_role "$alternate_path" client fortis-link
   install_role "$unknown_path" client fortis-link
   first_sources=$client,$(addr "$alternate_path")
+  if test "$FW_ROAM_TEST" = dynamic; then
+    first_sources=roam
+    # Same CA and SAN, different device pin.
+    for suffix in pem key; do
+      docker exec -i "$unknown_path" sh -ec 'umask 077; cat > "client.$1"' sh "$suffix" <"$tmp/alternate.$suffix"
+    done
+  fi
 fi
 docker exec "$b" sh -ec '
   state=/var/lib/fortis/fortiswire
@@ -76,7 +83,7 @@ check_roaming() {
   agent "$alternate_path" "$(addr "$alternate_path")" 41202
   agent "$unknown_path" "$(addr "$unknown_path")" 41202
   await_file "$unknown_path" control
-  # Correct key and leaf on an unlisted IP cannot replace the incumbent.
+  # Neither a disallowed path nor an allowed path with the wrong pin can displace the incumbent.
   docker exec "$unknown_path" python3 -B /point/pool_check.py reject
   probe "$a"
   finish "$a"
@@ -95,5 +102,5 @@ check_roaming() {
   docker exec "$b" test ! -e /sys/class/net/fwpoint0
   probe "$c"
   finish "$c"
-  echo "Approved source change retained the inner address, denied a third path and revoked both approved paths."
+  echo "Source change ($FW_ROAM_TEST) preserved the inner address, rejected an unauthorized client and enforced revocation."
 }
