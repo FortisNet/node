@@ -13,7 +13,7 @@ namespace fortis::operations {
 // by the router at registration, never from a URL or from user input.
 //
 // Memory: a ring is kRetention slots of 112 bytes, 96,768 bytes, allocated on
-// the route's first recorded request and kept until the process exits. The
+// first use and released once the entire route history expires. The
 // rings in use are therefore bounded by the routes that are registered, not
 // by the table: 14,708,736 bytes (14 MiB) if each of the 152 routes of the
 // fullest configuration has served a request. The static_assert below bounds
@@ -42,6 +42,9 @@ class ServiceTraffic {
   // and includes the end slot. The caller encodes the copy without the lock.
   void Read(const size_t* routes, size_t route_count, int64_t end, Bucket* output, size_t count);
 
+  // Called by the existing resource sampler. Returns the number of rings freed.
+  size_t SweepExpired(int64_t now_ms);
+
  private:
   struct Slot {
     int64_t epoch = -1;
@@ -51,6 +54,8 @@ class ServiceTraffic {
   static_assert(sizeof(Slot) * kRetention * http::HttpRouter::kMaxRoutes <= 18 * 1024 * 1024,
                 "one traffic ring for every entry of the route table must stay within 18 MiB");
   std::array<std::unique_ptr<Slot[], base::StorageDeleter>, http::HttpRouter::kMaxRoutes> routes_{};
+  std::array<int64_t, http::HttpRouter::kMaxRoutes> newest_epoch_{};
+  size_t sweep_cursor_ = 0;
   base::Mutex mutex_;
 };
 

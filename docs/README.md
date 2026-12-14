@@ -4,6 +4,8 @@ The [project README](../README.md) introduces the node and the
 [FortisNet Blockchain vision](https://blockchain.fortisnet.io/). This
 index covers the software in this repository and its Node OS integration.
 
+[FortisWire protocol, Linux integration and automatic processing](FortisWire.md) describes the separate VPN laboratory.
+
 ## Build with the node
 
 | Guide | What it covers |
@@ -24,7 +26,6 @@ index covers the software in this repository and its Node OS integration.
 | [Native HTTPS](native-https.md) and [dashboard](node-dashboard.md) | Serving traffic and reading operational measurements |
 | [Signed releases](releasing-node.md) | Build, review, sign, verify, and publish each architecture |
 | [Native runtime](native-runtime.md) and [update handover](node-updates.md#update-handover) | What the executable expects from a host and how it hands off traffic |
-| [WireGuard host setup](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md) | Enrollment, peer leases, and the Node OS Docker test |
 | [Wallet continuity and recovery plan](https://github.com/FortisNet/node-os/blob/main/docs/wallet-recovery-plan.md) | Proposed failover, synchronization recovery, and host restore |
 
 ## Work on the code

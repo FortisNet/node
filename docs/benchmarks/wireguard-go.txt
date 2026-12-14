@@ -1,0 +1,10 @@
+goos: linux
+goarch: arm64
+pkg: golang.zx2c4.com/wireguard/device
+BenchmarkLatency-8      	   63037	     19575 ns/op	     870 B/op	      16 allocs/op
+BenchmarkLatency-8      	   64159	     19537 ns/op	     877 B/op	      16 allocs/op
+BenchmarkLatency-8      	   67042	     19063 ns/op	     869 B/op	      16 allocs/op
+BenchmarkThroughput-8   	  544635	      2300 ns/op	         0.002737 packet-loss	     459 B/op	       4 allocs/op
+BenchmarkThroughput-8   	  523136	      2015 ns/op	         0.003081 packet-loss	     510 B/op	       4 allocs/op
+BenchmarkThroughput-8   	  654183	      1943 ns/op	         0.001633 packet-loss	     428 B/op	       4 allocs/op
+PASS

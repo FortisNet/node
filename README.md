@@ -140,17 +140,14 @@ image that comes with a signed build of the node already inside it.
 The standalone executable covers the node's HTTP and API behavior. Node OS
 adds the host environment needed to test managed HTTPS, update handover,
 and rollback. It also connects the node to host-level services. With the sandbox broker and gVisor installed, the node can launch isolated
-applications. With WireGuard enabled on the host, the node handles peer
-enrollment while Node OS manages the kernel tunnel and lease limits. Both
-features have dedicated setup and tests beyond the basic Docker lab.
-[Sandbox setup and tests](https://github.com/FortisNet/node-os/blob/main/docs/sandbox.md#installing) ·
-[WireGuard Docker test](https://github.com/FortisNet/node-os/blob/main/docs/wireguard.md#local-docker-test)
+applications. [Sandbox setup and tests](https://github.com/FortisNet/node-os/blob/main/docs/sandbox.md#installing)
 
 ## Documentation
 | Topic | Links |
 | --- | --- |
 | **Build an integration** | [API paths and discovery](docs/api-paths.md) · [OpenAPI contract](openapi.native.yaml) · [Sandbox applications](docs/sandbox-control.md#calling-an-application) |
 | **Run a node** | [Configuration](docs/configuration.md) · [Local Node OS test](docs/manual-docker-test.md) · [Signed releases](docs/releasing-node.md) |
+| **FortisWire lab** | [Agent guide](docs/FortisWire-agent-guide.md) · [Protocol and kernel integration](docs/FortisWire.md) · [Performance comparison](docs/benchmarks/recheck/README.md) · [Cipher tests](docs/benchmarks/recheck/ciphers.md) |
 | **Work on the code** | [Architecture](docs/architecture.md) · [Verification](docs/verification.md) · [Contributing](CONTRIBUTING.md) |
 
 [Browse all documentation](docs/README.md) · [Report a vulnerability](SECURITY.md)

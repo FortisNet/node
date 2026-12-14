@@ -210,6 +210,17 @@ void handshake_queue_limits() {
     Require(value->connections[i]->phase == (i < 32 ? Phase::Handshake : Phase::QueuedHandshake) && value->connections[i]->deadline == 2000 + i, "oldest 32 admitted without resetting absolute deadline");
   value->Reap(2000); value->ScheduleHandshakes(2000);
   Require(!value->connections[0] && value->connections[32]->phase == Phase::Handshake && value->connections[33]->phase == Phase::QueuedHandshake, "expired active handshake releases exactly one slot");
+  auto mixed = std::make_unique<Ingress>();
+  mixed->handshakes = 2;
+  const uint64_t deadlines[] = {4000, 2000, 1000, 2000, 2000};
+  for (unsigned i = 0; i < 5; ++i) {
+    mixed->connections[i] = std::make_unique<Connection>(fortis::base::FileDescriptor{}, "test", config);
+    mixed->connections[i]->deadline = deadlines[i];
+  }
+  mixed->ScheduleHandshakes(1000);
+  for (unsigned i = 0; i < 5; ++i)
+    Require(mixed->connections[i]->phase == (i == 1 || i == 3 ? Phase::Handshake : Phase::QueuedHandshake),
+            "skip expired entries and break deadline ties by slot");
   // A raised connection total admits one eighth of it: 128 of 1,024.
   auto raised = std::make_unique<Ingress>();
   Require(raised->Configure(fortis::app::HttpsLimits{1024, 224}) && raised->handshakes == 128, "raised total raises the handshake limit");
@@ -248,6 +259,39 @@ void application_admission_and_health() {
       Require(response.starts_with(mode == 4 ? "HTTP/1.1 200 " : "HTTP/1.1 503 "), "queue/worker/application cap refusal; isolated health bypass");
     }
   }
+}
+void application_slot_reuse() {
+  Certificates certificates;
+  const auto config = certificates.Load();
+  HttpWorkerPool workers;
+  Ingress ingress;
+  ingress.domain = "localhost";
+  ingress.ip = "127.0.0.1";
+  ingress.pool = &workers;
+  ingress.application_requests = 2;
+  auto submit = [&](size_t index, bool expected) {
+    Session session(config, certificates, "localhost");
+    Require(session.Handshake(ingress), "admission TLS handshake");
+    session.Send("/app");
+    ingress.connections[index] = std::move(session.server);
+    ingress.Advance(*ingress.connections[index]);
+    Require(ingress.connections[index]->reactor_response != expected, "application admission decision");
+    if (!expected) Require(session.Response().starts_with("HTTP/1.1 503 "), "refuse overload");
+    workers.count = 0;  // Simulate worker dequeue. Finish still owns the release.
+  };
+  submit(0, true);
+  Require(ingress.available_admissions == 1, "one remaining application slot");
+  workers.stopping = true;
+  submit(1, false);
+  Require(ingress.available_admissions == 1, "failed enqueue preserves capacity");
+  workers.stopping = false;
+  submit(2, true);
+  submit(3, false);
+  ingress.connections[0]->Finish();
+  submit(4, true);
+  submit(5, false);
+  ingress.connections[2]->Finish();
+  ingress.connections[4]->Finish();
 }
 struct Listener {
   int fd = ListenOnPort(0, 16);
@@ -292,8 +336,15 @@ void startup_configuration() {
 void signals_and_shutdown_interrupt() {
   InstallShutdownSignals();
   Require(!TakeCertificateReload() && !ShutdownRequested(), "initial signal state");
+  pollfd wake{SignalWakeFd(), POLLIN, 0};
+  Require(wake.fd >= 0 && (fcntl(wake.fd, F_GETFL) & O_NONBLOCK) &&
+          (fcntl(wake.fd, F_GETFD) & FD_CLOEXEC), "nonblocking close-on-exec signal wake");
+  Require(poll(&wake, 1, 0) == 0, "no signal initially pending");
   Require(raise(SIGHUP) == 0 && TakeCertificateReload() && !TakeCertificateReload(), "reload consumed once");
   Require(raise(SIGHUP) == 0 && raise(SIGHUP) == 0 && TakeCertificateReload() && !TakeCertificateReload(), "reload signals coalesce");
+  Require(poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN), "reload wakes idle poll");
+  DrainSignalWake();
+  Require(poll(&wake, 1, 0) == 0, "coalesced notifications drained");
   Certificates certificates; Listener listening;
   Ingress ingress; ingress.listener = listening.fd; ingress.directory = certificates.root.string(); ingress.domain = "localhost"; ingress.ip = "127.0.0.1"; ingress.configuration = certificates.Load();
   const auto initial = ingress.configuration;
@@ -354,6 +405,7 @@ int main() {
   suite.Run("hybrid key exchange preferred with classical fallback", hybrid_key_exchange);
   suite.Run("bounded oldest-first handshake queue", handshake_queue_limits);
   suite.Run("application limits/isolated health", application_admission_and_health);
+  suite.Run("admission saturation and completion before reap", application_slot_reuse);
   suite.Run("startup configuration/failure cleanup", startup_configuration);
   suite.Run("reload signals/shutdown ownership", signals_and_shutdown_interrupt);
   return suite.Finish("https_tls_unit_test");

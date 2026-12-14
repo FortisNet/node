@@ -878,6 +878,40 @@ void check_service_traffic() {
   for (int code = 400; code < 410; ++code) history.Record(tag, code, 0, last * interval);
   history.Read(routes, 1, last, buckets, 1);
   assert(buckets[0].errors == 10 && buckets[0].other_errors == 2);
+
+  // Sweep every route regardless of the sampler's current cursor.
+  auto sweep = [&](int64_t now) {
+    size_t released = 0;
+    for (size_t i = 0; i < fortis::http::HttpRouter::kMaxRoutes; ++i) released += history.SweepExpired(now);
+    return released;
+  };
+  tag.route_index = 8;
+  history.Record(tag, 200, 1, first * interval);  // Late completion must not move newest backwards.
+  assert(sweep((first - 1) * interval) == 0);
+  assert(sweep((last + 1) * interval - 1) == 0);
+  assert(sweep((last + 1) * interval) == 1);
+  history.Read(routes, 2, first + 1, buckets, 1);
+  assert(buckets[0].Requests() == 0);
+  history.Read(routes, 2, last, buckets, 1);
+  assert(buckets[0].Requests() == 11);
+  history.Record(tag, 200, 1, (last + 1) * interval);
+  history.Read(routes, 2, last + 1, buckets, 1);
+  assert(buckets[0].ok == 1 && buckets[0].Requests() == 1);
+  assert(sweep((last + 1 + ServiceTraffic::kRetention) * interval) == 2);
+
+  // Concurrent cleanup must never release a ring with a fresh completion.
+  history.Record(tag, 200, 1, first * interval);
+  std::thread writer([&] {
+    for (int i = 0; i < 1000; ++i) history.Record(tag, 200, 1, last * interval);
+  });
+  for (int i = 0; i < 1000; ++i) {
+    history.SweepExpired(last * interval);
+    history.Read(routes, 2, last, buckets, 1);
+    assert(buckets[0].ok <= 1000);
+  }
+  writer.join();
+  history.Read(routes, 2, last, buckets, 1);
+  assert(buckets[0].ok == 1000);
 }
 
 int RunTelemetryTests(int argc, char** argv) {

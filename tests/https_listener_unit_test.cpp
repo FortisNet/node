@@ -154,6 +154,9 @@ void rate_burst_and_refill() {
   Require(value->RateAllowed("one", 1010), "exact 10ms replenishes one token");
   Require(!value->RateAllowed("one", 1010), "refilled token consumed once");
   Require(!value->RateAllowed("one", 0), "backward clock cannot grant a burst");
+  // Force a collision regardless of the standard library's hash implementation.
+  std::fill(value->rate_hints.begin(), value->rate_hints.end(), 1);
+  Require(!value->RateAllowed("one", 1010), "hint collision cannot reset an exhausted bucket");
   Require(value->RateAllowed("two", 1010), "independent peer bucket");
   for (unsigned n = 0; n < 400; ++n) Require(value->RateAllowed("one", 1000000), "long idle refill capped at burst");
   Require(!value->RateAllowed("one", 1000000), "idle refill never exceeds cap");
@@ -300,14 +303,17 @@ void finished_and_deadline_ownership() {
   value->connections[2]->keep_alive = true; value->connections[2]->written = true; value->connections[2]->Finish();
   value->connections[3]->keep_alive = true; value->connections[3]->written = false; value->connections[3]->Finish();
   value->connections[4]->phase = Phase::QueuedHandshake; value->connections[4]->deadline = 1001;
-  value->Reap(1000);
+  Require(value->Reap(1000), "active slots keep the client poll set");
   Require(!value->connections[0] && value->expired == 1, "deadline expires at exact boundary");
   Require(value->connections[1] && value->connections[1]->phase == Phase::Dispatched, "never destroy transport borrowed by worker/handoff");
   Require(value->connections[2] && value->connections[2]->phase == Phase::Reading && value->connections[2]->deadline == 76000, "finished successful response reused");
   Require(!value->connections[3] && value->connections[4], "failed write closed; unexpired handshake retained");
   value->Reap(1001); Require(!value->connections[4] && value->expired == 2, "queued handshake has absolute deadline");
   value->Reap(60999); Require(static_cast<bool>(value->connections[2]), "connection survives a 60-second poll interval");
-  value->Reap(76000); Require(!value->connections[2] && value->expired == 3, "idle connection expires at the configured deadline");
+  Require(value->Reap(76000), "borrowed transport still counts as occupied");
+  Require(!value->connections[2] && value->expired == 3, "idle connection expires at the configured deadline");
+  value->connections[1]->Finish();
+  Require(!value->Reap(76001), "last completed request returns ingress to idle");
 }
 void fragmented_request_and_pipeline() {
   auto value = ingress(); Sockets sockets; Connection c(fortis::base::FileDescriptor(sockets.Take()), "peer", nullptr); Require(c.Start(), "start");
@@ -406,6 +412,16 @@ void accept_connection_limits_and_batch() {
   Require(value->accepted > 0 && value->accepted <= 64, "accept batch bounded at 64");
   for (unsigned attempt = 0; attempt < 4 && value->accepted < 65; ++attempt) { listener.Ready(); value->Accept(listener.fd, false); }
   Require(value->accepted == 65, "remaining connections serviced by later batches");
+  auto limited = ingress();
+  Require(limited->Configure(fortis::app::HttpsLimits{64, 2}), "small per-peer cap");
+  for (unsigned i = 0; i < 4; ++i) clients.fds.push_back(listener.Connect());
+  while (limited->accepted + limited->rejected < 4) { listener.Ready(); limited->Accept(listener.fd, false); }
+  Require(limited->accepted == 2 && limited->rejected == 2 && limited->connections[63] && limited->connections[62],
+          "each successful accept consumes a distinct slot and counts towards the peer cap");
+  limited->connections[63].reset();
+  clients.fds.push_back(listener.Connect());
+  listener.Ready(); limited->Accept(listener.fd, false);
+  Require(limited->accepted == 3 && limited->connections[63], "next batch sees the freed slot");
 }
 
 void configured_connection_limits() {

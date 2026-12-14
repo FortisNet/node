@@ -87,21 +87,21 @@ bool Scope::Accounts(const char* device_id, int64_t now_ms, tj::Arena& arena, Sc
   if (slot.hash == hash && !strcmp(slot.device, device_id) && now_ms - slot.at < kScopeCacheMs) {
     ScopeAccount* rows = static_cast<ScopeAccount*>(arena.Alloc(sizeof(ScopeAccount) * slot.count));
     char* copy = rows ? static_cast<char*>(arena.Alloc(slot.bytes, 1)) : nullptr;
-    if (copy) {
-      memcpy(copy, slot.blob.get(), slot.bytes);
-      const char* cursor = copy;
-      for (size_t i = 0; i < slot.count; ++i) {
-        rows[i].id = cursor;
-        cursor += strlen(cursor) + 1;
-        rows[i].network = cursor;
-        cursor += strlen(cursor) + 1;
-        rows[i].address = cursor;
-        cursor += strlen(cursor) + 1;
-      }
-    }
-    const size_t cached = slot.count;
-    lock.Unlock();
     if (!copy) return false;
+    const size_t cached = slot.count;
+    memcpy(copy, slot.blob.get(), slot.bytes);
+    lock.Unlock();
+
+    // Invalidation may now free the slot. Decode only the request-owned snapshot.
+    const char* cursor = copy;
+    for (size_t i = 0; i < cached; ++i) {
+      rows[i].id = cursor;
+      cursor += strlen(cursor) + 1;
+      rows[i].network = cursor;
+      cursor += strlen(cursor) + 1;
+      rows[i].address = cursor;
+      cursor += strlen(cursor) + 1;
+    }
     *accounts = rows;
     *count = cached;
     return true;

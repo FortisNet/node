@@ -7,6 +7,10 @@ namespace fortis::app {
 
 // Ignores SIGPIPE and routes SIGINT/SIGTERM to the shutdown flag.
 void InstallShutdownSignals();
+// Borrow the process-wide signal pipe for HTTPS poll. A negative fd means
+// the caller must poll the flags on a short timeout instead.
+int SignalWakeFd();
+void DrainSignalWake();
 /// Consume a SIGHUP certificate reload request on the ingress thread.
 bool TakeCertificateReload();
 // True once a shutdown signal arrived or MarkShutdown ran.

@@ -65,6 +65,8 @@ class PriceSnapshotPublisher {
   void Stop();
   // Single-producer test seam. Call before Start or after Stop.
   bool Rebuild(int64_t now_ms);
+  // Same producer contract. Skip unchanged generations between boundaries.
+  bool Refresh(int64_t now_ms);
 
  private:
   static void Run(PriceSnapshotPublisher* snapshot);
@@ -75,6 +77,9 @@ class PriceSnapshotPublisher {
   fortis::base::Thread thread_;
   uint64_t sequence_ = 0;
   int64_t next_boundary_ms_ = 0;
+  int64_t last_build_ms_ = -1;
+  uint64_t observed_revision_ = 0;
+  uint64_t observed_epoch_ = 0;
   bool started_ = false;
   bool stopping_ = false;
 };

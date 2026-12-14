@@ -29,10 +29,9 @@ import public_price_device_probe as device_probe
 # The node registers its routes in one fixed table (HttpRouter::kMaxRoutes in
 # src/http/http_server.h) and stops at startup when a route does not fit. This
 # test starts it with every service and the diagnostic probes, which is the
-# fullest table a test can build. Two groups of routes are still missing here:
-# the three WireGuard peer routes, which need the host's helper socket on
-# Linux, and the price snapshot route (FORTIS_PRICE_SNAPSHOT_ENABLED=1).
-ROUTES_NOT_REGISTERED_HERE = 4
+# fullest table a test can build. Only the optional
+# price snapshot route (FORTIS_PRICE_SNAPSHOT_ENABLED=1) is missing here.
+ROUTES_NOT_REGISTERED_HERE = 1
 ROUTE_TABLE_RESERVE = 16
 # A long route template with every counter saturated, in /metrics bytes.
 METRICS_BYTES_PER_ROUTE = 512
