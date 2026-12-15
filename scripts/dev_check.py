@@ -64,7 +64,7 @@ def preview(tag, port):
                 with urlopen(url + "/healthz", timeout=2) as response:
                     if response.status == 200:
                         break
-            except (URLError, TimeoutError):
+            except (URLError, TimeoutError, ConnectionResetError):
                 pass
             time.sleep(0.5)
         else:
