@@ -1,0 +1,2 @@
+FROM alpine:3.23
+RUN apk add --no-cache build-base linux-headers cmake openssl-dev openssl-libs-static iproute2 wireguard-tools

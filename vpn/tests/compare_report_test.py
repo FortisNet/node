@@ -28,6 +28,14 @@ class ReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Mixed"):
             list(summarize(rows + [next(r for r in self.rows if r["mode"] == "aes128")]))
 
+    def test_aegis_results_match_raw_trials(self):
+        directory = ROOT / "docs/benchmarks/aegis-wireguard"
+        with (directory / "raw.csv").open() as raw, (directory / "median.csv").open() as medians:
+            results = list(summarize(csv.DictReader(raw)))
+            self.assertEqual(len(results), 14)
+            self.assertEqual([{k: str(v) for k, v in row.items()} for row in results],
+                             list(csv.DictReader(medians)))
+
     def test_incomplete(self):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             list(summarize(self.rows[:-1]))

@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if test -n "${FW_AEGIS_SOURCE:-}"; then
+  test "${FW_COMPARE:-current}" = current || { echo "AEGIS requires the supervised worker" >&2; exit 2; }
+  FW_AEGIS_SOURCE=$(cd "$FW_AEGIS_SOURCE" && pwd)
+fi
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -13,9 +17,26 @@ cp bench/kernel.sh "$work/setup.sh"
 docker run --rm --network none --cap-drop ALL --user 65534:65534 \
   -v "$PWD:/lab:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
   sh -ec 'g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude -Ibench -Itests bench/compare.cpp -lssl -lcrypto -o /tmp/test; cat /tmp/test' >"$work/compare"
-docker run --rm --network none --cap-drop ALL --user 65534:65534 \
-  -v "$PWD:/lab:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
-  sh -ec 'g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude -DFORTISWIRE_FIXED_PROFILES src/fortiswire.cpp -lssl -lcrypto -o /tmp/fw; cat /tmp/fw' >"$work/fortiswire"
+if test "${FW_AEGIS_SOURCE:-}" != ""; then
+  # Export only the pinned commit, never a dirty working tree or .git.
+  pin=fb173f3ea32e16c1c93c43035804ba6daf3adc59
+  test "$(git -C "$FW_AEGIS_SOURCE" rev-parse HEAD)" = "$pin"
+  mkdir "$work/aegis"
+  git -C "$FW_AEGIS_SOURCE" archive "$pin" >"$work/source.tar"
+  tar -xf "$work/source.tar" -C "$work/aegis"
+  docker run --rm --network none --cap-drop ALL --user 65534:65534 \
+    -v "$PWD:/lab:ro" -v "$work/aegis:/src:ro" -w /lab "${BUILDER:?set BUILDER to the comparison image}" \
+    sh -ec 'cmake -S /src -B /tmp/lib -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF >&2
+      cmake --build /tmp/lib -j4 >&2
+      g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude -DFORTISWIRE_FIXED_PROFILES \
+        -DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS -I/src/src/include src/fortiswire.cpp \
+        /tmp/lib/libaegis.a -lssl -lcrypto -o /tmp/fw
+      cat /tmp/fw' >"$work/fortiswire"
+else
+  docker run --rm --network none --cap-drop ALL --user 65534:65534 \
+    -v "$PWD:/lab:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
+    sh -ec 'g++ -O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -Iinclude -DFORTISWIRE_FIXED_PROFILES src/fortiswire.cpp -lssl -lcrypto -o /tmp/fw; cat /tmp/fw' >"$work/fortiswire"
+fi
 chmod +x "$work/compare" "$work/fortiswire"
 echo mode,trial,case,inner_size,width,packets,inner_bytes,seconds,gbps,vm_cores,idle_cores,net_cores_per_gbps,process_cores,p50_us,p95_us,p99_us,cgroup_before,cgroup_after,available_before,available_after,rss_before,rss_after,lo_tx_bytes
 run() {

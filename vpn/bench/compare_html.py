@@ -1,9 +1,13 @@
 """Build an offline view of the validated matched results."""
 from compare_report import summarize
+import argparse
 import csv
 import json
 import sys
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--aegis", action="store_true", help="label a strict AEGIS-128L supervised run")
+args = parser.parse_args()
 rows = list(summarize(csv.DictReader(sys.stdin)))
 template = """<!doctype html>
 <html lang="en"><meta charset="utf-8">
@@ -24,7 +28,7 @@ th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;wid
 #detail{overflow:auto}footer{font-size:14px;color:#455869}
 </style>
 <main>
-<small>FORTISNET &nbsp; / &nbsp; VPN LAB &nbsp; / &nbsp; 13 DEC 2026</small>
+<small>FORTISNET &nbsp; / &nbsp; VPN LAB &nbsp; / &nbsp; __PROFILE__</small>
 <h1>FortisWire and kernel WireGuard</h1>
 <p>One Linux ARM64 VM, two local endpoints, three trials per workload. FortisWire uses two supervised workers with automatic batching. Historical Balanced and single-packet trials use in-process endpoints.</p>
 <label for="test">Select a workload</label>
@@ -63,4 +67,7 @@ function draw(){
 }
 select.addEventListener('change',draw); draw();
 </script></html>"""
+if args.aegis and {r["mode"] for r in rows} != {"wireguard", "fortiswire"}:
+    parser.error("AEGIS requires a supervised comparison")
+template = template.replace("__PROFILE__", "AEGIS-128L · LOOPBACK" if args.aegis else "LINUX")
 print(template.replace("__DATA__", json.dumps(rows, separators=(",", ":"))))
