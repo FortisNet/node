@@ -4,7 +4,7 @@ The [project README](../README.md) introduces the node and the
 [FortisNet Blockchain vision](https://blockchain.fortisnet.io/). This
 index covers the software in this repository and its Node OS integration.
 
-[FortisWire protocol, Linux integration and automatic processing](FortisWire.md) describes the separate VPN laboratory.
+[FortisWire protocol, Linux integration and automatic processing](https://github.com/FortisNet/fortiswire/blob/main/docs/FortisWire.md) describes the separate VPN laboratory.
 
 ## Build with the node
 

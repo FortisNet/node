@@ -1,4 +1,0 @@
-peers,idle_s,renewals,delivered,base_fds,live_fds,final_fds,initial_peak_kib,final_peak_kib
-512,60,8192,9216,3,1027,3,60004,62112
-512,60,8192,9216,3,1027,3,60004,61984
-512,60,8192,9216,3,1027,3,60000,61980

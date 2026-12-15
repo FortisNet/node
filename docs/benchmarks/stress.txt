@@ -1,4 +1,0 @@
-workers=4 sessions=80000 records=81920000 deliberate_drops=2720000 elapsed_ms=54502
-workers=4 sessions=128 records=131072 deliberate_drops=4352 elapsed_ms=674
-workers=4 sessions=128 records=131072 deliberate_drops=4352 elapsed_ms=595
-workers=4 sessions=128 records=131072 deliberate_drops=4352 elapsed_ms=511
