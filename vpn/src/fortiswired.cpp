@@ -293,6 +293,12 @@ void pool(std::vector<Device>& devices) {
 
 int main(int argc, char** argv) {
   try {
+#ifdef FW_AEGIS_LONDON
+    require(argc == 5 && std::string_view(argv[1]) == "--exit" &&
+            std::string_view(argv[2]) == "138.68.172.190" && std::string_view(argv[3]) == "41212" &&
+            experimental::hardware_available(), "London qualification only");
+    alarm(getenv("FW_LONDON_SOAK") && std::string_view(getenv("FW_LONDON_SOAK")) == "yes" ? 4200 : 150);
+#endif
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
     if (argc == 2 && std::string_view(argv[1]) == "--manage") return registry::manage();
     std::vector<std::string> config;
@@ -342,6 +348,11 @@ int main(int argc, char** argv) {
       }
       listen_on(*device.udp, device.local);
     }
+#ifdef FW_AEGIS_LONDON
+    // One test lease, distinct from the existing gateway slots 1 through 8.
+    service(devices.front(), 10);
+    return 0;
+#endif
     const char* shared = std::getenv("FW_SHARED_GATEWAY");
     if (registry::managed || (pooled && shared && !std::strcmp(shared, "yes"))) shared_gateway(devices);
     else if (pooled) pool(devices);

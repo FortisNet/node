@@ -39,6 +39,8 @@ Sections 1–8 describe the [supervised worker](../vpn/src/fortiswire.cpp). The 
 
 ## Cipher selection
 
+The [isolated AEGIS-128L experiment](protocol/specification.md#isolated-aegis-128l-experiment) makes AEGIS the preferred packet cipher for two eligible development peers on loopback. It is separate from the shipping policy below.
+
 **FortisWire uses AES-128-GCM when both endpoints report hardware acceleration for AES and GCM authentication. If either endpoint lacks one of those features, or its hardware cannot be identified, the connection uses ChaCha20-Poly1305.** This applies to new DTLS sessions between updated peers in supervised, point, pool and internet-exit mode, including the Android debug client.
 
 | Client | Server | Negotiated cipher |
