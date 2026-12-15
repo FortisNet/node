@@ -147,7 +147,7 @@ applications. [Sandbox setup and tests](https://github.com/FortisNet/node-os/blo
 | --- | --- |
 | **Build an integration** | [API paths and discovery](docs/api-paths.md) · [OpenAPI contract](openapi.native.yaml) · [Sandbox applications](docs/sandbox-control.md#calling-an-application) |
 | **Run a node** | [Configuration](docs/configuration.md) · [Local Node OS test](docs/manual-docker-test.md) · [Signed releases](docs/releasing-node.md) |
-| **FortisWire lab** | [Agent guide](docs/FortisWire-agent-guide.md) · [Protocol and kernel integration](docs/FortisWire.md) · [AEGIS-128L vs kernel WireGuard](docs/benchmarks/aegis-wireguard/README.md) · [Cipher tests](docs/benchmarks/recheck/ciphers.md) |
+| **FortisWire lab** | [Agent guide](docs/FortisWire-agent-guide.md) · [Protocol and kernel integration](docs/FortisWire.md) · [AEGIS-128L vs kernel WireGuard](docs/benchmarks/aegis-memory/README.md) · [Cipher tests](docs/benchmarks/recheck/ciphers.md) |
 | **Work on the code** | [Architecture](docs/architecture.md) · [Verification](docs/verification.md) · [Contributing](CONTRIBUTING.md) |
 
 [Browse all documentation](docs/README.md) · [Report a vulnerability](SECURITY.md)

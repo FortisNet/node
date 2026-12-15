@@ -29,12 +29,13 @@ class ReportTest(unittest.TestCase):
             list(summarize(rows + [next(r for r in self.rows if r["mode"] == "aes128")]))
 
     def test_aegis_results_match_raw_trials(self):
-        directory = ROOT / "docs/benchmarks/aegis-wireguard"
-        with (directory / "raw.csv").open() as raw, (directory / "median.csv").open() as medians:
-            results = list(summarize(csv.DictReader(raw)))
-            self.assertEqual(len(results), 14)
-            self.assertEqual([{k: str(v) for k, v in row.items()} for row in results],
-                             list(csv.DictReader(medians)))
+        for run in ("aegis-wireguard", "aegis-memory"):
+            directory = ROOT / "docs/benchmarks" / run
+            with (directory / "raw.csv").open() as raw, (directory / "median.csv").open() as medians:
+                results = list(summarize(csv.DictReader(raw)))
+                self.assertEqual(len(results), 14)
+                self.assertEqual([{k: str(v) for k, v in row.items()} for row in results],
+                                 list(csv.DictReader(medians)))
 
     def test_incomplete(self):
         with self.assertRaisesRegex(ValueError, "Incomplete"):

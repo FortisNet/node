@@ -52,3 +52,27 @@ The capture covered transitions only. Periodic checks cannot rule out short inte
 Automatic cipher selection in the isolated builds distinguishes fixed ChaCha20-Poly1305 from automatic ChaCha handshake selection. Even with AES and no carryless multiplier, a fixed suite cannot advertise AEGIS. The automatic profile can advertise it with a working backend and known AES capability. On x86 this also requires OS-enabled AVX. Both peers must agree. Host, Linux ARM64 and x86-64 container tests passed. Apple loopback tested all three data ciphers. The unsigned Android release bundle passed exclusion checks.
 
 **Release decision.** Retain the experimental boundary. Require independent review of the private DTLS exporter and record construction, loss and downgrade qualification, physical Android and Apple tests on different public addresses and native IPv6, process-death lockdown tests, credential renewal and revocation under sustained traffic, and representative device power and throughput measurements before a general default change.
+
+### Follow-up client qualification · 15 December 2026
+
+The strict profile remains restricted to tests. These are internal checks. Independent protocol review and physical device qualification are still required.
+
+| Test | Observed result |
+| --- | --- |
+| Host C++ with mandatory AEGIS | Dropping the first ClientHello on localhost triggered recovery with AEGIS still required. All 1,048,576 records arrived in sequence. A further send and readmission failed as required. The same checks passed under ASan and UBSan with uninstrumented crypto dependencies. |
+| Linux containers | Both compatible and mandatory configurations passed on native ARM64 and emulated amd64. Direct records rejected the DTLS segmentation filter. A separate Linux test exercised DTLS segmentation, fallback, worker leases and ownership. |
+| Differential primitive test | For every size from 1 to 1,435 bytes, libaegis 0.9.1 and libsodium 1.0.21 produced matching ciphertexts with a five-byte authenticated header. Both matched on 32-byte tags. Libsodium exposes only 32-byte tags, so the 16-byte FortisWire tag is covered by the existing known-answer vector and round trips, without a second library comparison. This test does not verify the exporter construction. |
+| Apple host | Required AEGIS, standard AES and ChaCha passed the Swift/C++ loopback fixture, including signing, bidirectional IPv4 and dual-stack MTU delivery, candidate cancellation, handoff and exclusive adapter promotion. This used disposable software keys on macOS. |
+| Android ARM64 | A disposable API 35 emulator displayed AEGIS-128L in Flutter. The loopback peer authenticated an inner packet from the app-only VPN. The rebuilt unsigned ARM64 release bundle passed the separate experimental-code exclusion check. |
+
+Reproduce from the workspace root with the dependencies in each repository's development guide. The optional differential test requires libsodium with AEGIS-128L support and pkg-config.
+
+```sh
+(cd node && FW_DIFFERENTIAL=yes sh vpn/tests/aegis.sh)
+(cd node-os && sh tools/fortiswire/check-aegis.sh arm64 && sh tools/fortiswire/check-aegis.sh amd64)
+(cd vpn && FW_TEST_AEGIS=yes FW_AEGIS_FIRST=yes sh tool/test-ios-wire.sh)
+(cd vpn && unset FW_AEGIS_LONDON_SINK && sh tool/fortiswire-android.sh --aegis)
+(cd vpn && flutter build appbundle --release --target-platform android-arm64 --no-pub && python3 -B tool/check-android-release.py)
+```
+
+See the [repeat Linux comparison and memory breakdown](../benchmarks/aegis-memory/README.md). No public gateway or physical phone participated in this follow-up.
