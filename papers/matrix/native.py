@@ -51,17 +51,26 @@ def cells(result, case, field, digits):
     return [fmt(result[CASES[case], mode][field]) for mode in ('kernel','fortiswire','wireguard')]
 
 
+def change(result, case, field):
+    kernel, app = (result[CASES[case], mode][field] for mode in ('kernel','fortiswire'))
+    return 100*(kernel/app-1)
+
+
 def paper_rows(result):
     for label, case, field, digits in (
-            ('Mixed (Gbit/s)',0,0,3), ('64 bytes (Gbit/s)',2,0,3),
-            ('1,400 bytes (Gbit/s)',3,0,3), ('Mixed busy cores',0,1,2),
-            ('Mixed memory (MiB)',0,5,2), (r'64-byte RTT ($\mu$s)',1,3,2)):
-        yield '&'.join([label]+cells(result,case,field,digits))+r'\\'
+            ('Mixed (Gbit/s)',0,0,3), ('64 B (Gbit/s)',2,0,3),
+            ('1,400 B (Gbit/s)',3,0,3), ('Mixed busy cores',0,1,2),
+            (r'64 B RTT p50 ($\mu$s)',1,3,2), (r'Mixed p99 ($\mu$s)',0,4,2),
+            (r'64 B burst p99 ($\mu$s)',2,4,2), ('Mixed RAM drop (MiB)',0,5,2)):
+        delta = f'${change(result,case,field):+.1f}'+r'\%$'
+        yield '&'.join([label]+cells(result,case,field,digits)+[delta])+r'\\'
 
 
 def check_paper(result):
     source = (Path(__file__).resolve().parents[1]/'source-index.tex').read_text()
     require('\n'.join(paper_rows(result)) in source, 'stale native performance table')
+    require(f'{change(result,3,0):.1f}'+r'\% higher burst throughput' in source and
+            f'{-change(result,1,3):.1f}'+r'\% lower median' in source, 'stale kernel comparison')
     k, u, w = (result[CASES[0], mode][0] for mode in ('kernel','fortiswire','wireguard'))
     require(f'{100*(k/u-1):.1f}'+r'\% more throughput' in source and
             f'{k/w:.2f}'+r'\times$ the throughput' in source, 'stale native performance claim')

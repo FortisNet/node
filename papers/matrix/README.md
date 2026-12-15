@@ -106,19 +106,26 @@ Run `python3 -B papers/matrix/offload.py` to validate both saved datasets. The A
 
 On 15 December 2026 the Apple M3 Max ran 36 disposable Linux 6.18.66 guests through Apple's Virtualization framework, one boot per treatment, workload and repetition. The ARM64 CPU executed the guest instructions directly. Each VM used four vCPUs, 1 GiB of memory, the same initramfs and no external NIC. The research kernel builds in TUN, WireGuard with architecture-specific ChaCha and Poly1305, and FortisWire with ARM AES instructions. Neither the container LinuxKit kernel nor the release x86-64 Node OS image ran this workload.
 
-| Median of three boots | Kernel FortisWire | Userspace FortisWire | Linux WireGuard |
-|---|---:|---:|---:|
-| Mixed Gbit/s | 3.018 | 2.497 | 1.624 |
-| 64-byte Gbit/s | 0.372 | 0.348 | 0.182 |
-| 1,400-byte Gbit/s | 6.092 | 4.368 | 3.881 |
-| Mixed busy cores | 1.53 | 1.95 | 2.45 |
-| Mixed cores per Gbit/s | 0.505 | 0.778 | 1.507 |
-| Mixed burst p99 completion, µs | 122.75 | 202.33 | 331.92 |
-| Mixed available memory decrease, MiB | 12.08 | 5.85 | 3.69 |
-| 64-byte RTT p50, µs | 39.46 | 71.58 | 70.38 |
-| 64-byte RTT p99, µs | 60.67 | 109.58 | 107.54 |
+On ARM64 Linux loopback, **kernel FortisWire delivered up to 39.5% higher burst throughput and approximately 45% lower median round-trip latency** than standalone FortisWire. The largest throughput gain came from 1,400-byte packets. The latency test sent one 64-byte packet out and one back.
 
-For mixed traffic the kernel prototype delivered 20.9% more throughput than userspace FortisWire and 85.9% more than WireGuard. Estimated busy cores fell by 21.8% and 37.6% respectively. These are ratios of medians at each implementation's achieved rate. The 64-byte median round trip fell 44.9% and 43.9%. The 64-byte burst p99 was worse for kernel FortisWire at 131.29 µs versus 113.42 µs in userspace. The measurements cannot establish how much of the change came from TUN removal, packing, scheduling or cipher choice.
+| Median of three boots | Kernel FortisWire | Standalone FortisWire | Linux WireGuard | Kernel vs standalone FortisWire |
+|---|---:|---:|---:|---:|
+| Mixed bursts, Gbit/s | 3.018 | 2.497 | 1.624 | +20.9% |
+| 64-byte bursts, Gbit/s | 0.372 | 0.348 | 0.182 | +6.8% |
+| 1,400-byte bursts, Gbit/s | 6.092 | 4.368 | 3.881 | +39.5% |
+| Mixed bursts, busy cores | 1.53 | 1.95 | 2.45 | -21.8% |
+| Mixed bursts, cores per Gbit/s | 0.505 | 0.778 | 1.507 | -35.1% |
+| 64-byte round trip, median µs | 39.46 | 71.58 | 70.38 | -44.9% |
+| 64-byte round trip, p99 µs | 60.67 | 109.58 | 107.54 | -44.6% |
+| Mixed bursts, p99 µs | 122.75 | 202.33 | 331.92 | -39.3% |
+| 64-byte bursts, p99 µs | 131.29 | 113.42 | 362.00 | +15.8% |
+| Mixed bursts, available RAM decrease, MiB | 12.08 | 5.85 | 3.69 | +106.6% |
+
+The last column uses unrounded medians. On mixed traffic the kernel moved **20.9% more data per second with 21.8% fewer busy cores**. It avoids copying packets through the app’s TUN interface. Packet grouping also differs, so the test measures both changes together.
+
+Two trade-offs matter. Guest available RAM fell by an extra 6.23 MiB during mixed bursts. For 64-byte bursts, the time to finish 99% of bursts (p99) rose by 15.8%.
+
+Against Linux WireGuard, kernel FortisWire delivered 85.9% more mixed throughput with 37.6% fewer estimated busy cores. Median 64-byte round-trip time fell 43.9%.
 
 Each trial ran 192 warm-ups and then at least 1.5 seconds. Bursts alternate direction after delivery of 64 datagrams. Mixed inner IP lengths cycle through 64, 128, 256, 512, 1,024 and 1,400 bytes. RTT sends a single 64-byte packet in each direction in sequence. The generator checks lengths, identifiers and duplicates. Both FortisWire modes require AEGIS-128L after DTLS authentication. The supervised worker can pack multiple packets. Each kernel endpoint processes one packet per record. WireGuard uses its native kernel peers, with transfer checks on both. The cyclic order places each implementation first, second and third once per workload.
 

@@ -45,22 +45,28 @@ OpenAI Codex assisted with implementation, testing, literature review, data anal
 \phantomsection\label{armguest}
 We ran all three implementations on an Apple M3 Max using hardware virtualisation. Each of 36 boots used the same Linux 6.18.66 kernel, four virtual CPUs, 1\,GiB of RAM and no external interface. This separate research image includes native WireGuard and the FortisWire driver. Both endpoints of each tunnel run inside the guest. The experiment measures local delivery, including the traffic generator.
 
-\noindent{\tabstyle\setlength{\tabcolsep}{2pt}\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+Compared with standalone FortisWire, \textbf{the kernel implementation delivered up to 39.5\% higher burst throughput} with 1,400-byte packets and \textbf{44.9\% lower median round-trip latency} with single 64-byte packets.
+
+\noindent{\tabstyle\setlength{\tabcolsep}{2pt}\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
 \toprule
-&\multicolumn{2}{c}{FortisWire}&WireGuard\\
-&Kernel&User&Kernel\\\midrule
-Mixed (Gbit/s)&3.018&2.497&1.624\\
-64 bytes (Gbit/s)&0.372&0.348&0.182\\
-1,400 bytes (Gbit/s)&6.092&4.368&3.881\\
-Mixed busy cores&1.53&1.95&2.45\\
-Mixed memory (MiB)&12.08&5.85&3.69\\
-64-byte RTT ($\mu$s)&39.46&71.58&70.38\\
+&\multicolumn{2}{c}{FortisWire}&WireGuard&FortisWire\\
+&Kernel&App&Kernel&Change\\\midrule
+Mixed (Gbit/s)&3.018&2.497&1.624&$+20.9\%$\\
+64 B (Gbit/s)&0.372&0.348&0.182&$+6.8\%$\\
+1,400 B (Gbit/s)&6.092&4.368&3.881&$+39.5\%$\\
+Mixed busy cores&1.53&1.95&2.45&$-21.8\%$\\
+64 B RTT p50 ($\mu$s)&39.46&71.58&70.38&$-44.9\%$\\
+Mixed p99 ($\mu$s)&122.75&202.33&331.92&$-39.3\%$\\
+64 B burst p99 ($\mu$s)&131.29&113.42&362.00&$+15.8\%$\\
+Mixed RAM drop (MiB)&12.08&5.85&3.69&$+106.6\%$\\
 \bottomrule
 \end{tabularx}\par}
 
-Each entry is the median of three boots with the execution order rotated. After 192 warm-up cycles we timed 1.5 seconds of alternating 64-packet bursts or, for round-trip time (RTT), one packet out and one back. The mixed workload cycles through six lengths from 64 to 1,400 bytes. CPU estimates subtract idle activity. Memory measures the fall in guest-wide available RAM since before tunnel setup, including temporary allocations and caches.
+Change compares kernel FortisWire with the standalone app using unrounded medians of three boots per case. We rotated the run order. After 192 warm-up cycles we timed 1.5 seconds of alternating 64-packet bursts or, for round-trip time (RTT), one packet out and one back. Mixed bursts cycle through six sizes from 64 to 1,400 bytes. The p99 is the time by which 99\% of bursts finished.
 
-On mixed bursts the kernel prototype delivered 20.9\% more throughput than the supervised userspace worker and $1.86\times$ the throughput of native WireGuard. Guest available memory fell most on this path. For bursts of 64-byte packets its p99 completion time was also higher than in userspace (131 versus 113\,$\mu$s). Removing TUN transfers may help, but the kernel path also replaces adaptive packing with one packet per record. These runs compare complete implementations. They cannot isolate the effect of moving encryption or predict internet performance.
+On mixed bursts the kernel delivered 20.9\% more throughput than the app and $1.86\times$ the throughput of native WireGuard. It used 21.8\% fewer busy cores than the app after subtracting idle activity. Bypassing TUN removes transfers between Linux and the app. The kernel also sends one packet per record while the app can group packets, so these results cannot isolate either effect or predict internet speeds.
+
+Two costs stand out. The slowest 64-byte bursts took longer at p99. Available guest RAM also fell by an extra 6.23\,MiB on mixed traffic. This measure includes setup, temporary allocations and caches across the guest.
 \newpage % Last page, second column: the closing note.
 \subsection*{FortisWire in the Node OS kernel and as a standalone app}
 \phantomsection\label{guestlab}
