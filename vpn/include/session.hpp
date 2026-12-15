@@ -310,15 +310,27 @@ struct Pair {
   Endpoint client, server;
   Pair(const Credentials& c, const Credentials& s) : client(c, link.a, false), server(s, link.b, true) {}
 #ifdef FW_KERNEL_GUEST_TEST
+  // Both sides inherit the earlier deadline, including time spent in DTLS.
+  // Linux steady_clock and ktime_get_ns use CLOCK_MONOTONIC in the guest.
+  uint64_t guest_deadline() const {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::min(client.lifetime_.deadline,server.lifetime_.deadline).time_since_epoch()).count();
+  }
+  void shorten_guest_lease(Time::time_point until) {
+    client.lifetime_.deadline = std::min(client.lifetime_.deadline,until);
+    server.lifetime_.deadline = std::min(server.lifetime_.deadline,until);
+  }
+  bool guest_client_installed = false;
   bool offload_test_server(int control) {
-    if (!client.retired_ || !server.ready() || !server.records_) return false;
+    if (!guest_client_installed || !client.retired_ || !server.ready() || !server.records_) return false;
     server.retired_ = true;
-    return server.records_->handoff(control, link.b.fd(), true);
+    return server.records_->handoff(control, link.b.fd(), guest_deadline(), true);
   }
   bool offload_test_client(int control) {
     if (!client.ready() || !client.records_ || !server.ready()) return false;
     client.retired_ = true;
-    return client.records_->handoff(control, link.a.fd());
+    guest_client_installed = client.records_->handoff(control, link.a.fd(), guest_deadline(), false);
+    return guest_client_installed;
   }
 #endif
   // Transfer socket lifetime to the worker along with the authenticated endpoint.

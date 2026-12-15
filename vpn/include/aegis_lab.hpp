@@ -114,10 +114,11 @@ class Records {
   }
 #ifdef FW_KERNEL_GUEST_TEST
   // One-way transfer of a fresh loopback endpoint only. Never fork an epoch.
-  bool handoff(int control, int udp, bool server = false) {
+  bool handoff(int control, int udp, uint64_t deadline_ns, bool server) {
     if (tx_ != (server ? &keys_.server : &keys_.client) || next_ || seen_ || getpid() != 1) return false;
-    struct { Material material; int socket; } request{{*tx_, *rx_}, udp};
-    static_assert(sizeof(request) == 68);
+    struct { Material material; uint64_t deadline; int socket; uint32_t role; }
+        request{{*tx_, *rx_}, deadline_ns, udp, server ? 1u : 0u};
+    static_assert(sizeof(request) == 80);
     tx_ = rx_ = nullptr;
     OPENSSL_cleanse(&keys_, sizeof keys_);
     const auto n = ::write(control, &request, sizeof request);

@@ -254,10 +254,13 @@ int main(int argc, char** argv) {
   else if (label == "chacha") tunnel = std::make_unique<Tunnel>(Suite::chacha, single);
   else if (label == "aes128") tunnel = std::make_unique<Tunnel>(Suite::aes128, single);
   else throw std::invalid_argument("unknown protocol");
+#ifdef FW_NATIVE_GUEST
+  if (session && !strcmp(argv[3], "stress")) { stress_session(*session); return 0; }
+  if (session && !strcmp(argv[3], "leases")) { check_leases(*session); return 0; }
+#endif
   Generator g;
   // Fresh process for each group keeps the session below its record limit.
 #ifdef FW_NATIVE_GUEST
-  if (session && !strcmp(argv[3], "stress")) { stress_session(*session); return 0; }
   if (!strcmp(argv[3], "mixed")) run_case(argv[1], trial, base, noise, g, out, 0, 64, "burst");
   else if (!strcmp(argv[3], "latency")) run_case(argv[1], trial, base, noise, g, out, 64, 1, "rtt");
   else if (!strcmp(argv[3], "large")) run_case(argv[1], trial, base, noise, g, out, 1400, 64, "burst");

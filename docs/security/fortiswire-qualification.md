@@ -42,3 +42,12 @@ The [Android and gateway report](../benchmarks/mobile-dual/README.md) covers con
 The two-slot shared gateway now has separate abrupt worker and broker failure tests. The [pool harness](../../vpn/point/pool-test.sh) restarts the daemon explicitly. Releasing the network resources, rechecking a suspension and authenticating again after restart do not guarantee uptime. Before release, qualify the real service manager, restart limits, persistence across host reboots and failure containment under load.
 
 The [AEGIS engineering review](aegis-review.md) records the strict emulator checks and outstanding release gates.
+
+
+## Experimental kernel path, 15 December 2026
+
+Release remains blocked. The [ARM64 research guest](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab) can install two independently authenticated loopback sessions. Generic KASAN and UBSAN boots passed the two-lease check, malformed datagram and duplex teardown check, and three burst workloads. The [native performance study](../../papers/matrix/README.md#native-arm64-three-way-comparison) excludes sanitizer timings. The x86-64 diagnostic also passed disabled and missing-AES boots, tamper, replay and interoperation in both execution orders.
+
+Before considering any release, require an independent reviewer to examine the control ABI, session ownership after partial installation, expiry during suspend, zeroisation after failure and shutdown, replay state, key exhaustion, SIMD state and concurrent device removal. Review must include the production policy and credential lifecycle once implemented. The guest accepts only its own privileged init. Its test certificate identities, fixed UDP routes and one-shot device slots must stay outside release packages.
+
+Require a new qualification run for a managed kernel gateway with real TCP and IPv6 traffic, revocation, live rotation, roaming, DNS and leak protection. Compare authenticated Flutter devices on real networks, including a failed switch, during a long soak. Retain per-build throughput, memory, tail latency, loss and recovery measurements. The userspace adapter tests cannot satisfy these gates.
