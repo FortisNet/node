@@ -102,7 +102,9 @@ OPENSSL_LIBS := $(addprefix $(OPENSSL_BUILD)/,libssl.a libcrypto.a)
 INBOUND_TLS_LIBS = $(MBEDTLS_LIBS) $(OPENSSL_LIBS)
 OPENSSL_CONFIGURE_CC ?= $(CC)
 OPENSSL_CFLAGS = -O2 $(FORTIS_DEPENDENCY_CFLAGS)
-OPENSSL_STAMP := $(OPENSSL_BUILD)/.built-$(firstword $(shell printf '%s' '$(NATIVE_BUILD_PLATFORM) $(CC) $(OPENSSL_CONFIGURE_CC) $(OPENSSL_CFLAGS)' | cksum))
+OPENSSL_BUILD_KEY := $(firstword $(shell printf '%s' '$(NATIVE_BUILD_PLATFORM) $(CC) $(OPENSSL_CONFIGURE_CC) $(OPENSSL_CFLAGS)' | cksum))
+OPENSSL_HEADERS_STAMP := $(OPENSSL_BUILD)/.headers-$(OPENSSL_BUILD_KEY)
+OPENSSL_STAMP := $(OPENSSL_BUILD)/.built-$(OPENSSL_BUILD_KEY)
 CPPFLAGS += -I$(OPENSSL_BUILD)/include -I$(OPENSSL_SOURCE)/include
 # Order-only prerequisites of every compile: the Mbed TLS headers must be
 # unpacked first. Their content is tracked through the .d files like any
@@ -112,20 +114,25 @@ COMPILE_ORDER = $(MBEDTLS_LIB)/Makefile
 $(OPENSSL_ARCHIVE):
 	sh scripts/fetch-openssl.sh
 
-$(OPENSSL_STAMP): $(OPENSSL_ARCHIVE) scripts/fetch-openssl.sh
+$(OPENSSL_HEADERS_STAMP): $(OPENSSL_ARCHIVE) scripts/fetch-openssl.sh
 	sh scripts/fetch-openssl.sh
 	rm -rf $(OPENSSL_SOURCE) $(OPENSSL_BUILD)
 	tar -xzf $(OPENSSL_ARCHIVE) -C .deps
 	mkdir -p $(OPENSSL_BUILD)
 	cd $(OPENSSL_BUILD) && CC="$(OPENSSL_CONFIGURE_CC)" CFLAGS="$(OPENSSL_CFLAGS)" perl ../openssl-$(OPENSSL_VERSION)/Configure no-shared no-module no-dso no-tests no-apps no-docs
+	$(MAKE) -C $(OPENSSL_BUILD) CC="$(CC)" CFLAGS="$(OPENSSL_CFLAGS)" build_generated
+	touch $@
+
+$(OPENSSL_STAMP): $(OPENSSL_HEADERS_STAMP)
 	$(MAKE) -C $(OPENSSL_BUILD) CC="$(CC)" CFLAGS="$(OPENSSL_CFLAGS)" build_libs
 	touch $@
 
 $(OPENSSL_LIBS): $(OPENSSL_STAMP)
 build/https_listener.o: $(OPENSSL_STAMP)
 
-.PHONY: prepare-inbound-tls
+.PHONY: prepare-inbound-tls prepare-inbound-tls-headers
 prepare-inbound-tls: $(OPENSSL_STAMP)
+prepare-inbound-tls-headers: $(OPENSSL_HEADERS_STAMP)
 
 .PHONY: print-openssl-stamp
 print-openssl-stamp:

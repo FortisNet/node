@@ -158,7 +158,7 @@ def compilation_database(jobs):
     """Reuse per-TU build flags, including test-only switches; fail on gaps."""
     if not (PROJECT / '.deps/mbedtls-3.6.7/include').is_dir():
         subprocess.run(['sh', 'scripts/fetch-mbedtls.sh'], cwd=PROJECT, check=True)
-    run(['make', '-s', f'-j{jobs}', 'CC=clang-18', 'prepare-inbound-tls'])
+    run(['make', '-s', f'-j{jobs}', 'CC=clang-18', 'prepare-inbound-tls-headers'])
     try:
         per_source = lint.compile_lines()
     except SystemExit as error:

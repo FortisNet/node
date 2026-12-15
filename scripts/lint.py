@@ -240,7 +240,8 @@ def tidy(files: list[str], lines_file: str | None = None) -> int:
         return 0
     if not (PROJECT / ".deps/mbedtls-3.6.7/include").is_dir():
         subprocess.run(["./scripts/fetch-mbedtls.sh"], cwd=PROJECT, check=True)
-    subprocess.run(["make", "-s", "prepare-inbound-tls"], cwd=PROJECT, check=True)
+    print("lint: preparing OpenSSL headers", flush=True)
+    subprocess.run(["make", "-s", f"-j{jobs()}", "prepare-inbound-tls-headers"], cwd=PROJECT, check=True)
     flags = subprocess.run(["make", "-s", "print-compile-flags"], cwd=PROJECT, capture_output=True, text=True)
     if flags.returncode != 0:
         die(f"make print-compile-flags failed: {flags.stderr.strip()}")
@@ -267,7 +268,9 @@ def tidy(files: list[str], lines_file: str | None = None) -> int:
     findings: dict[tuple[str, str], str] = {}
     broken: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(jobs()) as pool:
-        for name, status, output in pool.map(one, files):
+        for checked, (name, status, output) in enumerate(pool.map(one, files), 1):
+            if checked % 50 == 0:
+                print(f"lint: {checked}/{len(files)} files checked", flush=True)
             lines = output.splitlines()
             diagnostic_error = False
             for index, line in enumerate(lines):
