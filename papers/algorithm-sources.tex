@@ -1,0 +1,80 @@
+
+\section{Algorithm sources and quotation audit}\label{sec:algorithms}
+\lead{The following index covers the algorithms described in this report, and its links identify the source of each rule. Short italic quotations give the source's own wording, while the surrounding interpretation is ours. This section and the three that follow are reference material, and a first reading can skip them.}
+
+\subsection*{Authentication and the key schedule}
+\emph{DTLS 1.2.} The handshake runs over UDP, and RFC 6347 describes \emph{“a simple retransmission timer to handle packet loss”}~\cite[Sec.~3.2.1]{dtls}. OpenSSL owns the handshake flights, whereas our packet counter starts with the subsequent private record layer. A handshake retransmission never authorises counter reuse.
+
+\emph{Certificates and signatures.} \href{https://www.rfc-editor.org/rfc/rfc5280.html#section-6}{RFC 5280, Sec.~6} covers \emph{“certification path validation”}, and the endpoint also checks its provisioned peer certificate. \href{https://www.rfc-editor.org/rfc/rfc8422.html#section-2}{RFC 8422, Table~1} describes \emph{“Ephemeral ECDH with ECDSA or EdDSA signatures.”} Our suites use ECDSA and the lab issues P-256 certificates, but that fact alone cannot identify the negotiated ephemeral group. \href{https://csrc.nist.gov/pubs/fips/186-5/final}{FIPS 186-5, abstract} specifies \emph{“a suite of algorithms that can be used to generate a digital signature”}, including ECDSA. \href{https://csrc.nist.gov/pubs/sp/800/186/final}{SP 800-186, abstract} specifies \emph{“the set of elliptic curves recommended for U.S. Government use”}, which includes P-256.
+
+\emph{Profile selection.} ALPN carries the \emph{“list of protocols advertised by the client”}~\cite[Sec.~3.1]{alpn}. FortisWire offers one profile and requires an exact match, while the private AEGIS offer is a separate extension. A successful ALPN selection alone does not establish agreement to use AEGIS.
+
+\emph{Pseudorandom function.} \href{https://www.rfc-editor.org/rfc/rfc5246.html#section-5}{RFC 5246, Sec.~5} specifies \emph{“a data expansion function”} called \code{P_hash}, which repeatedly applies HMAC. The ordinary AES-128-GCM and ChaCha20-Poly1305 suites use SHA-256 for the TLS 1.2 PRF, and the AES-256-GCM control uses SHA-384~\cite{gcm,chacha}. These hashes belong to the key schedule, whereas the AEAD itself supplies the data tag.
+
+\emph{Extended Master Secret and exporter.} RFC 7627 binds the \emph{“master secret to a log of the full handshake”}~\cite[Abstract]{ems}, and RFC 5705 supplies \emph{“a disambiguating label string”} and \emph{“a per-association context value”}~\cite[Sec.~4]{export}. FortisWire chooses the label and profile context and divides the output into two directional key and nonce pairs, and no additional HKDF step appears in this adapter.
+
+\subsection*{Hash functions and trust decisions}
+\href{https://csrc.nist.gov/pubs/fips/180-4/upd1/final}{FIPS 180-4} specifies how to \emph{“generate digests of messages”}. The registry's SHA-256 fingerprint identifies a certificate, while chain verification and slot policy decide whether to accept it. The same hash family also appears in the AES-256 benchmark suite, the roaming cookie and the reproducibility checksums. A published file digest detects changes relative to the recorded value but does not authenticate the publisher.
+
+
+
+\section{Data protection and auxiliary algorithms}
+\subsection*{Encryption and authentication}
+\emph{AES and GCM.} \href{https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf}{FIPS 197, abstract} describes how AES \emph{“transforms data in blocks of 128 bits”}. The suffix in AES-128 or AES-256 gives the key size. \href{https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf}{NIST SP 800-38D, Secs.~6--7} defines GCTR and GHASH, where the former supplies counter-mode encryption, which Sec.~3 calls \emph{“a variation of the Counter mode of operation”}. The latter authenticates associated data and ciphertext with a polynomial hash and length inputs, described there as \emph{“a universal hash function”}. In TLS and DTLS records the eight-byte explicit nonce \emph{“MAY be the 64-bit sequence number”}~\href{https://www.rfc-editor.org/rfc/rfc5288.html#section-3}{(RFC 5288, Sec.~3)}, and the mode supplies \emph{“authenticated encryption with associated data”}~\href{https://csrc.nist.gov/pubs/sp/800/38/d/final}{(NIST summary)}.
+
+\emph{ChaCha20 and Poly1305.} \href{https://www.rfc-editor.org/rfc/rfc8439.html}{RFC 8439, abstract and Sec.~2.8} distinguishes the \emph{“ChaCha20 stream cipher”} and the \emph{“Poly1305 authenticator”}. Block zero derives a one-time authenticator key and encryption starts at counter one. The authentication input includes padded associated data, padded ciphertext and their lengths, and this internal alignment does not require transmitting the padding. Both WireGuard transport and the FortisWire DTLS alternative use this construction with protocol-specific framing. RFC 7905 notes that ChaCha and Poly1305 were both \emph{“designed for high performance in software implementations”}~\cite[Sec.~1]{chacha}.
+
+\emph{AEGIS-128L.} The cited revision specifies \emph{“a 128-bit key, a 128-bit nonce, a 1024-bit state”}~\cite[Sec.~1]{aegis}. The transition in Section 3 follows draft Sec.~3.4, its two masks follow Sec.~3.6 and finalisation follows Sec.~3.9. In particular, the length word is
+\[
+ t=S_2\oplus(\operatorname{LE}_{64}(|AD|_{\rm bits})\mathbin{\|}\operatorname{LE}_{64}(|M|_{\rm bits})).
+\]
+The 16-byte tag is a FortisWire profile choice, and the algorithm uses an AES round as a building block without invoking GCM. AEGIS here is a mandatory experimental data transform after DTLS authentication. The draft states that the family \emph{“offers performance that significantly exceeds AES-GCM on CPUs with AES instructions”}~\cite[Sec.~1]{aegis}, which motivates its use where AES hardware exists.
+
+\emph{Nonce requirement.} Every cipher in this section is an AEAD, and RFC 5116 states \emph{“the requirement that each nonce value be distinct for each invocation of the authenticated encryption operation, for any fixed value of the key”}~\cite[Sec.~3.1]{aead}. Proposition~\ref{prop:nonce} shows that the FortisWire writer meets it within an epoch.
+
+\subsection*{Managed gateway only}
+\emph{Roaming cookie.} \href{https://www.rfc-editor.org/rfc/rfc2104.html#section-2}{RFC 2104} combines a hash with \emph{“a secret shared key”}, and the gateway alone holds this cookie key. \href{https://docs.openssl.org/3.5/man3/RAND_bytes/}{OpenSSL} describes \code{RAND_priv_bytes} as suitable for \emph{“generating values that should remain private”}. Each slot has a 32-byte secret, and the gateway computes HMAC-SHA-256 over the IPv4 address, port and ten-second time bucket. It accepts the current or previous bucket using a constant-time tag comparison. A cookie demonstrates return reachability only.
+
+\emph{Signed lease snapshots.} \href{https://www.rfc-editor.org/rfc/rfc8032.html#section-5.1}{RFC 8032, Sec.~5.1} describes how \emph{“Ed25519 is EdDSA instantiated”} with specific parameters, including SHA-512. The paid gateway verifies a signed snapshot with a public Ed25519 key, and this optional control path is separate from certificate authentication and was absent from the packet trials.
+
+
+
+\section{WireGuard algorithms and packet handling}
+\subsection*{The reference construction}
+WireGuard names its construction \nolinkurl{Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s}~\cite{wgproto}. These are algorithms of the comparator, and their inclusion here does not imply that FortisWire uses the Noise handshake.
+
+\emph{Noise and X25519.} The \href{https://noiseprotocol.org/noise.html}{Noise Protocol Framework, introduction} describes protocols \emph{“based on Diffie-Hellman key agreement”}. In IK the initiator already knows the responder's static public key, and WireGuard incorporates a preshared-key input in the second handshake message, using zeros when none is configured. \href{https://www.rfc-editor.org/rfc/rfc7748.html#section-5}{RFC 7748, Sec.~5} describes how X25519 and X448 \emph{“perform scalar multiplication on the Montgomery form”}, and WireGuard uses X25519.
+
+\emph{BLAKE2s and HKDF.} \href{https://www.rfc-editor.org/rfc/rfc7693.html}{RFC 7693} specifies \emph{“32-bit words in BLAKE2s”}. WireGuard uses unkeyed BLAKE2s for transcript hashes, keyed BLAKE2s for short MACs and HMAC-BLAKE2s in its key schedule, and these calls have distinct purposes. \href{https://www.rfc-editor.org/rfc/rfc5869.html#section-1}{RFC 5869, Sec.~1} calls the HKDF design \emph{“extract-then-expand”}, and in WireGuard the evolving chaining key and handshake inputs feed this derivation~\cite{wgproto}.
+
+\emph{Transport, cookies and table lookup.} The ordinary data transform is ChaCha20-Poly1305, whereas WireGuard's cookie reply uses XChaCha20-Poly1305 with \emph{“a random 24-byte nonce”}~\cite{wgproto}. The \href{https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha-03}{XChaCha draft, Sec.~2} defines XChaCha20-Poly1305 as a variant that \emph{“uses a 192-bit nonce instead of a 96-bit nonce”}. The \href{https://docs.kernel.org/security/siphash.html}{Linux SipHash documentation} describes a \emph{“keyed hash function”} for short inputs, and WireGuard lists SipHash24 for hash tables. Neither cookie handling nor hash-table lookup is a separate transport cipher.
+
+\subsection*{Packet rules shared with other protocols}
+\emph{Replay and padding.} RFC 6347 describes \emph{“maintaining a bitmap window”}~\cite[Sec.~3.3]{dtls}. WireGuard checks a sliding counter window and pads the encapsulated packet toward a 16-byte boundary~\cite{wgproto}, whereas the FortisWire direct layer implements a separate 64-record window and a different optional padding policy. Section 11 proves the serial transition rule, but sharing one window across cores would require a separate concurrency argument.
+
+\emph{IPv4 checksum and Linux offloads.} \href{https://www.rfc-editor.org/rfc/rfc1071.html#section-1}{RFC 1071, Sec.~1} describes the \emph{“1's complement sum of these 16-bit integers”}. The FortisWire IPv4 validator checks the header sum before forwarding, which catches some malformed inputs but provides no authenticity. Linux \href{https://man7.org/linux/man-pages/man7/udp.7.html}{udp(7)} describes \emph{“UDP segmentation offload”} and \emph{“UDP receive offload”}. Only the optional DTLS filter in this study handles those aggregates, and the direct-record experiment excludes that filter.
+
+\emph{Aggregation and path size.} RFC 9347 describes \emph{“a mechanism for aggregation and fragmentation of IP packets”} inside ESP~\cite[Abstract]{iptfs}. FortisWire aggregates complete packets only and never fragments them. \href{https://www.rfc-editor.org/rfc/rfc8899.html}{RFC 8899, abstract} specifies \emph{“a robust method for Path MTU Discovery (PMTUD) for datagram Packetization Layers (PLs)”}, but the measured worker does not implement it.
+
+
+
+\section{Local policies and analysis methods}
+\lead{An external standard can define a primitive without defining how FortisWire uses it, and the links in the policy table are the primary sources for the project-specific rules. Identifiers are quoted verbatim.}
+\begin{table*}[tp]\noindent\textbf{Implementation policy and evidence}\par\smallskip{\tabstyle\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+\textbf{Local rule}&\textbf{Implementation and evidence}\\\midrule
+Hardware policy & \code{device_suites} selects the offer. \code{should_offer} additionally checks experimental eligibility. Neither choice follows from the AES standard.\\
+Packing and padding & \code{encode} takes an ordered prefix. The \code{balanced} and \code{enhanced} policies differ in their padding bucket. Section 12 proves the unpadded result.\\
+Adaptive work & \code{Drain} adjusts the work limit. \code{Adaptive} tracks shape and recent activity. Neither estimates latency directly.\\
+Ownership and routing & \code{Worker} checks handle generations and lease deadlines. \code{SessionEngine} maps assigned addresses into slots.\\
+Refresh and revocation & \code{refresh_due} applies the mobile reserve. \code{denied} checks the revocation marker. The registry was measured separately.\\
+\bottomrule\end{tabularx}}\end{table*}
+
+\subsection*{How the results were computed}
+\emph{Summary statistics.} The \href{https://docs.python.org/3/library/statistics.html}{Python statistics reference} defines the median as the \emph{“middle value”} for odd sample sizes, and it describes the geometric mean using the \emph{“product of the values”} and sample standard deviation as the \emph{“square root of the sample variance”}. Section 14 applies the latter to log ratios. The \href{https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html}{R quantile reference} distinguishes methods using \emph{“one or two order statistics”}, and the burst runner takes the lower index $\lfloor q(m-1)\rfloor$ without interpolation. The session runner uses a separate nearest-rank p99, $\lceil0.99m\rceil-1$, indexed from zero.
+
+\emph{Sign and loss models.} The \href{https://www.itl.nist.gov/div898/software/dataplot/refman1/auxillar/signtest.htm}{NIST sign test} uses the \emph{“number of plus signs”} under a binomial null, and the \href{https://www.itl.nist.gov/div898/handbook/eda/section3/eda366i.htm}{NIST binomial model} has \emph{“two mutually exclusive outcomes”} per trial. Section 12 weights each independent drop by record occupancy, and with unequal weights the total number of lost packets need not be binomial.
+
+\emph{Speedup and optimality.} \href{https://www.cs.cmu.edu/~18742/papers/Amdahl1967.pdf}{Amdahl (1967), PDF p.~1} observes that \emph{“Overhead alone would then place an upper limit”} on throughput, and Section 17 applies this idea to a component speedup. \href{https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/resources/lecture-19-dynamic-programming-i-fibonacci-shortest-paths/}{MIT 6.006, lecture 19} describes dynamic programming as \emph{“careful exhaustive search”}. Our model checker minimises the number of records over all feasible final blocks of every prefix, independently of the greedy encoder. The NIST Dictionary of Algorithms and Data Structures defines a \href{https://xlinux.nist.gov/dads/HTML/greedyalgo.html}{greedy algorithm} as one that \emph{“always takes the best immediate, or local, solution”} and \href{https://xlinux.nist.gov/dads/HTML/binpacking.html}{bin packing} as the task to \emph{“put the most objects in the least number of fixed space bins”}. Section 12 proves that the greedy rule is optimal when packet order is fixed.
+\note{This index covers the named protocol and analysis algorithms. Library internals, build tools and external systems discussed as future work are outside it.}
+

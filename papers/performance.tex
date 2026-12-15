@@ -1,0 +1,69 @@
+
+\section{Explaining the throughput gap}\label{sec:factors}
+We separate the savings in transmitted bytes from differences in outer processing rate, whereas isolating the cipher, scheduling and copying costs requires another experiment.
+
+\subsection*{The unit of work}
+The WireGuard control protects each inner packet separately, and its kernel can batch work while retaining a counter and tag per packet. In the experimental FortisWire path, up to four validated packets share one sequence number, one authenticated-encryption operation and one UDP datagram. The receiver opens one record and then checks its individual members, and the number of records per packet falls from one to $1/\bar k$. The median reduction for small packets was 74.6\%, although packet validation still occurs $N$ times.
+
+\begin{proposition}[Byte-rate decomposition]
+Let $G=8B/T$ be the inner bit rate, $Q=8L/T$ the outer loopback bit rate and $h=(L-B)/B$ the fractional overhead of a trial. Use subscripts $F$ and $W$ for the two paths. For any pair of positive measurements,
+\begin{equation}\label{eq:decomp}
+ S=\frac{G_F}{G_W}
+ =\underbrace{\frac{1+h_W}{1+h_F}}_{\text{framing factor } A}
+ \underbrace{\frac{Q_F}{Q_W}}_{\text{outer-rate factor } D}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+Substitute $L=B(1+h)$ into $Q$ to obtain $G=Q/(1+h)$ for each path and divide, and multiplying the three paired identities and taking the cube root gives the same identity for geometric means.
+\end{proof}
+
+\begin{table*}[tp]\captext{Table 4.}{Records saved relative to one per packet (median), then geometric means of the three paired factors. Values are dimensionless except for the percentage, and rounding occurs after aggregation.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+\textbf{Size, in flight}&\textbf{Records saved}&\textbf{Framing $A$}&\textbf{Outer rate $D$}&\textbf{Inner rate $S$}\\\midrule
+\factors
+\bottomrule\end{tabular*}}\end{table*}
+
+The speedup therefore equals the saving in packaging per byte times the gain in packaged bytes moved per second. A geometric mean multiplies $n$ ratios and takes the $n$th root, and it is the usual average for ratios, because $2\times$ and $0.5\times$ then average to $1\times$.
+
+At equal outer bit rates, $D=1$, and for mixed bursts of 64 the measured headers and padding alone would then yield a factor of 1.051. The observed geometric mean was 2.940, which is $1.051\times2.797$, and most of that difference comes from the higher rate of processing outer bytes. Here $Q$ measures software loopback throughput.
+
+\subsection*{The large-packet control}
+At 1,400 bytes, two members would need $4+2(1{,}400+2)=2{,}808$ bytes, exceeding the 1,435-byte budget. The framing advantage is only $1{,}468/1{,}455=1.009$, yet the outer rate differs by a factor of 2.137, and fewer tags per packet cannot explain this case. The AEGIS implementation, work scheduling, per-packet memory operations and VM execution are plausible contributors, but the counters cannot assign each a share.
+\subsection*{CPU demand per delivered byte}
+The ratio $U/G$ in Table 3 measures aggregate busy core-seconds per inner gigabit when $G$ is expressed in Gb/s, and multiplying by $8\cdot2^{20}/10^9$ converts this to core-seconds per MiB. For mixed width 64 the medians give approximately 5.13 core-ms/MiB for FortisWire and 24.64 for WireGuard, and these include the generator and both endpoints. The separate paced train test in Table 2 compares CPU demand at matched delivery rates.
+\note{For mixed bursts, less packaging explains about 5\% of the speedup, while the rest comes from processing those bytes faster, and this experiment cannot say which part of the system deserves the credit.}
+
+
+
+\section{Cost bounds and statistical sensitivity}
+\subsection*{An upper bound on the gain from aggregation}
+Consider the same worker with the same input, cipher and per-byte cost, and let $u$ denote the time per packet including payload processing, $v$ the fixed time per record including its header, and $J$ the extra work of collecting members. Posting letters illustrates these costs: writing one letter takes $u$, one envelope with its stamp costs $v$, and $J$ is the total time spent gathering letters into envelopes. Assume additive, serial service costs, $u,v,J\ge0$ and $v>0$. Relative to sending one packet per record, the idealised speedup obeys
+\begin{equation}
+ S_{\rm pack}=\frac{N(u+v)}{Nu+Rv+J}
+ \le\frac{1}{1-f(1-1/\bar k)}\le\bar k,\qquad f=\frac{v}{u+v}.
+\end{equation}
+Dropping $J$ can only reduce the denominator, and dividing by $N(u+v)$ gives the first bound. The second follows from $f\le1$. For mixed bursts with $\bar k=1.830$, even a worker spending half its original time on fixed record costs would gain at most $1/(1-0.5\,(1-1/1.830))=1.293\times$. A collection cost $J\ge(N-R)v$ eliminates the gain, which explains why waiting to fill a batch can be counterproductive. The bound applies to a change within one implementation, whereas WireGuard has different costs and parallelism.
+
+\subsection*{Three trials, three ways to summarise the comparison}
+Pair the two throughputs by run index $i$ within a workload, and write $r_i=G_{F,i}/G_{W,i}$ and $z_i=\log r_i$. Taking logarithms treats a doubling and a halving as equal and opposite steps, and the value $s_z$ below measures how far the three ratios spread. Report the geometric mean $S_g$, sample log standard deviation $s_z$ and smallest possible cross-trial ratio $S_{\min}$:
+\begin{equation}
+ \begin{aligned}
+ \bar z&=\tfrac13\sum_{i=1}^3 z_i, & S_g&=e^{\bar z},\\
+ s_z&=\sqrt{\tfrac12\sum_{i=1}^3(z_i-\bar z)^2},&
+ S_{\min}&=\frac{\min_i G_{F,i}}{\max_i G_{W,i}} .
+ \end{aligned}
+\end{equation}
+\begin{table*}[tp]\captext{Table 5.}{Trial-level speed ratios, dispersion and the least favourable observed pairing. FortisWire ran first only in trial 2, and both endpoints and the traffic generator shared the guest.}\smallskip
+{\tabstyle\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+\textbf{Size, in flight}&$r_1$&$r_2$&$r_3$&$s_z$&$S_{\min}$\\\midrule
+\variation
+\bottomrule\end{tabular*}}\end{table*}
+
+For mixed width 64, the first WireGuard trial delivered 0.692 Gb/s, and that low denominator lifts $r_1$ to 3.716. Table 4 includes all three ratios and gives $S_g=2.940$, whereas Figure 1 divides the two sample medians, yielding $2.65\times$. This remains the headline estimate. Even the slowest FortisWire run exceeds the fastest control by a factor of 2.581, although that last comparison bounds this sample only.
+
+\subsection*{What three wins establish}
+Suppose neither path were really faster, so that each of the three paired differences favoured one path or the other like an independent fair coin, and this assumption is the null hypothesis. Three fair coins show the same face in $2(1/2)^3=0.25$ of cases, one time in four, and even perfect separation would therefore fall short of a two-sided 5\% sign test. In general $n$ unanimous pairs have probability $2(1/2)^n$, which first drops below 0.05 at $n=6$, where it equals 0.031. A replication therefore needs at least six independent pairs before a unanimous result could pass this test. Shared hardware and fixed ordering further limit inference, and neither individual packets nor repeated workloads on the same VM supply independent host replications.
+\note{Packing can multiply throughput by at most the average number of packets per record, here 1.83, and realistically by less. Three trials on one machine show a consistent direction but are too few to give statistical certainty.}
+\note{The fixed-cost fraction used above is illustrative, because the benchmark did not instrument $u$, $v$ or $J$.}

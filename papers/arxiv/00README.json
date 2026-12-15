@@ -1,0 +1,6 @@
+{
+  "spec_version": 1,
+  "process": {"compiler": "pdflatex"},
+  "sources": [{"filename": "FortisWire.tex", "usage": "toplevel"}],
+  "texlive_version": 2025
+}

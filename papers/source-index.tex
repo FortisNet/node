@@ -1,0 +1,46 @@
+\section*{Availability and disclosures}
+\subsection*{Code and data}
+\noindent\begin{minipage}[c]{.13\linewidth}\centering\includegraphics[width=.92\linewidth]{fortisshield.pdf}\end{minipage}\hfill
+\begin{minipage}[c]{.83\linewidth}\raggedright
+\href{https://github.com/FortisNet/node}{FortisNet Node} contains the FortisWire protocol implementation and experiments.\par\smallskip
+\href{https://github.com/FortisNet/node-os}{FortisNet Node OS} is FortisNet's operating system for decentralised nodes.\par\smallskip
+\href{https://github.com/FortisNet/vpn}{FortisNet VPN} contains the client apps for desktop and mobile devices.
+\end{minipage}\par\smallskip
+{\raggedright\noindent\textbf{Project}\enspace \href{https://vpn.fortisnet.io}{vpn.fortisnet.io}\par
+\noindent\textbf{Source and data (main branch)}\enspace \href{https://github.com/FortisNet/node/blob/main/vpn/fortiswire/include/fortiswire/record.hpp}{record encoder} \textperiodcentered{} \href{https://github.com/FortisNet/node/blob/main/vpn/include/aegis_lab.hpp}{AEGIS record layer} \textperiodcentered{} \href{https://github.com/FortisNet/node/blob/main/vpn/include/cipher_policy.hpp}{cipher policy} \textperiodcentered{} \href{https://github.com/FortisNet/node/blob/main/vpn/src/fortiswire.cpp}{worker loop} \textperiodcentered{} \href{https://github.com/FortisNet/node/blob/main/vpn/bench/compare.cpp}{benchmark generator} \textperiodcentered{} \href{https://github.com/FortisNet/node/tree/main/docs/benchmarks/aegis-memory}{trial data}\par}
+
+\subsection*{Reproducing the results}
+\noindent The reproduction materials will be available in the \href{https://github.com/FortisNet/node}{FortisNet Node repository} upon release.
+
+\subsection*{Use of AI tools}
+OpenAI Codex assisted with implementation, testing, literature review, data analysis, mathematical arguments and writing. Anthropic Claude assisted with editing, algorithm listings and figures.
+
+% Keep the glossary with the disclosures in the first column.
+\section*{Terms used in this paper}\phantomsection\label{terms}
+{\footnotesize\renewcommand{\arraystretch}{1}\setlength{\tabcolsep}{5pt}\noindent
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\emph{AEAD} & one operation that hides the data and produces the tag\\
+\emph{Associated data} & bytes sent in the clear but covered by the tag\\
+\emph{Big-endian} & most significant byte first\\
+\emph{Busy core} & one CPU core working full time\\
+\emph{cgroup} & the Linux accounting group for one container\\
+\emph{Descriptor} & a handle to an open socket or device\\
+\emph{Epoch} & the period in which one set of keys is in use\\
+\emph{Geometric mean} & the $n$th root of the product of $n$ ratios\\
+\emph{Inner packet} & the original IP packet that the tunnel carries\\
+\emph{Invariant} & a statement true before and after every step\\
+\emph{Lease} & a time-limited permission to use a route\\
+\emph{Loopback} & a software-only network path inside one machine\\
+\emph{MTU} & the largest packet a link carries in one piece\\
+\emph{Namespace} & a private set of interfaces and routes in Linux\\
+\emph{Nonce} & a number never reused with the same key\\
+\emph{Offload} & kernel handling of several datagrams as one buffer\\
+\emph{Outer bytes} & everything sent, including what the tunnel adds\\
+\emph{Pin} & the one certificate an endpoint expects from its peer\\
+\emph{Replay} & a copy of an earlier record with a still valid tag\\
+\emph{RSS} & the physical memory a process occupies now\\
+\end{tabularx}\par}
+
+\newpage % Last page, second column: the closing note.
+\noindent{\setlength{\fboxsep}{7pt}\colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\raggedright
+\href{https://fortisnet.io}{FortisNet} is a decentralised framework built for a world of billions of AI agents. Every agent needs an identity, a private connection, access to compute and a way to pay for verifiable work, within limits its owner sets. FortisNet is building that foundation in the open, on nodes that anyone can run. FortisWire is the wire those agents talk over. This paper measured 10,000 sessions on one machine. We are designing for a billion.}}}\par

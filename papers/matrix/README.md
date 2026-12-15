@@ -1,0 +1,65 @@
+# FortisWire component and capacity tests
+
+These Linux loopback measurements supplement the original benchmark. Do not merge the samples. The new run changes process lifetime, run order and the number of sizes. The size and session sweeps require experimental AEGIS-128L. The four-treatment follow-up also uses DTLS AES-128-GCM. The registry timing has no data channel.
+
+## Reproduce
+
+Start in the Node repository. Use an idle, disposable ARM64 Docker VM with cgroup v2, TUN and kernel WireGuard. The host needs Python 3, Git, OpenSSL, Docker and a POSIX shell. The runner extracts Node revision 3c6df6e3ea6bc28f76af4a1ec0c22fe0cfa335fa into a temporary directory. It leaves the checkout untouched. Run each test sequentially. The packet test grants NET_ADMIN and TUN access only in the isolated container. Do not point these scripts at a production gateway.
+
+```sh
+set -eu
+out=$(mktemp -d)
+docker build -t fortiswire-compare:local - < vpn/bench/Dockerfile.compare
+git clone --depth 1 --branch 0.9.1 https://github.com/aegis-aead/libaegis.git "$out/src"
+export FW_AEGIS_SOURCE="$out/src"
+sh papers/matrix/run.sh >"$out/results.csv"
+sh papers/matrix/clients.sh >"$out/clients.csv"
+sh papers/matrix/registry.sh >"$out/registry.csv"
+sh papers/matrix/factorial.sh >"$out/factorial.csv"
+echo "$out"
+```
+
+The recorded comparison image ID was `sha256:e197a1377e40f657e652ea1afe7757919387cc4878900b162f56aaef60cc13b5`. OS package repositories can change. All tests use Docker's isolated network and disposable keys. No real user accounts, production signing keys or external routes are involved.
+
+## Validate the archived tables
+
+```sh
+python3 -B papers/matrix/report.py | diff -u papers/matrix/tables.tex -
+python3 -B papers/matrix/factors.py | diff -u papers/matrix/factors.tex -
+```
+
+- [Packet sizes](results.csv) use 64-packet bursts. The only worker source change in the single-record control replaces the balanced policy with the single-member policy. The drain algorithm stays enabled. Zero denotes the deterministic mix. Every size starts a fresh tunnel. The script checks the kernel transfer counters for WireGuard. The report checks size, duration, rate, CPU accounting, quantiles, coverage and reconstructed record count.
+- [Session scale](clients.csv) uses the scale harness with mandatory AEGIS and compact buffers. The server and generator run as separate processes in one container. Each run reserves slots, then measures idle and post-traffic RSS. The first tenth or all sessions exchange traffic. The Linux RSS readings come from smaps_rollup. The musl build omits glibc heap statistics. The functional test verifies peer index, round, delivery and sent counts. Synthetic sessions share test credentials per role.
+- [Registry](registry.csv) measures sequential grant commands in an isolated container. Distinct public certificates are prepared before timing. Work includes launching the management process per grant, checking trust and duplicates and synchronously publishing the files. Each trial starts with a fresh state directory. Slot and pin counts must match. Container filesystem timing depends on the backing store.
+
+To analyse a fresh run, copy report.py and the new CSV files into a sibling directory of matrix under papers and run that copy. Keep the archived measurements intact.
+
+## Four-treatment follow-up
+
+[Run order and build](factorial.sh) · [16 observations](factorial.csv) · [Validation and paired analysis](factors.py)
+
+This experiment measures the interaction between record policy and the complete data path. Four ordered blocks each contain all four treatments once. Each treatment follows each other treatment exactly once within blocks. Slots A and B use DTLS AES-128-GCM with limits one and four. C and D use direct AEGIS-128L at the same limits. The order is ABDC, BCAD, CDBA, DACB. Every trial starts a fresh isolated process pair and discards 192 warm-up cycles. Both roles assert the expected negotiated suite and data suite before admission.
+
+In the temporary worker exports the local offload eligibility flag is false for both paths. DTLS still uses the ordinary OpenSSL datagram BIO. The direct worker still uses socket I/O. The validator infers record counts from 69 and 53 fixed bytes respectively, plus two bytes per member. It rejects non-integral counts, impossible occupancy, order changes, rate discrepancies and invalid timing statistics. The statistical unit is the four-treatment block. The four observations per cell share a host and are unsuitable for general population claims.
+
+## Implementation audit
+
+| Item | Evidence and scope |
+|---|---|
+| 6. VPP | [Bounded pipeline](../../vpn/src/fortiswire.cpp) with a fixed sequence of operations. No VPP graph engine or async IPsec backend. |
+| 7. Tailscale | [DTLS socket filter](../../vpn/include/segmented_io.hpp) supports UDP segmentation and coalescing. Direct AEGIS bypasses it. TUN segmentation was absent from the comparison. |
+| 8. Other runtimes | [OpenSSL DTLS](../../vpn/include/session.hpp) authenticates sessions. The measured worker uses Linux TUN and UDP. DPDK, AF_XDP, Seastar, Noise and Intel Multi-Buffer are external comparisons. |
+| 17. Sizes | [63 observations](results.csv) across six lengths and a synthetic mix. Captured application workloads remain open. |
+| 18. Clients | [18 worker trials](clients.csv) and [12 registration trials](registry.csv). Long-idle, simultaneous login and mixed customer workloads remain open. |
+| 25–27. Format, grouping and padding | [Record codec](../../vpn/fortiswire/include/fortiswire/record.hpp) supports bounded groups and optional buckets. Test arms use zero padding. The mobile exit carries one packet per record. |
+| 28. MTU | [DTLS size cap](../../vpn/include/session.hpp) and validation exist. Dynamic path probing and black-hole recovery need qualification. |
+| 29. Multi-buffer | [Direct record encryption](../../vpn/include/aegis_lab.hpp) handles one job per call. Cross-record SIMD scheduling remains open. |
+| 30. Amdahl | [Section 17](../experiments.tex) gives the acceleration bound. The cipher time fraction needs profiling. |
+| 31–32. Handshake and resumption | [Mutual DTLS](../../vpn/include/session.hpp) with ALPN, cache and tickets disabled. The AEGIS test rejects resumed sessions. Handovers establish fresh associations. |
+| 33. Rotation | [Lifetime and write budget](../../vpn/include/session.hpp) plus [early refresh](../../vpn/include/point_state.hpp). Byte ceiling follows from record bounds. No separate measured optimal byte threshold. |
+| 34. Replay | [AEGIS replay bitmap](../../vpn/include/aegis_lab.hpp) under serial ownership. Sharing one receive epoch across concurrent writers would require synchronisation. |
+| 35–36. Vector processing and adaptation | [Drain feedback](../../vpn/fortiswire/include/fortiswire/packet.hpp) and [traffic shape](../../vpn/fortiswire/include/fortiswire/adaptive.hpp) adjust work per turn. Neither direct latency feedback nor a general packet graph is implemented here. |
+| 37. Memory | [Worker slots](../../vpn/fortiswire/include/fortiswire/worker.hpp) and reusable pools avoid a permanent full packet array per inactive peer. Live sockets and crypto contexts still cost memory. |
+| 38. NUMA | [Queue experiments](../../docs/benchmarks/queues/README.md) include CPU pinning. NUMA allocation and NIC affinity remain unverified. |
+
+Initial fixture checks correctly rejected a fixed AES handshake policy in the strict AEGIS trial and a registry address reserved for inner traffic. The successful runs use the same hardware policy as the supervised worker and a separate documentation address for registry configuration. Neither failed setup generated timing samples.

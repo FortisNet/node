@@ -50,8 +50,8 @@ and the settings each service requires, start with the
 
 ## Run a node
 
-**FortisNet Node** is the application that provides services.
-**FortisNet Node OS** is the operating system that hosts and runs it.
+**[FortisNet Node](https://github.com/FortisNet/node)** is the application that provides services.
+**[FortisNet Node OS](https://github.com/FortisNet/node-os)** is the operating system that hosts and runs it.
 Node OS provides disk and container images, manages HTTPS certificates,
 verifies signed updates, and handles rollback. Its service controls let
 owners turn individual node services on or off.
@@ -147,7 +147,7 @@ applications. [Sandbox setup and tests](https://github.com/FortisNet/node-os/blo
 | --- | --- |
 | **Build an integration** | [API paths and discovery](docs/api-paths.md) · [OpenAPI contract](openapi.native.yaml) · [Sandbox applications](docs/sandbox-control.md#calling-an-application) |
 | **Run a node** | [Configuration](docs/configuration.md) · [Local Node OS test](docs/manual-docker-test.md) · [Signed releases](docs/releasing-node.md) |
-| **FortisWire lab** | [Agent guide](docs/FortisWire-agent-guide.md) · [Protocol and kernel integration](docs/FortisWire.md) · [AEGIS-128L vs kernel WireGuard](docs/benchmarks/aegis-memory/README.md) · [Cipher tests](docs/benchmarks/recheck/ciphers.md) |
+| **FortisWire lab** | [FortisNet VPN client](https://github.com/FortisNet/vpn) · [Research paper (PDF)](papers/FortisWire.pdf) · [Reproduction guide](papers/README.md) · [Agent guide](docs/FortisWire-agent-guide.md) · [Protocol and kernel integration](docs/FortisWire.md) · [AEGIS-128L vs kernel WireGuard](docs/benchmarks/aegis-memory/README.md) · [Cipher tests](docs/benchmarks/recheck/ciphers.md) |
 | **Work on the code** | [Architecture](docs/architecture.md) · [Verification](docs/verification.md) · [Contributing](CONTRIBUTING.md) |
 
 [Browse all documentation](docs/README.md) · [Report a vulnerability](SECURITY.md)
