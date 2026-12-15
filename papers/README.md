@@ -8,7 +8,7 @@ FortisWire is part of the [FortisNet Blockchain](https://blockchain.fortisnet.io
 
 ## arXiv preparation
 
-Dawid Planeta is the sole listed author. The repository includes a [submission guide](arxiv/README.md), [upload archive](arxiv/FortisWire-arXiv.tar.gz) and [plain-text metadata](arxiv/metadata.txt). These files are separate from the offline research bundle. The PDF and upload package use the same manuscript. See the closing pages for data availability and AI assistance. Page 20 reports the [Node OS kernel experiment](matrix/README.md#kernel-integration-experiment) separately from the native WireGuard comparison.
+Dawid Planeta is the sole listed author. The repository includes a [submission guide](arxiv/README.md), [upload archive](arxiv/FortisWire-arXiv.tar.gz) and [plain-text metadata](arxiv/metadata.txt). These files are separate from the offline research bundle. The PDF and upload package use the same manuscript. See the closing pages for data availability and AI assistance. Page 20 reports a [native ARM64 three-way comparison](matrix/README.md#native-arm64-three-way-comparison) and a separate [emulated x86-64 client experiment](matrix/README.md#kernel-integration-experiment).
 
 ## Verify the source bundle offline
 

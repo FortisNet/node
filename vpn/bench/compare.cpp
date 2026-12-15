@@ -3,6 +3,11 @@
 #include "session.hpp"
 #include "group.hpp"
 #include "worker_profile.hpp"
+#ifdef FW_NATIVE_GUEST
+#include <sys/reboot.h>
+#include <atomic>
+#include "native_guest.hpp"
+#endif
 #include <fstream>
 #include <thread>
 #include <cstdlib>
@@ -42,7 +47,11 @@ struct Usage {
     long long user, nice, sys, idle, wait, irq, softirq, steal, mem, total, resident;
     require(bool(std::ifstream("/proc/stat") >> name >> user >> nice >> sys >> idle >> wait >> irq >> softirq >> steal),
             "cpu");
+#ifdef FW_NATIVE_GUEST
+    mem = -1; // This guest measures whole-VM available memory instead.
+#else
     require(bool(std::ifstream("/sys/fs/cgroup/memory.current") >> mem), "cgroup");
+#endif
     require(bool(std::ifstream("/proc/self/statm") >> total >> resident), "rss");
     std::ifstream info("/proc/meminfo");
     long long n;
@@ -207,7 +216,11 @@ void run_case(const char* label, int trial, const Usage& base, double noise, Gen
 }
 }  // namespace
 
+#ifdef FW_NATIVE_GUEST
+static int compare(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
   const char* marker = std::getenv("FORTIS_DISPOSABLE_LAB");
   require(marker && !strcmp(marker, "yes") && argc == 4, "lab only");
   check_namespace();
@@ -226,6 +239,11 @@ int main(int argc, char** argv) {
   std::unique_ptr<Tunnel> tunnel;
   std::unique_ptr<Tun> left, right;
   std::unique_ptr<Group> active;
+#ifdef FW_NATIVE_GUEST
+  std::unique_ptr<NativeSession> session;
+  if (label == "kernel") session = std::make_unique<NativeSession>();
+  else
+#endif
   if (label == "fortiswire") {
     left = std::make_unique<Tun>(1);
     right = std::make_unique<Tun>(2);
@@ -238,6 +256,14 @@ int main(int argc, char** argv) {
   else throw std::invalid_argument("unknown protocol");
   Generator g;
   // Fresh process for each group keeps the session below its record limit.
+#ifdef FW_NATIVE_GUEST
+  if (session && !strcmp(argv[3], "stress")) { stress_session(*session); return 0; }
+  if (!strcmp(argv[3], "mixed")) run_case(argv[1], trial, base, noise, g, out, 0, 64, "burst");
+  else if (!strcmp(argv[3], "latency")) run_case(argv[1], trial, base, noise, g, out, 64, 1, "rtt");
+  else if (!strcmp(argv[3], "large")) run_case(argv[1], trial, base, noise, g, out, 1400, 64, "burst");
+  else if (!strcmp(argv[3], "small")) run_case(argv[1], trial, base, noise, g, out, 64, 64, "burst");
+  else
+#endif
   if (!strcmp(argv[3], "main")) {
     run_case(argv[1], trial, base, noise, g, out, 64, 1, "rtt");
     run_case(argv[1], trial, base, noise, g, out, 0, 64, "burst");
@@ -248,4 +274,20 @@ int main(int argc, char** argv) {
   } else if (!strcmp(argv[3], "equal")) {
     run_case(argv[1], trial, base, noise, g, out, 0, 64, "trains");
   } else throw std::invalid_argument("unknown workload");
+  return 0;
 }
+#ifdef FW_NATIVE_GUEST
+int main(int argc, char** argv) {
+  if (getpid()!=1) return 2;
+  try {
+    compare(argc, argv);
+    if (!strcmp(argv[1], "wireguard"))
+      require(std::system("/bin/sh /work/verify.sh")==0, "WireGuard transfer");
+    std::fprintf(stderr,"NATIVE-PASS\n");
+  } catch (const std::exception& e) {
+    std::fprintf(stderr,"NATIVE-FAIL %s (%s)\n", e.what(),strerror(errno));
+  }
+  reboot(RB_POWER_OFF);
+  return 1;
+}
+#endif

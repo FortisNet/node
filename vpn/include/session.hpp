@@ -310,6 +310,11 @@ struct Pair {
   Endpoint client, server;
   Pair(const Credentials& c, const Credentials& s) : client(c, link.a, false), server(s, link.b, true) {}
 #ifdef FW_KERNEL_GUEST_TEST
+  bool offload_test_server(int control) {
+    if (!client.retired_ || !server.ready() || !server.records_) return false;
+    server.retired_ = true;
+    return server.records_->handoff(control, link.b.fd(), true);
+  }
   bool offload_test_client(int control) {
     if (!client.ready() || !client.records_ || !server.ready()) return false;
     client.retired_ = true;

@@ -100,4 +100,32 @@ The [Node OS fixture](https://github.com/FortisNet/node-os/tree/experiment/forti
 
 [Guest observations](offload-guest.csv) are in boot order, with times in nanoseconds. For each size and arm, discard 32 warm-ups, sort 512 synchronous exchanges and select zero-based indices 255 and 505. Report the median across four boots for each statistic and calculate 100 × (1 − kernel/TUN) on p50. Every pair improved at p50. The 1,400-byte p99 increased on boot two. Emulation, the small sample and the simplified adapter limit generalisation. No native kernel throughput, CPU or memory gain follows from these figures.
 
-Run `python3 -B papers/matrix/offload.py` to validate both saved datasets. Native x86-64 and ARM64 three-way trials, real Flutter traffic and independent kernel review remain release gates.
+Run `python3 -B papers/matrix/offload.py` to validate both saved datasets. The ARM64 comparison below extends this study. Native x86-64 trials, real Flutter traffic and independent kernel review remain release gates.
+
+## Native ARM64 three-way comparison
+
+On 15 December 2026 the Apple M3 Max ran 36 disposable Linux 6.18.66 guests through Apple's Virtualization framework, one boot per treatment, workload and repetition. The ARM64 CPU executed the guest instructions directly. Each VM used four vCPUs, 1 GiB of memory, the same initramfs and no external NIC. The research kernel builds in TUN, WireGuard with architecture-specific ChaCha and Poly1305, and FortisWire with ARM AES instructions. Neither the container LinuxKit kernel nor the release x86-64 Node OS image ran this workload.
+
+| Median of three boots | Kernel FortisWire | Userspace FortisWire | Linux WireGuard |
+|---|---:|---:|---:|
+| Mixed Gbit/s | 2.984 | 2.495 | 1.527 |
+| 64-byte Gbit/s | 0.389 | 0.344 | 0.196 |
+| 1,400-byte Gbit/s | 6.131 | 4.343 | 3.743 |
+| Mixed busy cores | 1.53 | 1.93 | 2.29 |
+| Mixed cores per Gbit/s | 0.512 | 0.775 | 1.461 |
+| Mixed burst p99 completion, µs | 124.21 | 145.21 | 385.54 |
+| Mixed available memory decrease, MiB | 8.46 | 5.32 | 1.51 |
+| 64-byte RTT p50, µs | 36.92 | 69.13 | 67.08 |
+| 64-byte RTT p99, µs | 55.21 | 95.46 | 102.00 |
+
+For mixed traffic the kernel prototype delivered 19.6% more throughput than userspace FortisWire and 95.4% more than WireGuard. Estimated busy cores fell by 21.0% and 33.2% respectively. These are ratios of medians at each implementation's achieved rate. The 64-byte median round trip fell 46.6% and 45.0%. The measurements cannot establish how much of the change came from TUN removal, packing, scheduling or cipher choice.
+
+Each trial ran 192 warm-ups and then at least 1.5 seconds. Bursts alternate direction after delivery of 64 datagrams. Mixed inner IP lengths cycle through 64, 128, 256, 512, 1,024 and 1,400 bytes. RTT sends a single 64-byte packet in each direction in sequence. The generator checks lengths, identifiers and duplicates. Both FortisWire modes require AEGIS-128L after DTLS authentication. The supervised worker can pack multiple packets. Each kernel endpoint processes one packet per record. WireGuard uses its native kernel peers, with transfer checks on both. The cyclic order places each implementation first, second and third once per workload.
+
+CPU counts guest user, nice, system, IRQ and softirq ticks, minus an idle estimate. Memory subtracts final MemAvailable from the reading before setup. It includes VM noise, generators, page cache and setup costs, including different code loaded by each treatment. A negative change would mean more memory became available. Cgroup counters are unavailable and marked −1. This metric cannot estimate memory per subscriber. Three runs provide descriptive evidence only. There was no physical NIC, WAN latency, roaming, real Flutter device, sustained workload or bare-metal host OS in this comparison.
+
+[Raw data](native.csv) · [Validator](native.py) · [Build and boot](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab). Run `python3 -B papers/matrix/native.py` from node. The validator checks ordering, packet and byte counts, kernel encapsulation, rates, quantiles and measurement bounds. These are the measured build SHA-256 digests, before adding the separate stress case. Rebuilds can differ with timestamps and toolchains.
+    d6cc5bf2d04db48829505e05b12be00fb94c2b615d58cbd58ff97053055bd47d  Image
+    784601cc338f36dcf0d600e4c4397226bba21fa5426db39c87809b73b261fe83  arm.config
+    835819bb522c61e05815c92e4113136b31858acc415b3e8105936d57f0aea863  compare
+    bc2a91f09a756f9a920bd0e6efd365609280bac18b9bf81eef6d0b031b1ce172  fortiswire
