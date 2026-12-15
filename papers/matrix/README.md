@@ -108,24 +108,27 @@ On 15 December 2026 the Apple M3 Max ran 36 disposable Linux 6.18.66 guests thro
 
 | Median of three boots | Kernel FortisWire | Userspace FortisWire | Linux WireGuard |
 |---|---:|---:|---:|
-| Mixed Gbit/s | 2.984 | 2.495 | 1.527 |
-| 64-byte Gbit/s | 0.389 | 0.344 | 0.196 |
-| 1,400-byte Gbit/s | 6.131 | 4.343 | 3.743 |
-| Mixed busy cores | 1.53 | 1.93 | 2.29 |
-| Mixed cores per Gbit/s | 0.512 | 0.775 | 1.461 |
-| Mixed burst p99 completion, µs | 124.21 | 145.21 | 385.54 |
-| Mixed available memory decrease, MiB | 8.46 | 5.32 | 1.51 |
-| 64-byte RTT p50, µs | 36.92 | 69.13 | 67.08 |
-| 64-byte RTT p99, µs | 55.21 | 95.46 | 102.00 |
+| Mixed Gbit/s | 3.018 | 2.497 | 1.624 |
+| 64-byte Gbit/s | 0.372 | 0.348 | 0.182 |
+| 1,400-byte Gbit/s | 6.092 | 4.368 | 3.881 |
+| Mixed busy cores | 1.53 | 1.95 | 2.45 |
+| Mixed cores per Gbit/s | 0.505 | 0.778 | 1.507 |
+| Mixed burst p99 completion, µs | 122.75 | 202.33 | 331.92 |
+| Mixed available memory decrease, MiB | 12.08 | 5.85 | 3.69 |
+| 64-byte RTT p50, µs | 39.46 | 71.58 | 70.38 |
+| 64-byte RTT p99, µs | 60.67 | 109.58 | 107.54 |
 
-For mixed traffic the kernel prototype delivered 19.6% more throughput than userspace FortisWire and 95.4% more than WireGuard. Estimated busy cores fell by 21.0% and 33.2% respectively. These are ratios of medians at each implementation's achieved rate. The 64-byte median round trip fell 46.6% and 45.0%. The measurements cannot establish how much of the change came from TUN removal, packing, scheduling or cipher choice.
+For mixed traffic the kernel prototype delivered 20.9% more throughput than userspace FortisWire and 85.9% more than WireGuard. Estimated busy cores fell by 21.8% and 37.6% respectively. These are ratios of medians at each implementation's achieved rate. The 64-byte median round trip fell 44.9% and 43.9%. The 64-byte burst p99 was worse for kernel FortisWire at 131.29 µs versus 113.42 µs in userspace. The measurements cannot establish how much of the change came from TUN removal, packing, scheduling or cipher choice.
 
 Each trial ran 192 warm-ups and then at least 1.5 seconds. Bursts alternate direction after delivery of 64 datagrams. Mixed inner IP lengths cycle through 64, 128, 256, 512, 1,024 and 1,400 bytes. RTT sends a single 64-byte packet in each direction in sequence. The generator checks lengths, identifiers and duplicates. Both FortisWire modes require AEGIS-128L after DTLS authentication. The supervised worker can pack multiple packets. Each kernel endpoint processes one packet per record. WireGuard uses its native kernel peers, with transfer checks on both. The cyclic order places each implementation first, second and third once per workload.
 
 CPU counts guest user, nice, system, IRQ and softirq ticks, minus an idle estimate. Memory subtracts final MemAvailable from the reading before setup. It includes VM noise, generators, page cache and setup costs, including different code loaded by each treatment. A negative change would mean more memory became available. Cgroup counters are unavailable and marked −1. This metric cannot estimate memory per subscriber. Three runs provide descriptive evidence only. There was no physical NIC, WAN latency, roaming, real Flutter device, sustained workload or bare-metal host OS in this comparison.
 
-[Raw data](native.csv) · [Validator](native.py) · [Build and boot](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab). Run `python3 -B papers/matrix/native.py` from node. The validator checks ordering, packet and byte counts, kernel encapsulation, rates, quantiles and measurement bounds. These are the measured build SHA-256 digests, before adding the separate stress case. Rebuilds can differ with timestamps and toolchains.
-    d6cc5bf2d04db48829505e05b12be00fb94c2b615d58cbd58ff97053055bd47d  Image
+[Raw data](native.csv) · [Validator](native.py) · [Build and boot](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab). Run `python3 -B papers/matrix/native.py` from node. The validator checks ordering, packet and byte counts, kernel encapsulation, rates, quantiles and measurement bounds. The [earlier run](native-first.csv) used a timer starting at interface activation. Its mixed medians were 2.984, 2.495 and 1.527 Gbit/s respectively. The table reports the full repeat after carrying the authenticated deadline into Linux. The two datasets remain separate.
+
+The repeat used [Node 736cabd](https://github.com/FortisNet/node/commit/736cabd) and [Node OS 816ce69](https://github.com/FortisNet/node-os/commit/816ce69). Measured SHA-256 digests for the repeat follow. Rebuilds can differ with timestamps and toolchains.
+
+    3a6c08b623a339bbd3971e27dfe62c2295b730533a1084954c5527d871d6978c  Image
     784601cc338f36dcf0d600e4c4397226bba21fa5426db39c87809b73b261fe83  arm.config
-    835819bb522c61e05815c92e4113136b31858acc415b3e8105936d57f0aea863  compare
+    005339e46e2e6706dac57922d2f8bfa0736e662f95ae6d47c4bb1e50e9b1a2b4  compare
     bc2a91f09a756f9a920bd0e6efd365609280bac18b9bf81eef6d0b031b1ce172  fortiswire
