@@ -9,6 +9,7 @@
 #include <vector>
 #include <grp.h>
 #include <iostream>
+#include <ctime>
 #include <sstream>
 #include <sys/file.h>
 #include <openssl/x509v3.h>
@@ -151,7 +152,7 @@ struct Child {
 bool admitted(unsigned index) {
   if (registry::managed) {
     auto id = registry::active(index);
-    return !id.empty() && (registry::loaded[index].empty() || registry::loaded[index] == id);
+    return !id.empty() && registry::permitted(index,id) && (registry::loaded[index].empty() || registry::loaded[index] == id);
   }
   struct stat info{};
   auto marker = "revoked-" + std::to_string(index + 1);
@@ -300,6 +301,10 @@ int main(int argc, char** argv) {
     alarm(getenv("FW_LONDON_SOAK") && std::string_view(getenv("FW_LONDON_SOAK")) == "yes" ? 4200 : 150);
 #endif
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
+    if (argc == 2 && std::string_view(argv[1]) == "--leases") {
+      registry::config();
+      return registry::accept_leases();
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--manage") return registry::manage();
     std::vector<std::string> config;
     std::vector<char*> args;

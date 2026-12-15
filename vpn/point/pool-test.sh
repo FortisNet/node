@@ -52,6 +52,18 @@ finish() {
 agent "$a" "$client" 41202
 agent "$c" "$second" 41203
 exercise "$a" 192.0.2.1
+if test "${FW_PAID_TEST:-0}" = 1; then
+  probe "$a"
+  issue_snapshot 2 revoke
+  for attempt in $(seq 1 40); do
+    if docker exec "$b" test ! -e /sys/class/net/fwpoint0; then
+      echo "Signed paid lease passed DNS, replay rejection and active revocation"
+      exit 0
+    fi
+    sleep .1
+  done
+  exit 1
+fi
 if test "${FW_MANAGED_TEST:-0}" = 1; then
   # Simulate a torn grant on the idle sibling. It must be quarantined and
   # recover without restarting the worker or interrupting the first device.

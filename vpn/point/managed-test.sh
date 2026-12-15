@@ -47,6 +47,31 @@ refuse_pin grant 2 server
 refuse_pin revoke 2 client
 change_pin grant 2 alternate
 
+if test "${FW_PAID_TEST:-0}" = 1; then
+  docker exec "$b" sh -ec 'cd /var/lib/fortis/fortiswire && sed -i s/^private/paid-private/ gateway.conf'
+  openssl genpkey -algorithm ED25519 -out "$tmp/leases.key"
+  openssl pkey -in "$tmp/leases.key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n' |
+    docker exec -i "$b" sh -ec 'cat >/var/lib/fortis/fortiswire/lease.pub'
+  issue_snapshot() {
+    now=$(date +%s)
+    {
+      echo "FortisWire-v1 $server $1 $now"
+      if test "$2" = allow; then
+        printf '1 %s %s\n' "$(openssl x509 -in "$tmp/client.pem" -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1)" "$((now+300))"
+      fi
+    } >"$tmp/snapshot"
+    {
+      openssl pkeyutl -sign -rawin -inkey "$tmp/leases.key" -in "$tmp/snapshot" | od -An -tx1 | tr -d ' \n'
+      echo
+      cat "$tmp/snapshot"
+    } >"$tmp/signed"
+    docker exec -i "$b" ./fortiswired --leases <"$tmp/signed"
+  }
+  issue_snapshot 1 allow
+  if docker exec -i "$b" ./fortiswired --leases <"$tmp/signed"; then exit 1; fi
+  if sed 's/FortisWire-v1/FortisWire-v2/' "$tmp/signed" | docker exec -i "$b" ./fortiswired --leases; then exit 1; fi
+fi
+
 check_managed() {
   docker exec "$b" sh -ec '
     worker=$(cat /proc/$(cat daemon.pid)/task/$(cat daemon.pid)/children)

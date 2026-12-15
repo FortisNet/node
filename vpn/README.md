@@ -77,3 +77,7 @@ Use [the isolated scale runner](../docs/benchmarks/scale/README.md) for a paired
 [Queue results and reproduction](../docs/benchmarks/queues/README.md) compare bounded adaptive processing, CPU affinity and one to three TUN queues. The segmented UDP socket experiment runs separately with `sh vpn/lab.sh segments`.
 
 Use `FW_BATCH_TEST=segments sh vpn/tests/fortiswire.sh` to exercise the encrypted path. [Measurements and reproduction](../docs/benchmarks/udp-live/README.md) cover mixed and fixed sizes.
+
+## Paid access qualification
+
+The managed gateway accepts opt-in paid-private and paid-exit modes. Both require a current issuer pin and a matching short-lived signed lease. See include/paid_leases.hpp, include/shared_gateway.hpp and the sibling account-page/docs/architecture.md. Run the isolated gateway test with `FW_PAID_TEST=1 FW_MANAGED_TEST=1 FW_SHARED_GATEWAY=yes FW_POOL_TEST=1 sh vpn/point/linux-test.sh`. Do not switch to an unpaid mode to recover a publisher outage.

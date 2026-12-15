@@ -49,6 +49,18 @@ std::string active(unsigned index) {
   return denied(id) ? std::string{} : id;
 }
 
+void publish(int dir, const std::string& name, std::string_view value) {
+  // Writers hold the directory lock. Publish the file only after its data is durable.
+  const char* tmp = ".pending";
+  require(!unlink(tmp) || errno == ENOENT, "pending update");
+  File file(open(tmp, O_WRONLY | O_CREAT | O_CLOEXEC | O_EXCL, 0600));
+  require(write(file.fd, value.data(), value.size()) == ssize_t(value.size()) &&
+          !fchmod(file.fd, 0644) && !fsync(file.fd) &&
+          !rename(tmp, name.c_str()) && !fsync(dir), "persist gateway update");
+}
+
+#include "paid_leases.hpp"
+
 std::vector<std::string> config() {
   require(geteuid() == 0 && chdir(directory) == 0, "gateway state unavailable");
   struct stat st{};
@@ -58,21 +70,14 @@ std::vector<std::string> config() {
   std::vector<std::string> args;
   for (std::string token; in >> token;) args.push_back(token);
   require(args.size() >= 3 && args.size() <= max_devices + 2 &&
-          (args[0] == "private" || args[0] == "exit"), "gateway configuration");
+          (args[0] == "private" || args[0] == "exit" || args[0] == "paid-exit" || args[0] == "paid-private"), "gateway configuration");
+  paid = args[0] == "paid-exit" || args[0] == "paid-private";
+  if (paid) args[0].erase(0, 5);
+  audience = args[1];
   auto local = address(args[1].c_str(), "41202");
   for (size_t i = 2; i < args.size(); ++i)
     PeerSources::parse(args[i], local.sin_addr);
   return args;
-}
-
-void publish(int dir, const std::string& name, std::string_view value) {
-  // Writers hold the directory lock. Publish the file only after its data is durable.
-  const char* tmp = ".pending";
-  require(!unlink(tmp) || errno == ENOENT, "pending update");
-  File file(open(tmp, O_WRONLY | O_CREAT | O_CLOEXEC | O_EXCL, 0600));
-  require(write(file.fd, value.data(), value.size()) == ssize_t(value.size()) &&
-          !fchmod(file.fd, 0644) && !fsync(file.fd) &&
-          !rename(tmp, name.c_str()) && !fsync(dir), "persist gateway update");
 }
 
 void validate_client(X509* cert) {

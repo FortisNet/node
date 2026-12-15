@@ -261,6 +261,7 @@ struct GatewaySlot {
 // established flow and any renewal before installing a different pin.
 void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
   auto id = registry::active(i);
+  if (!registry::permitted(i,id)) id.clear();
   if (id != registry::loaded[i]) {
     slot.candidate.reset();
     slot.retire();
@@ -301,6 +302,7 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   while (!stopping) {
     auto now = Time::now();
     if (now >= check) {
+      registry::refresh_leases();
       for (unsigned i = 0; i < slots.size(); ++i) {
         auto& slot = slots[i];
         if (!registry::managed) {
@@ -386,6 +388,7 @@ void shared_gateway(std::vector<Device>& devices) {
     require(n > 0 && recv(supervisor.fd, &slot, 1, 0) == 1 && slot && slot <= devices.size(),
             "gateway worker lost");
     try {
+      registry::refresh_leases();
       require(admitted(slot - 1), "revoked");
       Adapter tun(slot - 1);
       tun.activate(slot, devices.front().internet && dual_stack());
