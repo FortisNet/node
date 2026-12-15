@@ -72,6 +72,7 @@ def run(local, server):
             candidate = start(port)
             offer(candidate)
             exchange()  # Original association still serves TCP during admission.
+            parked = time.monotonic_ns()
             active.stdin.write(b"H")
             wait_state(active, b"H", 2, None)
             payload = secrets.token_bytes(1024)
@@ -81,6 +82,7 @@ def run(local, server):
             check(active.wait(timeout=2) == 0, "old owner failed")
             active = candidate
             check(reader.read(len(payload)) == payload, "lost handover data")
+            print(f"Park request to verified TCP echo {(time.monotonic_ns() - parked) / 1e6:.2f} ms")
             exchange()
         active.stdin.write(b"X")
         check(active.wait(timeout=2) == 0, "shutdown")

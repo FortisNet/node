@@ -23,9 +23,18 @@ struct Channel {
 
 int main() {
   alarm(250);
+  {
+    Channel congested(SOCK_DGRAM);
+    Traffic traffic;
+    std::array<Byte, 1400> packet{};
+    for (int i = 0; i < 4096 && !traffic.adapter_drops; ++i)
+      deliver_packet(congested.pair[1], packet, &traffic);
+    require(traffic.adapter_drops == 1 && traffic.received > 0, "bounded pressure accounting");
+  }
   Channel tun(SOCK_DGRAM), gateway(SOCK_DGRAM);
   for (int cycle = 0; cycle < 2; ++cycle) {
     const bool dual = cycle == 1;
+    const bool overlap = !dual && std::getenv("FW_LONG_RENEWAL");
     require(!setenv("FW_DUAL_STACK", dual ? "yes" : "no", 1), "gateway profile");
     Link link;
     Traffic tx, rx;
@@ -34,7 +43,7 @@ int main() {
       transfer(true, link.b, gateway.pair[1], true, 1, nullptr, true, {server.pair[1], server.pair[1], "", false, false, &rx});
     });
     std::thread local([&] {
-      transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, {client.pair[1], client.pair[1], "", true, false, &tx, nullptr, dual});
+      transfer(false, link.a, tun.pair[1], true, 0, nullptr, true, {client.pair[1], client.pair[1], "", true, overlap, &tx, nullptr, dual});
     });
     client.expect('P');
     client.expect(1);
@@ -69,11 +78,19 @@ int main() {
       require(read(gateway.pair[0], bytes, sizeof(bytes)) == 128 &&
               !std::memcmp(packet.data(), bytes, 128), "packet delivery");
     }
-    if (!cycle && std::getenv("FW_LONG_RENEWAL")) client.expect('N', 220000);
-    else require(write(client.pair[0], "X", 1) == 1, "disconnect");
+    if (overlap) {
+      client.expect('N', 220000);
+      require(write(tun.pair[0], packet.data(), 128) == 128, "renewal enqueue");
+      Byte bytes[1500];
+      require(read(gateway.pair[0], bytes, sizeof(bytes)) == 128 &&
+              !std::memcmp(packet.data(), bytes, 128), "incumbent stopped at renewal");
+      require(write(client.pair[0], "H", 1) == 1, "handoff");
+      client.expect('H');
+      require(write(server.pair[0], "X", 1) == 1 && write(client.pair[0], "X", 1) == 1, "release");
+    } else require(write(client.pair[0], "X", 1) == 1, "disconnect");
     local.join();
     remote.join();
-    require(tx.sent == (dual ? 2096u : 2048u) && rx.received == tx.sent && tx.received == 0 && rx.sent == 0,
+    require(tx.sent == (dual ? 2096u : overlap ? 2176u : 2048u) && rx.received == tx.sent && tx.received == 0 && rx.sent == 0,
             "per-association inner byte counters");
   }
   std::puts("Mobile suite signal, grants and fresh associations on retained adapter passed");
