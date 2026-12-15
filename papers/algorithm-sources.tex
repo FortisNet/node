@@ -28,7 +28,7 @@
 \[
  t=S_2\oplus(\operatorname{LE}_{64}(|AD|_{\rm bits})\mathbin{\|}\operatorname{LE}_{64}(|M|_{\rm bits})).
 \]
-The 16-byte tag is a FortisWire profile choice, and the algorithm uses an AES round as a building block without invoking GCM. AEGIS here is a mandatory experimental data transform after DTLS authentication. The draft states that the family \emph{“offers performance that significantly exceeds AES-GCM on CPUs with AES instructions”}~\cite[Sec.~1]{aegis}, which motivates its use where AES hardware exists.
+The 16-byte tag is a FortisWire profile choice, and the algorithm uses an AES round as a building block without invoking GCM. AEGIS-128L is the preferred standalone record cipher and is required by the kernel driver. The draft states that the family \emph{“offers performance that significantly exceeds AES-GCM on CPUs with AES instructions”}~\cite[Sec.~1]{aegis}, which motivates its use where AES hardware exists.
 
 \emph{Nonce requirement.} Every cipher in this section is an AEAD, and RFC 5116 states \emph{“the requirement that each nonce value be distinct for each invocation of the authenticated encryption operation, for any fixed value of the key”}~\cite[Sec.~3.1]{aead}. Proposition~\ref{prop:nonce} shows that the FortisWire writer meets it within an epoch.
 
@@ -63,7 +63,7 @@ WireGuard names its construction \nolinkurl{Noise_IKpsk2_25519_ChaChaPoly_BLAKE2
 \begin{table*}[tp]\noindent\textbf{Implementation policy and evidence}\par\smallskip{\tabstyle\begin{tabularx}{\linewidth}{@{}lY@{}}
 \toprule
 \textbf{Local rule}&\textbf{Implementation and evidence}\\\midrule
-Hardware policy & \code{device_suites} selects the offer. \code{should_offer} additionally checks experimental eligibility. Neither choice follows from the AES standard.\\
+Hardware policy & \code{device_suites} selects the offer. \code{should_offer} additionally checks AEGIS eligibility. Neither choice follows from the AES standard.\\
 Packing and padding & \code{encode} takes an ordered prefix. The \code{balanced} and \code{enhanced} policies differ in their padding bucket. Section 12 proves the unpadded result.\\
 Adaptive work & \code{Drain} adjusts the work limit. \code{Adaptive} tracks shape and recent activity. Neither estimates latency directly.\\
 Ownership and routing & \code{Worker} checks handle generations and lease deadlines. \code{SessionEngine} maps assigned addresses into slots.\\

@@ -9,6 +9,9 @@ esac
 cd "$(dirname "$0")/.."
 keys=$(mktemp -d)
 trap 'rm -rf "$keys"' EXIT
+if test -z "${package:-}"; then
+  sh stage-aegis.sh "$keys"
+fi
 script="$PWD/tests/credentials.sh"
 (cd "$keys" && sh "$script")
 docker run -e FW_BATCH_TEST="${FW_BATCH_TEST:-0}" -e FW_QUEUE_RUN="${FW_QUEUE_RUN:-0}" --rm --network none "$@" --cap-drop ALL --cap-add NET_ADMIN --security-opt no-new-privileges \
@@ -22,10 +25,12 @@ docker run -e FW_BATCH_TEST="${FW_BATCH_TEST:-0}" -e FW_QUEUE_RUN="${FW_QUEUE_RU
     (cd /package && sha256sum -c SHA256SUMS >&2)
     cp /package/fortiswire /tmp/b/
   else
-    make -s OUT=/tmp/b fortiswire
+    make -s OUT=/tmp/b AEGIS_DIR=/keys/aegis fortiswire
   fi
   cd /tmp/b
   ./fortiswire --version >&2
+  ./fortiswire --cipher-info >cipher-info
+  grep -E "^preferred_record=(AEGIS-128L|DTLS)$" cipher-info >&2
   mkdir client server
   for role in client server; do
     cp /keys/ca.pem /keys/client.pem /keys/server.pem "/keys/$role.key" "$role/"

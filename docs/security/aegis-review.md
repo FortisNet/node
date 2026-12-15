@@ -1,6 +1,6 @@
 # AEGIS-128L engineering review · 15 December 2026
 
-**Decision — keep the shipping default unchanged.** This internal review covers the isolated [record layer](../../vpn/include/aegis_lab.hpp), [endpoint](../../vpn/include/session.hpp), Android test build and Flutter status reporting. Independent protocol review remains open. The experiment uses a private extension to the existing handshake. The [IETF proposal](https://datatracker.ietf.org/doc/draft-denis-tls-aegis/) targets DTLS 1.3 and other newer transports. It does not specify this DTLS 1.2 exporter construction.
+**Scope update.** New x86-64 Node OS kernel builds include the restricted AEGIS-128L driver by default. The standalone fixed-route worker prefers AEGIS-128L on eligible peers. The original review below predates that change. The managed internet gateway and Flutter releases retain their previous profiles. This internal review covers the isolated [record layer](../../vpn/include/aegis_lab.hpp), [endpoint](../../vpn/include/session.hpp), Android test build and Flutter status reporting. Independent protocol review remains open. The experiment uses a private extension to the existing handshake. The [IETF proposal](https://datatracker.ietf.org/doc/draft-denis-tls-aegis/) targets DTLS 1.3 and other newer transports. It does not specify this DTLS 1.2 exporter construction.
 
 ## Findings and changes
 

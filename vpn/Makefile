@@ -36,9 +36,23 @@ fuzz: | $(OUT)
 .PHONY: fortiswire
 fortiswire: $(OUT)/fortiswire
 # The fixed-route binary does not implement the pool control extension.
-$(OUT)/fortiswire: override CPPFLAGS += -DFORTISWIRE_FIXED_PROFILES
+# Supervised fixed-route sessions prefer AEGIS on capable machines. The
+# managed exit and shared listener have different record and routing APIs.
+ifneq ($(AEGIS_DIR),)
+AEGIS_SRC := $(wildcard $(AEGIS_DIR)/src/aegis*/*.c $(AEGIS_DIR)/src/common/*.c)
+$(OUT)/libaegis.a: $(AEGIS_SRC) $(wildcard $(AEGIS_DIR)/src/*/*.h) | $(OUT)
+	mkdir -p $(OUT)/aegis-objects
+	cd $(OUT)/aegis-objects && $(CC) -O3 -I$(abspath $(AEGIS_DIR))/src/include -c $(abspath $(AEGIS_SRC))
+	$(AR) rcs $@ $(OUT)/aegis-objects/*.o
+$(OUT)/fortiswire: $(OUT)/libaegis.a
+$(OUT)/fortiswire: override CPPFLAGS += -I$(AEGIS_DIR)/src/include
+$(OUT)/fortiswire: override LDLIBS += $(OUT)/libaegis.a
+else
+$(OUT)/fortiswire: override LDLIBS += -laegis
+endif
+$(OUT)/fortiswire: override CPPFLAGS += -DFORTISWIRE_FIXED_PROFILES -DFW_AEGIS_LOOPBACK
 $(OUT)/fortiswire: src/fortiswire.cpp $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp) | $(OUT)
-	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) $< $(LDLIBS) -o $@
+	$(CXX) -Iinclude $(CPPFLAGS) $(CXXFLAGS) src/fortiswire.cpp $(LDLIBS) -o $@
 
 .PHONY: fortis-link
 fortis-link: $(OUT)/fortis-link

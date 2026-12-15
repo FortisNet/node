@@ -2,7 +2,7 @@
 
 [Agent guide](FortisWire-agent-guide.md) · [Code map](FortisWire-agent-guide.md#2-pick-the-data-path) · [Verification and troubleshooting](FortisWire-agent-guide.md#5-verify-the-change)
 
-FortisWire carries IP packets between authenticated peers over UDP. The C++ worker encrypts packets with OpenSSL DTLS 1.2. Linux supplies the virtual network interface, routing, firewall and optional UDP offloads. **FortisWire runs in userspace.** It needs no WireGuard driver or custom kernel module.
+FortisWire carries authenticated IP traffic over UDP. FortisNet Node OS includes a [built-in kernel driver](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/image/kernel/fortiswire) by default in new x86-64 builds. It supports single-packet AEGIS-128L records for restricted IPv4 UDP links. The standalone worker supports adaptive aggregation. The managed internet gateway uses a userspace TUN interface.
 
 **Current scope.** A disposable Android emulator has routed traffic through a temporary Node OS gateway. The staging policy permits public HTTPS and selected DNS traffic. Production enrollment, unrestricted routing and long-duration operation remain open.
 
@@ -39,9 +39,9 @@ Sections 1–8 describe the [supervised worker](../vpn/src/fortiswire.cpp). The 
 
 ## Cipher selection
 
-The [isolated AEGIS-128L experiment](protocol/specification.md#isolated-aegis-128l-experiment) makes AEGIS the preferred packet cipher for two eligible development peers on loopback. It is separate from the shipping policy below.
+The [standalone worker](protocol/specification.md#standalone-aegis-128l-default) prefers AEGIS-128L when the hardware, library self-test and peer agreement permit it. Its DTLS fallback and the managed internet gateway follow the policy below. The kernel driver requires AEGIS-128L.
 
-**FortisWire uses AES-128-GCM when both endpoints report hardware acceleration for AES and GCM authentication. If either endpoint lacks one of those features, or its hardware cannot be identified, the connection uses ChaCha20-Poly1305.** This applies to new DTLS sessions between updated peers in supervised, point, pool and internet-exit mode, including the Android debug client.
+**The DTLS record path uses AES-128-GCM when both endpoints report hardware acceleration for AES and GCM authentication. If either endpoint lacks one of those features, or its hardware cannot be identified, the connection uses ChaCha20-Poly1305.** This applies to new DTLS sessions between updated peers in supervised, point, pool and internet-exit mode, including the Android debug client.
 
 | Client | Server | Negotiated cipher |
 |---|---|---|

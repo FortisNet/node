@@ -43,7 +43,7 @@ OpenAI Codex assisted with implementation, testing, literature review, data anal
 
 \subsection*{Native ARM64 comparison}
 \phantomsection\label{armguest}
-We ran all three implementations on an Apple M3 Max using hardware virtualisation. Each of 36 boots used the same Linux 6.18.66 kernel, four virtual CPUs, 1\,GiB of RAM and no external interface. This separate research image includes native WireGuard and the experimental FortisWire driver. Both endpoints of each tunnel run inside the guest. The experiment measures local delivery, including the traffic generator.
+We ran all three implementations on an Apple M3 Max using hardware virtualisation. Each of 36 boots used the same Linux 6.18.66 kernel, four virtual CPUs, 1\,GiB of RAM and no external interface. This separate research image includes native WireGuard and the FortisWire driver. Both endpoints of each tunnel run inside the guest. The experiment measures local delivery, including the traffic generator.
 
 \noindent{\tabstyle\setlength{\tabcolsep}{2pt}\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
 \toprule
@@ -62,11 +62,11 @@ Each entry is the median of three boots with the execution order rotated. After 
 
 On mixed bursts the kernel prototype delivered 20.9\% more throughput than the supervised userspace worker and $1.86\times$ the throughput of native WireGuard. Guest available memory fell most on this path. For bursts of 64-byte packets its p99 completion time was also higher than in userspace (131 versus 113\,$\mu$s). Removing TUN transfers may help, but the kernel path also replaces adaptive packing with one packet per record. These runs compare complete implementations. They cannot isolate the effect of moving encryption or predict internet performance.
 \newpage % Last page, second column: the closing note.
-\subsection*{FortisWire in the Node OS test kernel}
+\subsection*{FortisWire in the Node OS kernel and as a standalone app}
 \phantomsection\label{guestlab}
-Native WireGuard processes packets in Linux. We built a
-\href{https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab}{test version of FortisNet Node OS}
-that also processes FortisWire records in the kernel. A diagnostic build of \code{fortiswired} authenticates the peer in userspace and hands a fresh session to a virtual network interface. The driver encrypts outgoing packets with AEGIS-128L and checks authentication, replay and route permissions on receipt. The release gateway still runs in userspace.
+FortisNet Node OS builds the \href{https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/image/kernel/fortiswire}{FortisWire driver} into its x86-64 Linux kernel by default. On hardware with AES instructions, the driver checks AEGIS-128L against a known answer before registering its control device. Like native Linux WireGuard, it encrypts and authenticates packets in the kernel. A userspace controller authenticates the peers and transfers fresh keys and a deadline. No tunnel opens at boot.
+
+The driver currently accepts one IPv4 UDP packet per record on a restricted loopback link. The standalone app reads from TUN and can group up to four packets under one AEGIS-128L tag. The managed internet gateway still runs in userspace. The measurements below predate the change to the default build.
 
 The original mixed burst of 64 packets gave a throughput ratio of $2.65\times$ against WireGuard. A separate 42-trial ARM64 repeat gave $2.550/0.979\approx2.60$ for that workload. Both runs used userspace FortisWire. In the repeat, the two workers together read one byte and wrote one byte for every inner byte delivered. Moving the client into the kernel removes these TUN transfers on one side. Queueing, copying within Linux and cryptography still cost time.
 

@@ -57,7 +57,7 @@ The WireGuard white paper anchors routing in \emph{“an association between a p
 \toprule
 \textbf{Decision}&\textbf{WireGuard reference}&\textbf{FortisWire consequence}\\\midrule
 Session creation & Noise-based handshake and timer-driven rekeying. & Mutual DTLS with an explicit profile. No measured handshake speed advantage.\\
-Cipher policy & Fixed transport suite, independent of device selection. & Hardware-aware DTLS policy and a separate experimental AEGIS path. More combinations to qualify.\\
+Cipher policy & Fixed transport suite, independent of device selection. & The standalone worker prefers AEGIS-128L and supports a hardware-aware DTLS fallback.\\
 Packet visibility & Per-packet padding limits some length precision. & The unpadded profile exposes aggregate length. Optional buckets consume more bytes.\\
 Reordering & Sliding counter window for independent transport messages. & A 64-record bitmap per direction. Late aggregates can discard multiple packets at once.\\
 Continuity & Authenticated endpoint updates for an existing peer. & A prepared replacement can retain an authorised lease. An exit change can still interrupt TCP.\\

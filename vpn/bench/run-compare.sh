@@ -32,6 +32,14 @@ if test "${FW_AEGIS_SOURCE:-}" != ""; then
         -DFW_AEGIS_LOOPBACK -DFW_REQUIRE_AEGIS -I/src/src/include src/fortiswire.cpp \
         /tmp/lib/libaegis.a -lssl -lcrypto -o /tmp/fw
       cat /tmp/fw' >"$work/fortiswire"
+elif test "${FW_COMPARE:-current}" = current; then
+  # Use the same automatic record policy as the packaged standalone binary.
+  sh stage-aegis.sh "$work"
+  docker run --rm --network none --cap-drop ALL --user 65534:65534 \
+    -v "$PWD:/lab:ro" -v "$work/aegis:/src:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \
+    sh -ec 'make -s OUT=/tmp/b AEGIS_DIR=/src CXXFLAGS="-O3 -std=c++20 -Wall -Wextra -Werror -pthread -static -ffunction-sections -fdata-sections -Wl,--gc-sections,-s" fortiswire >&2
+      /tmp/b/fortiswire --cipher-info >&2
+      cat /tmp/b/fortiswire' >"$work/fortiswire"
 else
   docker run --rm --network none --cap-drop ALL --user 65534:65534 \
     -v "$PWD:/lab:ro" -w /lab "${BUILDER:-fortis-kernel-toolchain-qualification:20261202}" \

@@ -16,6 +16,12 @@ This C++20 experiment is a separate build. Nothing in the node executable starts
 
 The [shared session engine](include/session_engine.hpp) runs with `sh vpn/lab.sh engine`. See [routing and mixed traffic results](../docs/benchmarks/shared/README.md) and the [debug access policy](fortiswire/README.md#connection-policy).
 
+## Standalone worker defaults
+
+The fixed-route `fortiswire` worker negotiates AEGIS-128L by default when both peers have suitable hardware and pass the library self-test. It uses DTLS record protection if the extension is unavailable. Strict benchmark builds require AEGIS. Adaptive packing can protect up to four queued packets with one tag. The kernel driver supports one packet per record. The managed `fortiswired` and `fortis-link` internet paths retain separate DTLS policies.
+
+Use `sh vpn/build-fortiswire.sh NEW_DIRECTORY` for the standalone package. The build pins libaegis 0.9.1 to the Node OS revision and includes its MIT licence. Set FW_AEGIS_SOURCE to an absolute local Git checkout containing the pin for an offline build. Direct Makefile builds need libaegis headers and library or AEGIS_DIR pointing to the extracted source. Check local eligibility with `fortiswire --cipher-info`. The preferred cipher is a local capability, and a session still needs peer agreement.
+
 ## Run
 
 From the node checkout, use Docker, Python 3 and an OpenSSL 3 CLI. The scripts generate a private temporary CA and disposable test keys and remove them at exit. No server or account credentials are needed. The default local ARM64 images are fortis-kernel-toolchain-qualification:20261202 (GCC 13.3, make, OpenSSL development files), fortis-node-develop-sanitize:ubuntu26 (Clang 18, compiler-rt and make) and the Node OS image in bench/run-kernel.sh. Set BUILDER, SANITIZER or NODE_OS to use equivalent preloaded images. The offline containers do not install packages. For native Linux with GCC, make and OpenSSL 3 development headers use make -C vpn check and make -C vpn benchmarks.

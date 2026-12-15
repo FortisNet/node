@@ -18,7 +18,7 @@ constexpr Route client_path{{192, 0, 2, 1}, {192, 0, 2, 2}};
 void validate_fds(bool server) {
   ifreq req{};
   int flags = fcntl(tun, F_GETFL);
-  require(flags >= 0 && (flags & O_NONBLOCK) && ioctl(tun, TUNGETIFF, &req) == 0 &&
+  require(flags >= 0 && (flags & O_NONBLOCK) && ioctl(tun, static_cast<int>(TUNGETIFF), &req) == 0 &&
               (req.ifr_flags & (IFF_TUN | IFF_NO_PI)) == (IFF_TUN | IFF_NO_PI) &&
               !std::strcmp(req.ifr_name, server ? "lab2" : "lab1"),
           "invalid TUN");
@@ -202,7 +202,12 @@ void run(bool server, Processing policy) {
 }  // namespace
 int main(int argc, char** argv) {
   try {
-    if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
+    if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") {
+#ifdef FW_AEGIS_LOOPBACK
+      std::printf("preferred_record=%s\n", experimental::hardware_available() ? "AEGIS-128L" : "DTLS");
+#endif
+      return vpn::lab::print_cipher_info();
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
       std::puts("FortisWire lab v1 (fortiswire/1)");
       return 0;

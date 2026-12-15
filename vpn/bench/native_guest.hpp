@@ -10,7 +10,7 @@ struct NativeSession {
   Pair pair{c,s};
   NativeSession() {
     require(pair.establish() && pair.server.data_suite()==experimental::data_cipher, "strict AEGIS");
-    int fd = open("/dev/fwlab",O_WRONLY|O_CLOEXEC);
+    int fd = open("/dev/fortiswire",O_WRONLY|O_CLOEXEC);
     require(fd>=0 && pair.offload_test_client(fd) && pair.offload_test_server(fd),"pair handoff");
     close(fd);
     require(std::system("/bin/sh /work/up.sh")==0,"interface setup");
@@ -81,7 +81,7 @@ inline void check_leases(NativeSession& first) {
   require(second.establish() && second.server.data_suite()==experimental::data_cipher,"second handshake");
   auto deadline=Time::now()+std::chrono::seconds(2);
   second.shorten_guest_lease(deadline);
-  int fd=open("/dev/fwlab",O_WRONLY|O_CLOEXEC);
+  int fd=open("/dev/fortiswire",O_WRONLY|O_CLOEXEC);
   require(fd>=0 && second.offload_test_client(fd) && second.offload_test_server(fd),"second install");
   require(!second.offload_test_client(fd) && !second.offload_test_server(fd),"duplicate grant");
   Pair extra(c,s);

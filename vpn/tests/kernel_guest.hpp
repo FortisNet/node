@@ -50,7 +50,7 @@ inline void forward(std::stop_token stop, Pair& pair, int tun) {
 inline void test(bool kernel) {
   File app(socket(AF_INET, SOCK_DGRAM, 0));
   ifreq req{};
-  const char* name=kernel ? "fwlab0" : "fwref0";
+  const char* name=kernel ? "fortiswire0" : "fwref0";
   auto up = [&](const char* device, bool on) {
     std::snprintf(req.ifr_name, IFNAMSIZ, "%s", device);
     req.ifr_flags = on ? IFF_UP : 0;
@@ -77,7 +77,7 @@ inline void test(bool kernel) {
           pair.link.a.readable(1500) && recv(pair.link.a.fd(),captured.data(),captured.size(),0)==56,
           "capture authenticated record");
 
-  File device(open(kernel ? "/dev/fwlab" : "/dev/net/tun",O_RDWR|O_CLOEXEC));
+  File device(open(kernel ? "/dev/fortiswire" : "/dev/net/tun",O_RDWR|O_CLOEXEC));
   if (kernel) {
     require(pair.offload_test_client(device.fd) && !pair.offload_test_client(device.fd),
             "handoff exactly once");
@@ -197,7 +197,7 @@ inline int run() {
     require(bool(std::getline(cmd,line)),"command line");
     if (line.find("fwlab_order=gated")!=std::string::npos) {
       require(access("/dev/net/tun",F_OK)==0,"missing base device tree");
-      require(access("/dev/fwlab",F_OK)<0 && errno==ENOENT,"unexpected control device");
+      require(access("/dev/fortiswire",F_OK)<0 && errno==ENOENT,"unexpected control device");
       std::fprintf(stderr,"FWLAB-ABSENT\n");
       reboot(RB_POWER_OFF);
       return 1;
