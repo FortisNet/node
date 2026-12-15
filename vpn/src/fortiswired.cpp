@@ -292,7 +292,14 @@ void pool(std::vector<Device>& devices) {
 }
 }  // namespace
 
+#ifdef FW_KERNEL_GUEST_TEST
+#include "../tests/kernel_guest.hpp"
+#endif
 int main(int argc, char** argv) {
+#ifdef FW_KERNEL_GUEST_TEST
+  // This diagnostic build cannot serve a managed or public gateway.
+  return kernel_guest::run();
+#endif
   try {
 #ifdef FW_AEGIS_LONDON
     require(argc == 5 && std::string_view(argv[1]) == "--exit" &&

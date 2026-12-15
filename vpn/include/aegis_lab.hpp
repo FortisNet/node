@@ -112,6 +112,19 @@ class Records {
     if (SSL_is_server(ssl)) std::swap(tx_, rx_);
     return true;
   }
+#ifdef FW_KERNEL_GUEST_TEST
+  // One-way transfer of a fresh loopback client only. Never fork an epoch.
+  bool handoff(int control, int udp) {
+    if (tx_ != &keys_.client || next_ || seen_ || getpid() != 1) return false;
+    struct { Material material; int socket; } request{keys_, udp};
+    static_assert(sizeof(request) == 68);
+    tx_ = rx_ = nullptr;
+    OPENSSL_cleanse(&keys_, sizeof keys_);
+    const auto n = ::write(control, &request, sizeof request);
+    OPENSSL_cleanse(&request, sizeof request);
+    return n == sizeof request;
+  }
+#endif
   bool write(int fd, Bytes plain) {
     if (!tx_ || next_ >= limit || plain.empty() || plain.size() > max_plain) return false;
     std::array<Byte, header + max_plain + tag> wire;

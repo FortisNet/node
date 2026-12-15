@@ -28,6 +28,7 @@ def verify():
     for name, target in (("report", "tables"), ("factors", "factors")):
         expected = (HERE / "matrix" / (target+".tex")).read_text()
         require(run("matrix/"+name+".py") == expected, "stale "+target)
+    print(run("matrix/offload.py").strip())
     print(run("check_models.py").strip())
     with (HERE/"quotation-audit.csv").open() as stream:
         audit = list(csv.DictReader(stream))

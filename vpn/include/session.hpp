@@ -309,6 +309,13 @@ struct Pair {
   Link link;
   Endpoint client, server;
   Pair(const Credentials& c, const Credentials& s) : client(c, link.a, false), server(s, link.b, true) {}
+#ifdef FW_KERNEL_GUEST_TEST
+  bool offload_test_client(int control) {
+    if (!client.ready() || !client.records_ || !server.ready()) return false;
+    client.retired_ = true;
+    return client.records_->handoff(control, link.a.fd());
+  }
+#endif
   // Transfer socket lifetime to the worker along with the authenticated endpoint.
   std::unique_ptr<Endpoint> take_client() { return take(client, link.a); }
   std::unique_ptr<Endpoint> take_server() { return take(server, link.b); }

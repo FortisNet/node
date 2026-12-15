@@ -63,3 +63,41 @@ In the temporary worker exports the local offload eligibility flag is false for 
 | 38. NUMA | [Queue experiments](../../docs/benchmarks/queues/README.md) include CPU pinning. NUMA allocation and NIC affinity remain unverified. |
 
 Initial fixture checks correctly rejected a fixed AES handshake policy in the strict AEGIS trial and a registry address reserved for inner traffic. The successful runs use the same hardware policy as the supervised worker and a separate documentation address for registry configuration. Neither failed setup generated timing samples.
+
+## Kernel integration experiment
+
+The two experiments below answer different questions. The LinuxKit comparison uses the full burst worker. The guest isolates one client using a single packet per record. The original paper's historical trials remain unchanged.
+
+### How much work crosses TUN?
+
+[42 ARM64 LinuxKit 6.12.5 observations](offload-arm.csv) and [21 paired worker samples](offload-io.csv) cover seven workloads, two implementations and three trials. For mixed bursts of 64 packets, the medians were
+
+| Path | Gbit/s | Estimated busy cores | Burst p99, µs | Cgroup growth, MiB |
+|---|---:|---:|---:|---:|
+| Userspace FortisWire | 2.550 | 1.560 | 145.54 | 9.43 |
+| Native WireGuard | 0.979 | 2.806 | 461.33 | 1.02 |
+
+FortisWire delivered 2.60 times the throughput and used more memory. Cgroup growth is a change during a trial, not total resident memory. The two workers together recorded 111.76 context switches per 1,000 packets at the median. Linux process I/O counters showed one byte read and one written per delivered inner byte. These counters cannot measure physical copies or account for every socket call. Hardware cycle access was denied, represented by −1. We excluded an earlier run that overlapped compilation and produced invalid CPU estimates.
+
+On an idle ARM64 development VM with TUN and native WireGuard, from node, set FW_AEGIS_SOURCE to a clean libaegis checkout at fb173f3ea32e16c1c93c43035804ba6daf3adc59.
+
+```sh
+docker build -t fortiswire-compare:local - <vpn/bench/Dockerfile.compare
+export BUILDER=fortiswire-compare:local NODE_OS=fortiswire-compare:local
+FW_WORKER_PROFILE=1 sh vpn/bench/run-compare.sh >repeat.csv 2>repeat.log
+python3 vpn/bench/compare_report.py <repeat.csv
+grep '^workers,' repeat.log | cut -d, -f2-
+```
+
+### Does moving one endpoint into the kernel reduce round-trip time?
+
+The [Node OS fixture](https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab) uses Linux 6.18.66-fortis under QEMU x86-64 software emulation on ARM64. Run it with both repositories on experiment/fortiswire-kernel. The [diagnostic peer](../../vpn/tests/kernel_guest.hpp) uses the same executable, inner UDP socket pattern, AEGIS-128L profile and userspace responder in both arms. One arm runs a TUN adapter in a thread. The other hands a fresh session to fwlab0. The timer includes sending, peer processing and checking the reply. There is no NIC or internet path.
+
+| Inner IP bytes | TUN p50 / p99, µs | Kernel p50 / p99, µs | p50 reduction |
+|---:|---:|---:|---:|
+| 64 | 235.23 / 454.50 | 166.27 / 339.15 | 29.3% |
+| 1,400 | 289.88 / 468.44 | 221.02 / 397.48 | 23.8% |
+
+[Guest observations](offload-guest.csv) are in boot order, with times in nanoseconds. For each size and arm, discard 32 warm-ups, sort 512 synchronous exchanges and select zero-based indices 255 and 505. Report the median across four boots for each statistic and calculate 100 × (1 − kernel/TUN) on p50. Every pair improved at p50. The 1,400-byte p99 increased on boot two. Emulation, the small sample and the simplified adapter limit generalisation. No native kernel throughput, CPU or memory gain follows from these figures.
+
+Run `python3 -B papers/matrix/offload.py` to validate both saved datasets. Native x86-64 and ARM64 three-way trials, real Flutter traffic and independent kernel review remain release gates.

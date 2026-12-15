@@ -163,7 +163,7 @@ flow/.style={-{Stealth[length=3.6pt]},line width=.65pt,teal}]
 In the \blockchainSite{} ecosystem, the protocol, operating system and client have distinct roles, which the components table on page~\pageref{components} summarises. The last page links to the repositories, and Section 23 identifies the measured revision.
 
 \subsection*{Why the kernel distinction matters}
-The x86-64 configuration of \osRepo{} enables TUN (\code{CONFIG_TUN}), network namespaces and Netfilter, but it leaves \code{CONFIG_WIREGUARD} unset. Enabling a capability does not launch a VPN, and the gateway requires provisioning and explicit activation. There is no FortisWire cipher in this kernel configuration.
+The x86-64 configuration of \osRepo{} enables TUN (\code{CONFIG_TUN}), network namespaces and Netfilter, but it leaves \code{CONFIG_WIREGUARD} unset. Enabling a capability does not launch a VPN, and the gateway requires provisioning and explicit activation. Only the separate test kernel on page~\pageref{guestlab} includes a FortisWire cipher.
 
 For a fair native control, the experiment used a LinuxKit kernel that provides WireGuard, and both paths shared that kernel. A container uses the host kernel, so this comparison cannot quantify the effect of installing a different \osRepo{} kernel or removing a driver.
 

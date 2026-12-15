@@ -42,5 +42,27 @@ OpenAI Codex assisted with implementation, testing, literature review, data anal
 \end{tabularx}\par}
 
 \newpage % Last page, second column: the closing note.
+\subsection*{FortisWire in the Node OS test kernel}
+\phantomsection\label{guestlab}
+Native WireGuard processes packets in Linux. We built a
+\href{https://github.com/FortisNet/node-os/tree/experiment/fortiswire-kernel/tools/fortiswire/kernel-lab}{test version of FortisNet Node OS}
+that also processes FortisWire records in the kernel. A diagnostic build of \code{fortiswired} authenticates the peer in userspace and hands a fresh session to a virtual network interface. The driver encrypts outgoing packets with AEGIS-128L and checks authentication, replay and route permissions on receipt. The release gateway still runs in userspace.
+
+The original mixed burst of 64 packets gave a throughput ratio of $2.65\times$ against WireGuard. A separate 42-trial ARM64 repeat gave $2.550/0.979\approx2.60$ for that workload. Both runs used userspace FortisWire. In the repeat, the two workers together read one byte and wrote one byte for every inner byte delivered. Moving the client into the kernel removes these TUN transfers on one side. Queueing, copying within Linux and cryptography still cost time.
+
+To measure the change directly, we booted an emulated x86-64 guest four times with two virtual CPUs and no external network. We switched only the client between a userspace TUN adapter and the driver, keeping the same userspace peer and one IPv4 UDP packet per record. TUN went first on boots one and four. Each cell below gives the median across boots of the indicated round-trip percentile in microseconds, using 512 sequential exchanges after 32 warm-ups per size and path.
+
+\noindent{\tabstyle\setlength{\tabcolsep}{2pt}\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{64 bytes}&\multicolumn{2}{c}{1,400 bytes}\\
+Client & p50 & p99 & p50 & p99\\\midrule
+TUN & 235.23 & 454.50 & 289.88 & 468.44\\
+Kernel & 166.27 & 339.15 & 221.02 & 397.48\\
+\bottomrule
+\end{tabularx}\par}
+
+Median latency fell in every pair. Using $100(1-t_{\rm kernel}/t_{\rm TUN})$ on the displayed medians gives reductions of 29.3\% and 23.8\%. The 1,400-byte p99 rose on one boot. Emulation changes instruction and scheduling costs. These \href{https://github.com/FortisNet/node/tree/experiment/fortiswire-kernel/papers/matrix}{measurements} cannot predict native throughput, CPU or memory savings, or a kernel advantage over WireGuard.
+\medskip
+
 \noindent{\setlength{\fboxsep}{7pt}\colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\raggedright
 \href{https://fortisnet.io}{FortisNet} is a decentralised framework built for a world of billions of AI agents. Every agent needs an identity, a private connection, access to compute and a way to pay for verifiable work, within limits its owner sets. FortisNet is building that foundation in the open, on nodes that anyone can run. FortisWire is the wire those agents talk over. This paper measured 10,000 sessions on one machine. We are designing for a billion.}}}\par

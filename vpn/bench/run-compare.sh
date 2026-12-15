@@ -44,7 +44,7 @@ chmod +x "$work/compare" "$work/fortiswire"
 echo mode,trial,case,inner_size,width,packets,inner_bytes,seconds,gbps,vm_cores,idle_cores,net_cores_per_gbps,process_cores,p50_us,p95_us,p99_us,cgroup_before,cgroup_after,available_before,available_after,rss_before,rss_after,lo_tx_bytes
 run() {
   docker run --rm --network none --cap-drop ALL --cap-add NET_ADMIN --security-opt no-new-privileges \
-    --device /dev/net/tun:/dev/net/tun:rw -e FW_MEMORY_REPORT -e FORTIS_DISPOSABLE_LAB=yes --tmpfs /tmp \
+    --device /dev/net/tun:/dev/net/tun:rw -e FW_MEMORY_REPORT -e FW_WORKER_PROFILE -e FORTIS_DISPOSABLE_LAB=yes --tmpfs /tmp \
     --sysctl net.ipv4.conf.all.accept_local=1 --sysctl net.ipv4.conf.all.rp_filter=0 \
     --sysctl net.ipv4.conf.default.rp_filter=0 --sysctl net.ipv6.conf.default.disable_ipv6=1 \
     --entrypoint /bin/sh -v "$work:/work:ro" -w /work \

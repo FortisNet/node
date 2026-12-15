@@ -2,6 +2,7 @@
 #include "tun_fixture.hpp"
 #include "session.hpp"
 #include "group.hpp"
+#include "worker_profile.hpp"
 #include <fstream>
 #include <thread>
 #include <cstdlib>
@@ -169,6 +170,7 @@ void run_case(const char* label, int trial, const Usage& base, double noise, Gen
   for (int i = 0; i < 192; ++i) cycle(i);
   g.next = 0;
   out.ns.clear();
+  WorkerProfile profile(label);
   auto start_bytes = loopback_bytes();
   auto before = Usage::read();
   auto cpu = std::clock();
@@ -189,6 +191,7 @@ void run_case(const char* label, int trial, const Usage& base, double noise, Gen
   double process = double(std::clock() - cpu) / CLOCKS_PER_SEC;
   auto after = Usage::read();
   auto tx = loopback_bytes() - start_bytes;
+  profile.finish(trial, kind, size, width, g.next);
   require(tx > 0, "missing outer traffic");
   double seconds = std::chrono::duration<double>(now - start).count();
   double busy = double(after.busy_ticks - before.busy_ticks) / sysconf(_SC_CLK_TCK) / seconds;
