@@ -151,7 +151,7 @@ struct GatewaySlot {
   std::unique_ptr<Association> current, candidate;
   std::unique_ptr<File> tun;
   Time::time_point earliest{};
-  bool enabled = true;
+  bool enabled = true, registry_fault = false;
   // A slot cannot reuse a request until its single reply is drained. A
   // cancelled candidate leaves a tombstone so late rights are closed.
   bool pending = false;
@@ -302,8 +302,25 @@ void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
     auto now = Time::now();
     if (now >= check) {
       for (unsigned i = 0; i < slots.size(); ++i) {
-        if (registry::managed) refresh_pin(devices[i], slots[i], i);
-        else slots[i].enabled = admitted(i);
+        auto& slot = slots[i];
+        if (!registry::managed) {
+          slot.enabled = admitted(i);
+          continue;
+        }
+        try {
+          refresh_pin(devices[i], slot, i);
+          slot.registry_fault = false;
+        } catch (const std::runtime_error&) {
+          // An unreadable or malformed grant must never retain its previous
+          // authority. Keep the broker alive for independently pinned slots.
+          if (!slot.registry_fault) std::fprintf(stderr, "Gateway slot disabled: registry error\n");
+          slot.registry_fault = true;
+          slot.enabled = false;
+          slot.candidate.reset();
+          slot.retire();
+          devices[i].pin.reset();
+          registry::loaded[i].clear();
+        }
       }
       check = now + 200ms;
     }

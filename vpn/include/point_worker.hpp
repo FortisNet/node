@@ -44,7 +44,7 @@ inline sockaddr_in address(const char* host, const char* port) {
 
 // Optional per-association counters. Count accepted inner IP bytes only.
 struct Traffic {
-  std::atomic<uint64_t> sent{0}, received{0};
+  std::atomic<uint64_t> sent{0}, received{0}, adapter_drops{0};
 };
 
 // Embedded clients supply their own control channel and credential directory.
@@ -98,7 +98,10 @@ inline void restrict_worker(int packets) {
 inline void deliver_packet(int fd, Bytes packet, Traffic* traffic = nullptr) {
   auto n = write(fd, packet.data(), packet.size());
   if (n < 0 && errno == EINTR) n = write(fd, packet.data(), packet.size());
-  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR)) return;
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR)) {
+    if (traffic) traffic->adapter_drops.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
   require(n == ssize_t(packet.size()), "packet write");
   if (traffic) traffic->received.fetch_add(packet.size(), std::memory_order_relaxed);
 }

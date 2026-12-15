@@ -52,6 +52,22 @@ finish() {
 agent "$a" "$client" 41202
 agent "$c" "$second" 41203
 exercise "$a" 192.0.2.1
+if test "${FW_MANAGED_TEST:-0}" = 1; then
+  # Simulate a torn grant on the idle sibling. It must be quarantined and
+  # recover without restarting the worker or interrupting the first device.
+  docker exec "$b" sh -ec '
+    cd /var/lib/fortis/fortiswire
+    cp slot-2 saved
+    printf invalid > slot-2
+    for attempt in $(seq 1 40); do
+      if grep -q "Gateway slot disabled: registry error" /run/fw/daemon.log; then exit 0; fi
+      sleep .1
+    done
+    exit 1'
+  probe "$a"
+  docker exec "$b" sh -ec 'cd /var/lib/fortis/fortiswire && mv saved slot-2'
+  sleep .5
+fi
 # The first client's identity must fail on the second slot.
 await_file "$c" control
 docker exec "$c" python3 -B /point/pool_check.py reject
