@@ -11,7 +11,11 @@ a=
 b=
 c=
 created=
+alternate_path=
+unknown_path=
 cleanup() {
+  if test -n "$alternate_path"; then docker rm -f "$alternate_path" >/dev/null || true; fi
+  if test -n "$unknown_path"; then docker rm -f "$unknown_path" >/dev/null || true; fi
   if test -n "$a"; then docker rm -f "$a" >/dev/null || true; fi
   if test -n "$b"; then docker rm -f "$b" >/dev/null || true; fi
   if test -n "$c"; then docker rm -f "$c" >/dev/null || true; fi
@@ -35,7 +39,9 @@ created=1
 start() {
   dual=no
   if test "${FW_DUAL_TEST:-0}" = 1; then dual=yes; fi
-  docker run -d -e FW_DUAL_STACK="$dual" --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 --network "$network" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_BIND_SERVICE \
+  set --
+  if test "${FW_MANAGED_TEST:-0}" = 1; then set -- --cap-add SETUID --cap-add SETGID; fi
+  docker run -d "$@" -e FW_DUAL_STACK="$dual" --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 --network "$network" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_BIND_SERVICE \
     --security-opt no-new-privileges --device /dev/net/tun:/dev/net/tun:rw \
     -e FORTIS_DISPOSABLE_LAB=yes -e FW_SHARED_GATEWAY="${FW_SHARED_GATEWAY:-no}" --tmpfs /run/fw:rw,exec,nosuid,mode=0700 \
     -v "$root/point:/point:ro" -w /run/fw "$image" sleep 1800

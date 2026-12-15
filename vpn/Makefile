@@ -4,6 +4,9 @@ CPPFLAGS += -Iinclude -Ibench -Itests
 OUT ?= build
 HEADERS = $(wildcard fortiswire/include/fortiswire/*.hpp include/*.hpp bench/*.hpp tests/*.hpp)
 TESTS = segmented unit receiver renew worker transport mobile stream stress
+ifeq ($(shell uname -s),Linux)
+TESTS += roaming
+endif
 BENCHES = baseline batch crypto tunnel privacy memory scale churn dispatch queues segments
 .PHONY: all check fuzz benchmarks
 all: $(addprefix $(OUT)/,$(TESTS))

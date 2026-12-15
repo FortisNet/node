@@ -17,7 +17,7 @@ void cipher_policy_tests(Bytes payload) {
     for (bool aes : {false, true})
       for (bool multiply : {false, true})
         require(device_suites({aes, multiply, known}) ==
-                    (known && aes && multiply ? Suite::aes_preferred : Suite::chacha), "feature policy");
+                    (known && aes && multiply ? Suite::aes_preferred : Suite::automatic_chacha), "feature policy");
   require(!allows(Suite::aes_preferred, name(Suite::aes256)) &&
               !allows(Suite::aes_preferred, "unapproved") && !allows(Suite::chacha, name(Suite::aes128)),
           "cipher allowlist");

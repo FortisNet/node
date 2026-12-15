@@ -25,9 +25,10 @@ def crash(role):
     for pid in (parent, child):
         check(pid > 1 and Path(f"/proc/{pid}/comm").read_text().strip() == "fortiswired",
               "unexpected process")
-    for slot in range(2):
-        check(Path(f"/sys/class/net/fwpoint{slot}").exists(), "missing active interface")
-    os.kill({"broker": parent, "worker": child}[role], signal.SIGKILL)
+    if role != "broker-restart":
+        for slot in range(2):
+            check(Path(f"/sys/class/net/fwpoint{slot}").exists(), "missing active interface")
+    os.kill({"broker": parent, "broker-restart": parent, "worker": child}[role], signal.SIGKILL)
     wait_for(lambda: not running(parent) and not running(child), "surviving gateway process")
     ports = {row.split()[1].split(":")[1] for row in Path("/proc/net/udp").read_text().splitlines()[1:]}
     check(not ports.intersection({f"{port:04X}" for port in (41202, 41203)}), "orphan listener")

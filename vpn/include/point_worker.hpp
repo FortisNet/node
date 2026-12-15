@@ -58,6 +58,9 @@ struct Supervisor {
   Traffic* traffic = nullptr;
   EVP_PKEY* private_key = nullptr;
   bool mobile_dual = false;
+  // Optional second descriptor owned by the embedded controller. A candidate
+  // starts on a private datagram socket. Only T can grant it the actual TUN.
+  int promoted_adapter = -1;
   void notify(char state) const {
     require(write(output, &state, 1) == 1, "supervisor unavailable");
   }
@@ -170,6 +173,29 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
         send_control(true);
         return;
       }
+      if (command == 'T' && supervisor.mobile && !server && pooled && state.active() &&
+          supervisor.promoted_adapter >= 0 && packets != supervisor.promoted_adapter) {
+        packets = supervisor.promoted_adapter;
+        supervisor.notify('T');
+        continue; // Discard readiness from the isolated socket.
+      }
+      // A different gateway has its own lease. Stop consuming packets before
+      // acknowledging M, then release this lease when the controller commits.
+      if (command == 'M' && supervisor.mobile && !server && pooled && state.active()) {
+        supervisor.notify('M');
+        pollfd release{supervisor.input, POLLIN, 0};
+        char disposition{};
+        if (poll(&release, 1, 3000) == 1 && read(supervisor.input, &disposition, 1) == 1 &&
+            disposition == 'U' && state.valid(Time::now())) {
+          // Controller has joined the failed candidate. No new lease or
+          // counter reset. Recheck expiry before reading the adapter again.
+          supervisor.notify('U');
+          next = Time::now();
+          continue;
+        }
+        send_control(true);
+        return;
+      }
       // The local controller has authenticated a successor on a different
       // socket. Relinquish the adapter without closing the peer's route.
       if (command == 'H' && !server && pooled && state.active()) {
@@ -205,7 +231,15 @@ inline void transfer(bool server, Socket& sock, int packets, bool pooled = false
             if (pooled && !server) supervisor.notify(char(assignment.slot()));
             break;
           case Event::ready:
-            if (supervisor.mobile) supervisor.notify(ep.negotiated_suite() == name(Suite::aes128) ? 'A' : 'C');
+            if (supervisor.mobile) {
+              const auto suite = ep.data_suite();
+              if (suite == name(Suite::aes128)) supervisor.notify('A');
+              else if (suite == name(Suite::chacha)) supervisor.notify('C');
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+              else if (suite == experimental::data_cipher) supervisor.notify('L');
+#endif
+              else require(false, "unsupported mobile cipher");
+            }
             supervisor.notify('R');
             next = now;
             break;

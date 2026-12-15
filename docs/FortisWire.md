@@ -39,6 +39,8 @@ Sections 1–8 describe the [supervised worker](../vpn/src/fortiswire.cpp). The 
 
 ## Cipher selection
 
+The [isolated AEGIS-128L experiment](protocol/specification.md#isolated-aegis-128l-experiment) makes AEGIS the preferred packet cipher for two eligible development peers on loopback. It is separate from the shipping policy below.
+
 **FortisWire uses AES-128-GCM when both endpoints report hardware acceleration for AES and GCM authentication. If either endpoint lacks one of those features, or its hardware cannot be identified, the connection uses ChaCha20-Poly1305.** This applies to new DTLS sessions between updated peers in supervised, point, pool and internet-exit mode, including the Android debug client.
 
 | Client | Server | Negotiated cipher |
@@ -214,7 +216,13 @@ The [automatic processing report](benchmarks/adaptive/README.md) includes raw re
 
 ## 8. Release boundary
 
-The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental. The cipher is selected at handshake. Prioritise duplex CPU cost and tail latency before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
+The sibling Node OS removal branch tests a kernel without WireGuard. The Node HTTP build omits peer management. The staging launcher temporarily changes forwarding and firewall rules on a dedicated test host and cleans them up at exit. Node OS starts no persistent VPN service by default. The executable relies on Linux TUN and UDP interfaces. The physical NIC path, sustained cross-host performance, physical carrier roaming, congestion control, path MTU discovery, sustained overload, live queue resizing, credential lifecycle and independently administered clients remain unqualified. CPU pinning is experimental. The cipher is selected at handshake. Prioritise duplex CPU cost and tail latency before promoting this policy outside the lab. See the [remaining engineering queue](../TASKS.md) and [migration requirements](deployment/fortiswire.md).
+
+### Authenticated roaming on managed gateways
+
+For devices that change networks, the operator can set one slot to `roam`. Fixed slots keep their existing address filters. The mobile app keeps its local virtual interface during recovery and starts a fresh handshake on a new UDP socket. A [DTLS cookie](protocol/specification.md#managed-roaming-admission) checks that the new address can receive a challenge. Only mutual authentication, the exact device pin and a protected grant authorize the new session. Linux still provides ordinary UDP and TUN interfaces. This change requires no kernel patch or additional mobile entitlement.
+
+A disposable Android emulator recovered internet access on the original TUN after 50 seconds offline. The Node OS gateway observed a different outer IPv4 address before revocation. This was a controlled relay change on a private bridge. Existing TCP streams can break. See the [gateway deployment guide](../../node-os/docs/fortiswire-managed-gateway.md#authenticated-roaming) for configuration and exposure limits.
 
 ## Private point profile
 

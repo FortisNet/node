@@ -9,6 +9,8 @@ Use this guide to choose the right code path, preserve its security properties a
 - The fast Linux benchmark worker batches packets. The Flutter Android exit sends one packet per record. Performance claims must name the path tested.
 - The desktop debug preview accepts test keys for simulation. That callback grants no network access. The real Android connection requires provisioned certificates, a valid peer pin and mutual approval.
 
+Managed gateways accept one to four literal IPv4 sources or the explicit token `roam` per device slot. Keep the [Node OS firewall policy](../../node-os/tools/fortiswire/gateway_policy.py) and [gateway parser](../vpn/src/fortiswired.cpp) aligned. A second approved source still needs fresh authentication. Run the [managed source change test](../vpn/point/README.md#managed-gateway-qualification) for changes to admission. For unknown IP changes use `FW_ROAM_TEST=dynamic` and verify both cookie binding and pin enforcement. Carrier handovers on physical phones remain unqualified.
+
 ## 1. Orient yourself before editing
 
 The workspace contains three independent Git repositories. Paths below assume they are siblings. Check the actual branch, commit and uncommitted work in each relevant checkout. Branch names and commits here identify the evidence snapshot, not instructions to switch branches.

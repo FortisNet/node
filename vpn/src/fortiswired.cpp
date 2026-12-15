@@ -1,4 +1,4 @@
-// Linux foreground supervisor for pinned point peers in a private lab.
+// Linux foreground supervisor for managed gateways and disposable point tests.
 // Only the child handles DTLS or inner packets. No forwarding or DNS changes.
 #include "point_worker.hpp"
 #include <linux/if_tun.h>
@@ -7,6 +7,13 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <vector>
+#include <grp.h>
+#include <iostream>
+#include <sstream>
+#include <sys/file.h>
+#include <openssl/x509v3.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
 
 namespace {
 using namespace vpn::point;
@@ -75,14 +82,46 @@ void listen_on(Socket& udp, const sockaddr_in& local) {
   require(bind(udp.fd(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0, "listen");
 }
 
-bool select_peer(Socket& udp, in_addr allowed) {
+// A slot may have several operator-approved uplinks. Only a fresh
+// authenticated association can replace its current transport.
+class PeerSources {
+  std::array<in_addr_t, 4> sources_{};
+  size_t count_ = 0;
+
+ public:
+  bool roaming = false;
+  bool allows(in_addr peer) const {
+    for (size_t i = 0; i < count_; ++i)
+      if (sources_[i] == peer.s_addr) return true;
+    return false;
+  }
+
+  static PeerSources parse(std::string_view list, in_addr local) {
+    PeerSources result;
+    if (list == "roam") {
+      result.roaming = true;
+      return result;
+    }
+    for (;;) {
+      auto end = list.find(',');
+      require(result.count_ < result.sources_.size(), "too many gateway sources");
+      auto ip = address(std::string(list.substr(0, end)).c_str(), "1").sin_addr;
+      require(ip.s_addr != local.s_addr && !result.allows(ip), "distinct endpoints");
+      result.sources_[result.count_++] = ip.s_addr;
+      if (end == list.npos) return result;
+      list.remove_prefix(end + 1);
+    }
+  }
+};
+
+bool select_peer(Socket& udp, const PeerSources& allowed) {
   sockaddr_in peer{};
   socklen_t size = sizeof(peer);
   unsigned char first{};
   auto bytes = recvfrom(udp.fd(), &first, 1, MSG_PEEK | MSG_TRUNC, reinterpret_cast<sockaddr*>(&peer), &size);
   if (bytes < 0 && (errno == EAGAIN || errno == EINTR)) return false;
   require(bytes >= 0, "receive");
-  if (peer.sin_addr.s_addr != allowed.s_addr || !peer.sin_port || bytes < 25 || bytes > 1500 || first != 22) {
+  if (!allowed.allows(peer.sin_addr) || !peer.sin_port || bytes < 25 || bytes > 1500 || first != 22) {
     recv(udp.fd(), &first, 1, 0);
     return false;
   }
@@ -105,9 +144,15 @@ struct Child {
   }
 };
 
+#include "gateway_registry.hpp"
+
 // Operator-owned credential directory. A marker of any type (even a
 // dangling symlink) denies the slot. Unexpected lookup errors fail closed.
 bool admitted(unsigned index) {
+  if (registry::managed) {
+    auto id = registry::active(index);
+    return !id.empty() && (registry::loaded[index].empty() || registry::loaded[index] == id);
+  }
   struct stat info{};
   auto marker = "revoked-" + std::to_string(index + 1);
   return lstat(marker.c_str(), &info) < 0 && errno == ENOENT;
@@ -168,7 +213,7 @@ void serve(Socket& udp, unsigned index, const PeerCertificate* pin, bool interne
 struct Device {
   std::optional<Socket> udp{std::in_place};
   sockaddr_in local;
-  in_addr allowed;
+  PeerSources allowed;
   std::optional<PeerCertificate> pin;
   bool internet = false;
 };
@@ -248,11 +293,36 @@ void pool(std::vector<Device>& devices) {
 
 int main(int argc, char** argv) {
   try {
+#ifdef FW_AEGIS_LONDON
+    require(argc == 5 && std::string_view(argv[1]) == "--exit" &&
+            std::string_view(argv[2]) == "138.68.172.190" && std::string_view(argv[3]) == "41212" &&
+            experimental::hardware_available(), "London qualification only");
+    alarm(getenv("FW_LONDON_SOAK") && std::string_view(getenv("FW_LONDON_SOAK")) == "yes" ? 4200 : 150);
+#endif
     if (argc == 2 && std::string_view(argv[1]) == "--cipher-info") return vpn::lab::print_cipher_info();
+    if (argc == 2 && std::string_view(argv[1]) == "--manage") return registry::manage();
+    std::vector<std::string> config;
+    std::vector<char*> args;
+    if (argc == 2 && std::string_view(argv[1]) == "--gateway") {
+      config = registry::config();
+      struct stat st{};
+      require(!lstat("server.key", &st) && S_ISREG(st.st_mode) && !st.st_uid &&
+              !(st.st_mode & 0077), "server key permissions");
+      registry::managed = true;
+      config[0] = config[0] == "exit" ? "--exit" : "--pool";
+      config.insert(config.begin() + 2, "41202");
+      args.push_back(argv[0]);
+      for (auto& arg : config) args.push_back(arg.data());
+      argc = int(args.size());
+      argv = args.data();
+      unsetenv("FW_DUAL_STACK");
+      const auto* disposable = std::getenv("FORTIS_DISPOSABLE_LAB");
+      if (!disposable || std::strcmp(disposable, "yes")) unsetenv("FORTIS_DOCKER_RX_OFFLOAD");
+    }
     auto lab = std::getenv("FORTIS_DISPOSABLE_LAB");
     const bool internet = argc >= 5 && !std::strcmp(argv[1], "--exit");
     const bool pooled = internet || (argc >= 5 && !std::strcmp(argv[1], "--pool"));
-    require(lab && !std::strcmp(lab, "yes") && (pooled || argc == 4),
+    require(registry::managed || (lab && !std::strcmp(lab, "yes") && (pooled || argc == 4)),
             "lab only: fortiswired [--pool|--exit] LOCAL BASE_PORT CLIENT_IP ...");
     if (pooled) { --argc; ++argv; }
     auto count = unsigned(argc - 3);
@@ -267,19 +337,24 @@ int main(int argc, char** argv) {
     for (unsigned i = 0; i < count; ++i) {
       auto& device = devices[i];
       device.internet = internet;
-      device.allowed = address(argv[i + 3], "1").sin_addr;
-      require(local.sin_addr.s_addr != device.allowed.s_addr, "distinct endpoints");
+      require(registry::managed || (!std::strchr(argv[i + 3], ',') && std::strcmp(argv[i + 3], "roam")), "single lab peer required");
+      device.allowed = PeerSources::parse(argv[i + 3], local.sin_addr);
       device.local = local;
       device.local.sin_port = htons(base + i);
-      if (pooled) {
+      if (pooled && !registry::managed) {
         device.pin.emplace(("client-" + std::to_string(i + 1) + ".pem").c_str());
         for (unsigned j = 0; j < i; ++j)
           require(!device.pin->same_pin(*devices[j].pin), "duplicate client certificate");
       }
       listen_on(*device.udp, device.local);
     }
+#ifdef FW_AEGIS_LONDON
+    // One test lease, distinct from the existing gateway slots 1 through 8.
+    service(devices.front(), 10);
+    return 0;
+#endif
     const char* shared = std::getenv("FW_SHARED_GATEWAY");
-    if (pooled && shared && !std::strcmp(shared, "yes")) shared_gateway(devices);
+    if (registry::managed || (pooled && shared && !std::strcmp(shared, "yes"))) shared_gateway(devices);
     else if (pooled) pool(devices);
     else service(devices.front(), 0);
   } catch (const std::exception& error) {

@@ -48,9 +48,11 @@ inline GcmHardware detect_gcm_hardware() {
 
 // Fixed AES profiles are for comparative tests. The packaged workers use
 // device_suites(). A restricted endpoint offers only ChaCha, in either role.
-enum class Suite { aes128, aes256, chacha, aes_preferred };
+// Preserve the distinction between forced ChaCha and automatic selection on
+// CPUs with AES rounds but no fast GHASH. Both use identical DTLS suites.
+enum class Suite { aes128, aes256, chacha, aes_preferred, automatic_chacha };
 inline constexpr Suite device_suites(GcmHardware hardware) {
-  return hardware.accelerated() ? Suite::aes_preferred : Suite::chacha;
+  return hardware.accelerated() ? Suite::aes_preferred : Suite::automatic_chacha;
 }
 inline Suite device_suites() { return device_suites(detect_gcm_hardware()); }
 
@@ -58,6 +60,7 @@ inline constexpr const char* name(Suite s) {
   switch (s) {
     case Suite::aes128: return "ECDHE-ECDSA-AES128-GCM-SHA256";
     case Suite::aes256: return "ECDHE-ECDSA-AES256-GCM-SHA384";
+    case Suite::automatic_chacha:
     case Suite::chacha: return "ECDHE-ECDSA-CHACHA20-POLY1305";
     case Suite::aes_preferred: return "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305";
   }

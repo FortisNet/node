@@ -11,7 +11,14 @@ docker exec "$b" sh -ec '
 ' sh "$server" "$client" "$second"
 docker exec -i "$b" sh -ec 'cat > client-2.pem' <"$tmp/alternate.pem"
 install_role "$c" client fortis-link
+if test "${FW_MANAGED_TEST:-0}" = 1; then
+  . ./point/managed-test.sh
+fi
 start_pool() {
+  if test "${FW_MANAGED_TEST:-0}" = 1; then
+    docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; unset FORTIS_DISPOSABLE_LAB; exec ./fortiswired --gateway 2>daemon.log'
+    return
+  fi
   docker exec -d "$b" sh -ec 'echo $$ > daemon.pid; exec ./fortiswired --pool "$1" 41202 "$2" "$3" 2>daemon.log' sh "$server" "$client" "$second"
 }
 start_pool
@@ -97,6 +104,11 @@ fi
 exercise "$c" 192.0.2.3
 probe "$a"
 probe "$c"
+if test "${FW_ROAM_TEST:-0}" != 0; then
+  test "${FW_MANAGED_TEST:-0}" = 1
+  check_roaming
+  exit 0
+fi
 if test "${FW_SAMPLE_POOL:-0}" = 1; then
   docker exec "$b" python3 -B /point/pool_sample.py
   probe "$a"
@@ -136,11 +148,19 @@ docker exec "$a" rm -f active closed
 docker exec -d "$a" python3 -B /point/linux_check.py loss
 await_file "$a" active
 exercise "$c" 192.0.2.3
-docker exec "$b" touch revoked-1
+if test "${FW_MANAGED_TEST:-0}" = 1; then
+  change_pin revoke 1 client
+else
+  docker exec "$b" touch revoked-1
+fi
 await_file "$a" closed
 docker exec "$b" test ! -e /sys/class/net/fwpoint0
 docker exec "$a" python3 -B /point/pool_check.py reject
 probe "$c"
+if test "${FW_MANAGED_TEST:-0}" = 1; then
+  check_managed
+  exit 0
+fi
 docker exec "$b" rm revoked-1
 finish "$c"
 open_pair() {

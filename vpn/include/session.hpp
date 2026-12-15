@@ -1,5 +1,11 @@
 #pragma once
 #include "loopback.hpp"
+#if defined(FW_REQUIRE_AEGIS) && !defined(FW_AEGIS_LOOPBACK) && !defined(FW_AEGIS_LONDON)
+#error "Required AEGIS is limited to the isolated test target"
+#endif
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#include "aegis_lab.hpp"
+#endif
 #include "cipher_policy.hpp"
 #include "fortiswire.hpp"
 #include "record.hpp"
@@ -52,6 +58,11 @@ class Credentials {
       require(aes && chacha, "incomplete DTLS cipher policy");
       SSL_CTX_set_options(ctx, SSL_OP_CIPHER_SERVER_PREFERENCE);
     }
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+    const auto hw = detect_gcm_hardware();
+    if (experimental::should_offer(suite, hw, experimental::hardware_available()))
+      experimental::configure(ctx);
+#endif
     // Local write cap only. Keep the full receive path for oversize rejection.
     if (mode == BufferMode::compact) require(SSL_CTX_set_max_send_fragment(ctx, 1500) == 1, "send fragment");
     verify_peers(ctx, role, ca, supplied);
@@ -60,6 +71,7 @@ class Credentials {
   fortiswire::Profile profile() const { return profile_; }
   Suite policy() const { return policy_; }
   BufferMode mode() const { return mode_; }
+  void configure_listener(void (*configure)(SSL_CTX*)) { configure(ctx_.get()); }
   SSL* create() const { return SSL_new(ctx_.get()); }
 };
 
@@ -81,6 +93,11 @@ class PeerCertificate {
     cert_.reset(PEM_read_bio_X509(file.get(), nullptr, nullptr, nullptr));
     require(bool(cert_), "peer certificate");
   }
+  const X509* certificate() const { return cert_.get(); }
+  bool current() const {
+    return cert_ && X509_cmp_current_time(X509_get0_notBefore(cert_.get())) < 0 &&
+           X509_cmp_current_time(X509_get0_notAfter(cert_.get())) > 0;
+  }
   bool same_pin(const PeerCertificate& other) const { return matches(other.cert_.get()); }
   bool matches(const X509* cert) const { return cert && cert_ && X509_cmp(cert_.get(), cert) == 0; }
 };
@@ -96,6 +113,9 @@ class Endpoint {
   Suite policy_;
   BufferMode mode_;
   fortiswire::Profile profile_;
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+  std::unique_ptr<experimental::Records> records_;
+#endif
   bool retired_ = false;
   bool selected_ = false;
   bool retry(int result) {
@@ -107,18 +127,41 @@ class Endpoint {
 
  public:
   static constexpr Carrier carrier = Carrier::datagram;
-  Endpoint(const Credentials& credentials, const Socket& socket, bool server)
-      : ssl_(credentials.create(), SSL_free), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
+  using Handle = std::unique_ptr<SSL, decltype(&SSL_free)>;
+  Endpoint(const Credentials& credentials, const Socket& socket, bool server,
+           Handle listener = {nullptr, SSL_free})
+      : ssl_(listener ? std::move(listener) : Handle(credentials.create(), SSL_free)), policy_(credentials.policy()), mode_(credentials.mode()), profile_(credentials.profile()) {
+#ifdef FW_AEGIS_LONDON
+    // The disposable test client and server are bound to a single public endpoint.
+    sockaddr_in london{};
+    socklen_t length = sizeof london;
+    auto* sa = reinterpret_cast<sockaddr*>(&london);
+    require((server ? getsockname(socket.fd(), sa, &length) : getpeername(socket.fd(), sa, &length)) == 0 &&
+            length == sizeof london && london.sin_family == AF_INET && london.sin_port == htons(41212) &&
+            london.sin_addr.s_addr == inet_addr("138.68.172.190") && profile_ == fortiswire::Profile::internet,
+            "unexpected AEGIS staging endpoint");
+#elif defined(FW_AEGIS_LOOPBACK)
+    // Fail closed before sending a ClientHello on any externally routed socket.
+    (void)Socket::from_local(socket.fd());
+#endif
     auto* ssl = ssl_.get();
     sockaddr_in addr{};
     socklen_t len = sizeof(addr);
     require(ssl && getpeername(socket.fd(), reinterpret_cast<sockaddr*>(&addr), &len) == 0, "peer");
-    BIO* bio = BIO_new_dgram(socket.fd(), BIO_NOCLOSE);
-    require(bio, "BIO");
-    SSL_set_bio(ssl, bio, bio);
+    // Preserve the verified ClientHello buffered by DTLSv1_listen.
+    BIO* bio = SSL_get_rbio(ssl);
+    const bool accepted = bio != nullptr;
+    if (accepted) {
+      require(server && SSL_get_fd(ssl) == socket.fd(), "listener socket");
+    } else {
+      bio = BIO_new_dgram(socket.fd(), BIO_NOCLOSE);
+      require(bio, "BIO");
+      SSL_set_bio(ssl, bio, bio);
+    }
     require(BIO_ctrl_set_connected(bio, &addr) > 0 && DTLS_set_link_mtu(ssl, 1500) > 0 &&
                 SSL_set1_host(ssl, server ? "client.test" : "server.test") == 1,
             "peer binding");
+    if (accepted) return;
     if (server) SSL_set_accept_state(ssl);
     else SSL_set_connect_state(ssl);
   }
@@ -129,9 +172,17 @@ class Endpoint {
   std::string_view negotiated_suite() const {
     return ready() ? SSL_get_cipher_name(ssl_.get()) : std::string_view{};
   }
+  std::string_view data_suite() const {
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+    if (records_ && ready()) return experimental::data_cipher;
+#endif
+    return negotiated_suite();
+  }
   bool step() {
     if (!ssl_ || retired_) return false;
-    if (ready()) return true;
+    // Only a fresh handshake may create a new packet counter or replay window.
+    if (selected_) return ready();
+    if (!lifetime_.valid(Time::now())) { retired_ = true; return false; }
     ERR_clear_error();
     int n = SSL_do_handshake(ssl_.get());
     if (n != 1) return retry(n);
@@ -140,6 +191,21 @@ class Endpoint {
       retired_ = true;
       return false;
     }
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+#ifdef FW_REQUIRE_AEGIS
+    if (!experimental::selected(ssl_.get())) {
+      retired_ = true;
+      return false;
+    }
+#endif
+    if (experimental::selected(ssl_.get())) {
+      records_ = std::make_unique<experimental::Records>();
+      if (!records_->start(ssl_.get(), profile_)) {
+        retired_ = true;
+        return false;
+      }
+    }
+#endif
     selected_ = true;
     // One attempt on admission, never per packet. OpenSSL retains pending buffers.
 #if OPENSSL_VERSION_NUMBER >= 0x30500000L
@@ -167,6 +233,13 @@ class Endpoint {
   bool write(Bytes plain) {
     if (plain.empty() || plain.size() > capacity()) return false;
     ERR_clear_error();
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+    if (records_) {
+      if (!records_->write(SSL_get_fd(ssl_.get()), plain)) { retired_ = true; return false; }
+      --lifetime_.remaining;
+      return true;
+    }
+#endif
     int n = SSL_write(ssl_.get(), plain.data(), int(plain.size()));
     // Never retry with a different buffer after an incomplete DTLS write.
     if (n != int(plain.size())) {
@@ -180,6 +253,23 @@ class Endpoint {
   Bytes read(std::span<Byte, 16384> scratch) {
     if (!ready()) return {};
     ERR_clear_error();
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+    if (records_) {
+      const int fd = SSL_get_fd(ssl_.get());
+      // Once the peer has sent an authenticated application record, its
+      // handshake is complete. Avoid an extra syscall on every later packet.
+      if (records_->received()) return records_->read(fd, scratch);
+      Byte first;
+      if (recv(fd, &first, 1, MSG_PEEK) != 1 || first == experimental::Records::marker)
+        return records_->read(fd, scratch);
+      // Leave retransmitted handshake flights to OpenSSL. Never accept
+      // DTLS application data once both peers selected AEGIS.
+      int result = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
+      if (result <= 0) retry(result);
+      else retired_ = true;
+      return {};
+    }
+#endif
     int n = SSL_read(ssl_.get(), scratch.data(), int(scratch.size()));
     if (n <= 0) {
       retry(n);
@@ -196,7 +286,7 @@ class Endpoint {
     return authorized_peer(expected) && SSL_is_server(ssl_.get());
   }
   bool same_association(const Endpoint& next) const {
-    if (!ready() || !next.ready() || profile_ != next.profile_) return false;
+    if (!ready() || !next.ready() || profile_ != next.profile_ || data_suite() != next.data_suite()) return false;
     auto* a = ssl_.get();
     auto* b = next.ssl_.get();
     auto same = [](const X509* x, const X509* y) { return x && y && X509_cmp(x, y) == 0; };

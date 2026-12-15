@@ -41,6 +41,8 @@ struct Rights {
   }
 };
 
+#include "roaming.hpp"
+
 struct Association {
   Socket socket;
   Endpoint ep;
@@ -50,8 +52,9 @@ struct Association {
   unsigned steps = 0;
   const bool dual;
 
-  Association(Socket&& sock, const Credentials& keys, unsigned slot)
-      : socket(std::move(sock)), ep(keys, socket, true), assignment(true, slot),
+  Association(Socket&& sock, const Credentials& keys, unsigned slot,
+              Endpoint::Handle listener = {nullptr, SSL_free})
+      : socket(std::move(sock)), ep(keys, socket, true, std::move(listener)), assignment(true, slot),
         dual(keys.profile() == fortiswire::Profile::dual) {}
 
   void control(Time::time_point now, bool close = false) {
@@ -144,6 +147,7 @@ struct Association {
 };
 
 struct GatewaySlot {
+  std::optional<RoamingCookie> cookie;
   std::unique_ptr<Association> current, candidate;
   std::unique_ptr<File> tun;
   Time::time_point earliest{};
@@ -208,10 +212,17 @@ struct GatewaySlot {
           current->transmit(tun->fd, buf, d.internet, finish, f[1].revents ? 1 : 4);
       } catch (const std::exception&) { retire(); }
     }
-    if (!pending && !candidate && (f[0].revents & POLLIN) && select_peer(*d.udp, d.allowed)) {
-      candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1);
-      d.udp.reset();
-      earliest = Time::now() + 250ms;
+    if (!pending && !candidate && (f[0].revents & POLLIN)) {
+      Endpoint::Handle hello(nullptr, SSL_free);
+      if (cookie) {
+        earliest = Time::now() + 25ms;
+        hello = cookie->listen(*d.udp, keys, d.local);
+      }
+      if (hello || (!cookie && select_peer(*d.udp, d.allowed))) {
+        candidate = std::make_unique<Association>(std::move(*d.udp), keys, i + 1, std::move(hello));
+        d.udp.reset();
+        earliest = Time::now() + 250ms;
+      }
     }
     if (pending) {
       if (candidate && Time::now() >= deadline) {
@@ -246,14 +257,43 @@ struct GatewaySlot {
   }
 };
 
-void dispatch(std::vector<Device>& devices, int channel) {
+// Refresh permissions even when there is no traffic. Retire both the
+// established flow and any renewal before installing a different pin.
+void refresh_pin(Device& device, GatewaySlot& slot, unsigned i) {
+  auto id = registry::active(i);
+  if (id != registry::loaded[i]) {
+    slot.candidate.reset();
+    slot.retire();
+    device.pin.reset();
+    if (!id.empty()) {
+      device.pin.emplace(("pin-" + id + ".pem").c_str());
+      require(registry::fingerprint(device.pin->certificate()) == id, "stored pin digest");
+    }
+    registry::loaded[i] = id;
+  }
+  slot.enabled = device.pin && device.pin->current();
+}
+
+void dispatch(std::vector<Device>& devices, int channel, pid_t parent) {
   const bool internet = devices.front().internet;
+  if (!registry::managed) restrict_worker(devices.front().udp->fd());
   Credentials keys("server", device_suites(), BufferMode::compact,
                    internet && dual_stack() ? fortiswire::Profile::dual :
                    internet ? fortiswire::Profile::internet : fortiswire::Profile::pool);
+  if (registry::managed) {
+    // Load the server key before giving up filesystem and network privileges.
+    require(!setgroups(0, nullptr) && !setgid(65533) && !setuid(65533) &&
+            !prctl(PR_SET_PDEATHSIG, SIGKILL) && getppid() == parent, "gateway identity");
+    restrict_worker(devices.front().udp->fd());
+  }
   const char* offload = std::getenv("FORTIS_DOCKER_RX_OFFLOAD");
   const bool finish = offload && !std::strcmp(offload, "yes");
   std::vector<GatewaySlot> slots(devices.size());
+  if (registry::managed) {
+    keys.configure_listener(RoamingCookie::configure);
+    for (size_t i = 0; i < devices.size(); ++i)
+      if (devices[i].allowed.roaming) slots[i].cookie.emplace();
+  }
   std::vector<pollfd> fds(4 * slots.size() + 1);
   fds.back() = {channel, POLLIN, 0};
   alignas(16) Scratch scratch{};
@@ -261,7 +301,10 @@ void dispatch(std::vector<Device>& devices, int channel) {
   while (!stopping) {
     auto now = Time::now();
     if (now >= check) {
-      for (unsigned i = 0; i < slots.size(); ++i) slots[i].enabled = admitted(i);
+      for (unsigned i = 0; i < slots.size(); ++i) {
+        if (registry::managed) refresh_pin(devices[i], slots[i], i);
+        else slots[i].enabled = admitted(i);
+      }
       check = now + 200ms;
     }
     auto until = check;
@@ -273,6 +316,7 @@ void dispatch(std::vector<Device>& devices, int channel) {
       f[1] = {s.current ? s.current->socket.fd() : -1, POLLIN, 0};
       f[2] = {s.tun ? s.tun->fd : -1, POLLIN, 0};
       f[3] = {s.candidate && !s.pending ? s.candidate->socket.fd() : -1, POLLIN, 0};
+      if (sock && s.earliest > now) until = std::min(until, s.earliest);
       if (s.current) until = std::min(until, s.current->wake);
       if (s.candidate) until = std::min(until, s.pending ? s.deadline : s.candidate->wake);
       if (!s.enabled && (s.current || s.candidate)) until = now;
@@ -307,8 +351,7 @@ void shared_gateway(std::vector<Device>& devices) {
     supervisor.reset();
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
     try {
-      restrict_worker(devices.front().udp->fd());
-      dispatch(devices, worker.fd);
+      dispatch(devices, worker.fd, parent);
       _exit(0);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "Gateway stopped (%s)\n", e.what());
