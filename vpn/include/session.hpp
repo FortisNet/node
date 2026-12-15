@@ -172,6 +172,14 @@ class Endpoint {
   std::string_view negotiated_suite() const {
     return ready() ? SSL_get_cipher_name(ssl_.get()) : std::string_view{};
   }
+  // Direct records use send/recv on the socket, bypassing the DTLS BIO.
+  bool uses_datagram_bio() const {
+#if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
+    return !records_;
+#else
+    return true;
+#endif
+  }
   std::string_view data_suite() const {
 #if defined(FW_AEGIS_LOOPBACK) || defined(FW_AEGIS_LONDON)
     if (records_ && ready()) return experimental::data_cipher;

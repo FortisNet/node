@@ -18,6 +18,22 @@ long long loopback_bytes() {
   return bytes;
 }
 
+// Outside timed sections. Distinguish executable cache from working memory.
+void memory_sample(const char* mode, int trial, const char* phase, int size, int width) {
+  if (!std::getenv("FW_MEMORY_REPORT")) return;
+  std::ifstream counters("/sys/fs/cgroup/memory.stat");
+  std::string key;
+  long long bytes, anon = -1, file = -1, kernel = -1;
+  while (counters >> key >> bytes) {
+    if (key == "anon") anon = bytes;
+    if (key == "file") file = bytes;
+    if (key == "kernel") kernel = bytes;
+  }
+  require(anon >= 0 && file >= 0 && kernel >= 0, "missing memory breakdown");
+  std::fprintf(stderr, "memory,%s,%d,%s,%d,%d,%lld,%lld,%lld\n",
+               mode, trial, phase, size, width, anon, file, kernel);
+}
+
 struct Usage {
   long long busy_ticks, memory, available, rss;
   static Usage read() {
@@ -184,6 +200,7 @@ void run_case(const char* label, int trial, const Usage& base, double noise, Gen
          process / seconds, q(500), q(950), q(990), base.memory, after.memory, base.available, after.available,
          base.rss, after.rss, tx);
   fflush(stdout);
+  memory_sample(label, trial, kind, size, width);
 }
 }  // namespace
 
@@ -202,6 +219,7 @@ int main(int argc, char** argv) {
   auto base = Usage::read();
   double noise =
       (base.busy_ticks - initial.busy_ticks) / double(ticks) / std::chrono::duration<double>(Time::now() - t).count();
+  memory_sample(argv[1], trial, "base", 0, 0);
   std::unique_ptr<Tunnel> tunnel;
   std::unique_ptr<Tun> left, right;
   std::unique_ptr<Group> active;

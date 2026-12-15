@@ -67,7 +67,10 @@ void run(bool server, Processing policy) {
   auto ep = std::make_unique<Endpoint>(credentials, socket, server);
   handshake(*ep, socket.fd());
   require(ep->authorized_peer(expected), "peer certificate mismatch");
-  auto io = segments ? SegmentedIo::attach(*ep) : nullptr;
+  // GRO needs the BIO to split aggregate datagrams. Direct record reads
+  // must keep packet boundaries and never need the GSO/GRO staging buffers.
+  const bool via_bio = ep->uses_datagram_bio();
+  auto io = segments && via_bio ? SegmentedIo::attach(*ep) : nullptr;
   Worker<Endpoint> worker(server ? 2 : 1, 1);
   auto route = server ? Route{client_path.destination, client_path.source} : client_path;
   auto deadline = Time::now() + std::chrono::minutes(4);
@@ -148,7 +151,7 @@ void run(bool server, Processing policy) {
       if (batch) receive.observe(records);
       if (automatic) {
         rx.observe(shape);
-        if (rx.mode() == Mode::performance) {
+        if (via_bio && rx.mode() == Mode::performance) {
           accelerate();
           io->enable_gro();
         }
@@ -171,9 +174,9 @@ void run(bool server, Processing policy) {
       }
       if (batch) transmit.observe(count);
       auto ready = std::span(pending).first(count);
-      bool group = segments && count > 1;
+      bool group = via_bio && segments && count > 1;
       if (automatic) {
-        group = tx.observe(shape);
+        group = tx.observe(shape) && via_bio;
         if (group) accelerate();
       }
       group = group && io->begin();

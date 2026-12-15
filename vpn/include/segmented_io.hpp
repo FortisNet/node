@@ -187,6 +187,7 @@ class SegmentedIo {
   static Owner attach(Endpoint& endpoint, Sender sender = ::sendmsg, bool allow_gro = true) {
     auto* ssl = endpoint.ssl_.get();
     require(endpoint.ready() && sender, "authenticated endpoint required");
+    require(endpoint.uses_datagram_bio(), "direct records cannot use UDP segmentation");
     auto* base = SSL_get_rbio(ssl);
     require(base && base == SSL_get_wbio(ssl) && BIO_method_type(base) == BIO_TYPE_DGRAM, "datagram BIO required");
     Owner io(new SegmentedIo(SSL_get_fd(ssl), sender));

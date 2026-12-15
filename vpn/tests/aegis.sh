@@ -19,3 +19,9 @@ for target in transport aegis required; do
     $(pkg-config --cflags --libs openssl) -o "$target"
   "./$target"
 done
+# libsodium is a test dependency only. Explicit requests must fail if missing.
+if test "${FW_DIFFERENTIAL:-no}" = yes; then
+  c++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$root/include" -Isrc/src/include \
+    "$root/tests/aegis_differential.cpp" lib/libaegis.a $(pkg-config --cflags --libs libsodium) -o differential
+  ./differential
+fi

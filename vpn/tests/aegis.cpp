@@ -1,4 +1,7 @@
 #include "session.hpp"
+#ifdef __linux__
+#include "segmented_io.hpp"
+#endif
 #include <cstdio>
 #include <vector>
 
@@ -85,6 +88,26 @@ int main() {
     return 0;
   }
   require(pair.client.data_suite() == data_cipher && pair.server.data_suite() == data_cipher, "AEGIS default");
+  require(!pair.client.uses_datagram_bio() && !pair.server.uses_datagram_bio(),
+          "direct records bypass DTLS BIO");
+#ifdef __linux__
+  bool refused = false;
+  try { (void)SegmentedIo::attach(pair.client); }
+  catch (const std::runtime_error&) { refused = true; }
+  require(refused, "direct record socket must not enable GRO");
+#endif
+#ifdef FW_REQUIRE_AEGIS
+  // Lose the first ClientHello on the disposable link. Only the DTLS timer
+  // can recover this handshake, and it must retain the required data suite.
+  Pair lost(client, server);
+  require(lost.client.step() && lost.link.b.readable(500), "initial flight");
+  require(recv(lost.link.b.fd(), scratch.data(), scratch.size(), 0) > 0, "drop initial flight");
+  require(lost.establish() && lost.client.data_suite() == data_cipher &&
+          lost.server.data_suite() == data_cipher && lost.client.write(payload) &&
+          lost.link.b.readable(500) && std::ranges::equal(lost.server.read(scratch), payload),
+          "strict handshake after lost ClientHello");
+  puts("Strict AEGIS handshake recovered after initial flight loss");
+#endif
   auto deliver = [&](const Wire& raw, bool accept) {
     require(send(pair.link.a.fd(), raw.data(), raw.size(), 0) == ssize_t(raw.size()) &&
             pair.link.b.readable(500), "inject");
@@ -122,6 +145,20 @@ int main() {
           replacement.link.b.readable(500) && replacement.server.read(scratch).empty(), "key separation");
   require(replacement.client.write(payload) && replacement.link.b.readable(500) &&
           std::ranges::equal(replacement.server.read(scratch), payload), "fresh counter zero");
+#ifdef FW_REQUIRE_AEGIS
+  // Exercise the real budget end-to-end without changing counters or clocks.
+  Pair budget(client, server);
+  require(budget.establish() && budget.client.writes_left() == (1u << 20), "record budget");
+  for (uint32_t i = 0; i < (1u << 20); ++i) {
+    const auto value = htonl(i);
+    Bytes plain(reinterpret_cast<const Byte*>(&value), sizeof value);
+    require(budget.client.write(plain) && budget.link.b.readable(500) && std::ranges::equal(budget.server.read(scratch), plain),
+            "record delivery before budget");
+  }
+  require(!budget.client.writes_left() && !budget.client.ready() && !budget.client.step() &&
+          !budget.client.write(payload) && !budget.link.b.readable(1), "no record after budget");
+  puts("Strict AEGIS exhausted 1048576 records and stopped before reuse");
+#endif
   replacement.client.retire();
   require(!replacement.client.step() && !replacement.client.write(payload), "no retired endpoint reuse");
   puts("AEGIS-128L default, fallback, full MTU, direction, tamper, reorder, replay and rekey passed");
