@@ -1,3 +1,0 @@
-sessions=100 sent=100 delivered=100 setup_ms=77.41 exchange_ms=0.44 combined_peak_kib=18400
-sessions=1000 sent=1000 delivered=1000 setup_ms=768.81 exchange_ms=7.61 combined_peak_kib=111068
-sessions=10000 sent=10000 delivered=10000 setup_ms=7702.05 exchange_ms=83.39 combined_peak_kib=1038300

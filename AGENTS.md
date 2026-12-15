@@ -1,5 +1,5 @@
 # FortisWire tasks
 
-For FortisWire, VPN or tunnel work, start with the [agent guide](docs/FortisWire-agent-guide.md). It maps this repository to the sibling node-os and vpn checkouts, explains the trust boundaries and lists verification commands. Follow the [wire specification](docs/protocol/specification.md) and [qualification checklist](docs/security/fortiswire-qualification.md) for protocol changes.
+The VPN protocol, workers, Linux driver, tests and research paper live in [FortisNet/fortiswire](https://github.com/FortisNet/fortiswire). Read the [engineering guide](https://github.com/FortisNet/fortiswire/blob/main/docs/FortisWire-agent-guide.md) in the sibling fortiswire checkout. Node OS owns the service and image integration. The Flutter app lives in FortisNet/vpn.
 
-Identify the worker before making a performance claim. The supervised benchmark, shared session fixture and Android internet exit use different paths. Keep preview authorization out of live connections. Prior staging reports are evidence, not deployment approval.
+Keep VPN listeners and authentication out of the Node HTTP service. Run `python3 -B scripts/generate_api_docs.py --check` and `python3 -B tests/retired_routes_test.py` against a built Node when changing the HTTP routes.

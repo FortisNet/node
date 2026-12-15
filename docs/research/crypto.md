@@ -1,9 +1,0 @@
-# Cryptographic decision criteria
-
-[Implementation references](sources.md) · [GCM specification](https://csrc.nist.gov/pubs/sp/800/38/d/final) · [TLS and DTLS guidance](https://www.rfc-editor.org/rfc/rfc9325).
-
-Use a maintained record layer for the network. Isolated EVP tests compare AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305 with full tags. ARM AES/PMULL and x86 AES-NI/PCLMUL may favour AES. ChaCha is a candidate on CPUs without fast AES. Select by measurements and policy before handshake. Do not infer dispatch from CPU flags. OpenSSL EVP supports all three, provider selection and accelerated implementations. BoringSSL provides AEAD contexts with a different API, Botan offers C++ AEAD factories, libsodium requires checking AES256-GCM availability. These APIs alone do not implement peer authentication or replay policy.
-
-Intel IPsec MB uses job managers for independent buffers on x86. ISA-L Crypto exposes AES-GCM primitives. DPDK cryptodev enqueues operations with device-specific capabilities. Verify runtime algorithm, key/tag sizes, scatter support, queue depth, synchronous fallback and completion ordering before porting. No Intel hardware measured here. Avoid mixing providers inside one session or counting sequential EVP calls as hardware multi-buffer acceleration.
-
-AES-128 versus AES-256 changes the key search margin. Shorter tags raise forgery probability. Longer key lifetimes increase exposure and must respect suite limits. Removing padding leaks lengths. Reduced-round designs, auth-only, plaintext, replay bypass and unauthenticated modes are excluded from the tunnel. Raw sockets measure an I/O floor only. Keep production WireGuard separate, accelerated secure mode experimental, private research offline and lab benchmarks disposable. For fraction f accelerated by factor s the ideal speedup is 1 / (1 − f + f/s). At 20% crypto cost a 2× cipher improvement yields at most 1.11× overall.

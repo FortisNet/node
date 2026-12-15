@@ -1,5 +1,0 @@
-mode,processes,pss_1_kib,pss_2_kib,pss_3_kib,pss_4_kib,pss_5_kib,median_kib
-dedicated,5,7562,7562,7562,7562,7562,7562
-shared,2,7066,6963,7066,7066,7066,7066
-shared,2,7233,7245,7271,7271,7251,7251
-dedicated,5,7412,7412,7341,7412,7351,7412
