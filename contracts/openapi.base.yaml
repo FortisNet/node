@@ -170,7 +170,7 @@ paths:
         - name: image
           in: query
           description: The runtime image the program runs in.
-          schema: { type: string, default: python-v1 }
+          schema: { type: string, default: native-v1 }
         - name: access
           in: query
           description: Who may call the application.

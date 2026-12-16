@@ -177,7 +177,7 @@ The application authenticates nobody. It can trust `Fortis-Caller` because its s
 
 **What comes back.** An application's answer is untrusted. The node accepts a status from 200 to 599 and a body of at most 512 KiB, within ten seconds; anything else is `502`. It sends the type as one of twelve known types or as plain bytes, never in the application's own words. It passes on a `Location` only when it points into the same application, with the prefix put back. It passes on no other header: an application cannot set a cookie. Every answer carries `Content-Security-Policy: sandbox`, so that a page served by an application runs in an origin of its own in a browser and cannot act as the node's pages.
 
-**What an application gets.** One tier: 128 MiB of memory, 0.2 of a processor, no work disk, a program of at most 512 KiB, and the time left of the sandbox's paid time, at most an hour at a start. The image is `python-v1` unless the request names another.
+**What an application gets.** One tier: 128 MiB of memory, 0.2 of a processor, no work disk, a program of at most 512 KiB, and the time left of the sandbox's paid time, at most an hour at a start. The default approved image is `native-v1`. The sandbox launches the executable at `/bundle` directly. Supply a compatible executable and provision the image before migrating existing workloads.
 
 **Requests are answered by four worker threads**, not on the server's own: the broker and an application can take seconds. When all are busy the answer is `503 SANDBOX_BUSY`.
 
@@ -203,4 +203,4 @@ What is missing before this can be offered for money: payment in place of the gr
 
 `build/sandbox_service_test` covers what the sandbox service accepts as an application's answer, and how it names jobs.
 
-The tests that run real workloads against a broker and gVisor are in FortisNet Node OS. They include a user who rents two sandboxes from this node, uploads Python applications and calls them by URL.
+The tests that run real workloads against a broker and gVisor are in FortisNet Node OS. They include a user who rents two sandboxes from this node, uploads executable test applications and calls them by URL.

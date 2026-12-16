@@ -147,6 +147,7 @@ applications. [Sandbox setup and tests](https://github.com/FortisNet/node-os/blo
 | --- | --- |
 | **Build an integration** | [API paths and discovery](docs/api-paths.md) · [OpenAPI contract](openapi.native.yaml) · [Sandbox applications](docs/sandbox-control.md#calling-an-application) |
 | **Run a node** | [Configuration](docs/configuration.md) · [Local Node OS test](docs/manual-docker-test.md) · [Signed releases](docs/releasing-node.md) |
+| **[Service registration](service-registration/README.md)** | An enabled Node OS gateway signs its identity, versions, location, hardware and health with all three node keys for the [VPN directory](https://vpn.fortisnet.io/api/nodes). |
 | **[FortisWire](https://github.com/FortisNet/fortiswire)** | The dedicated repository contains the [protocol](https://github.com/FortisNet/fortiswire/blob/main/docs/FortisWire.md), [Linux driver](https://github.com/FortisNet/fortiswire/tree/main/kernel), [paper](https://github.com/FortisNet/fortiswire/blob/main/papers/FortisWire.pdf) and [performance comparison](https://github.com/FortisNet/fortiswire#performance). Node OS integrates the driver independently of the Node executable. |
 | **Work on the code** | [Architecture](docs/architecture.md) · [Verification](docs/verification.md) · [Contributing](CONTRIBUTING.md) |
 
