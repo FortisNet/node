@@ -1,0 +1,86 @@
+#include <cassert>
+#include <ctime>
+#include <fstream>
+#include <iostream>
+#include <thread>
+
+#include "registration.h"
+using namespace registration;
+static Facts SampleHost(int64_t now) {
+  return {
+      R"({"id":"lon-test-01","country":"GB","region":"England","city":"London"})",
+      "image=fortis-node-os\norchestrator=v0.9.0\nnode=0.0.1\n",
+      "version=0.0.10\n",
+      "paid-exit 138.68.172.190 roam roam roam roam roam roam roam roam",
+      "6.18.66",
+      R"({"checkedAt":)" + std::to_string(now - 1) +
+          R"(,"gateway":true,"forwarding":true,"dns":true,"exit":true,"availableSlots":2})",
+      {"amd64", "AMD EPYC", 2, 960, 24000},
+      true};
+}
+int main(int argc, char** argv) {
+  assert(Supported("0.9.0") && Supported("0.10.0") && Supported("1.0.0"));
+  for (auto v :
+       {"0.8.99", "0.9", "00.9.0", "0.9.0-rc", "0.9.0+test", "65536.0.0"})
+    assert(!Supported(v));
+  auto t = Cpu("cpu 1 2 3 4 5 6 7 8 9 10");
+  assert(t.total == 36 && t.idle == 9 && Load(t, {136, 85}) == 24 &&
+         !Load({}, t) && !Load(t, t));
+  string did = "did:fortis:pq2:" + string(128, 'a'), epoch(32, 'a');
+  auto f = SampleHost(100);
+  assert(Compose(f, did, epoch, 100, 24).ready &&
+         !Compose(f, did, epoch, 119, 24).ready);
+  for (int i = 0; i < 6; ++i) {
+    auto bad = f;
+    switch (i) {
+      case 0:
+        bad.driver = false;
+        break;
+      case 1:
+        bad.image = "image=fortis-node-os\norchestrator=0.8.9";
+        break;
+      case 2:
+        bad.manifest.clear();
+        break;
+      case 3:
+        bad.gateway = "private 138.68.172.190 roam";
+        break;
+      case 4:
+        bad.gateway = "paid-exit 10.1.1.1 roam";
+        break;
+      case 5:
+        bad.config = "{}";
+        break;
+    }
+    try {
+      Compose(bad, did, epoch, 100, 24);
+      assert(false);
+    } catch (const std::runtime_error&) {
+    }
+  }
+  for (
+      auto health :
+      {"", "{}",
+       R"({"checkedAt":100,"gateway":false,"forwarding":true,"dns":true,"exit":true,"availableSlots":2})",
+       R"({"checkedAt":100,"gateway":true,"forwarding":true,"dns":true,"exit":true,"availableSlots":9})"}) {
+    f.health = health;
+    assert(!Compose(f, did, epoch, 100, 24).ready);
+  }
+  if (argc == 2) {
+    string dir = argv[1], sock = dir + "/run/node.sock";
+    auto identity = Identify(sock);
+    std::ofstream(dir + "/identity", std::ios::binary)
+        .write(reinterpret_cast<const char*>(identity.bundle.data()),
+               identity.bundle.size());
+    auto now = std::time(nullptr);
+    f = SampleHost(now);
+    std::ofstream(dir + "/register")
+        << Sign(sock, Compose(f, identity.did, epoch, now, 24));
+    std::this_thread::sleep_until(
+        std::chrono::system_clock::from_time_t(now + 1));
+    f.health.clear();
+    std::ofstream(dir + "/withdraw")
+        << Sign(sock, Compose(f, identity.did, epoch, now + 1, 24));
+  }
+  std::cout << "Registration tests passed\n";
+}

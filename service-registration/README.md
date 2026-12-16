@@ -1,0 +1,127 @@
+# Signed service registration
+
+A Node OS host advertises an enabled service to a directory. The first profile
+is a managed FortisWire IPv4 internet exit. Node's HTTP application has no
+new listener, VPN credentials or private keys. Its companion runs under
+Node OS init. The directory publishes a node automatically after its first
+accepted healthy report. The account service still controls device access.
+
+## Trust and eligibility
+
+- An operator approves the DID, machine and three runtime public keys through
+  a separate authenticated channel. An arbitrary machine can generate its own
+  keys. Accepting keys from the registration request would let anyone publish
+  a VPN exit. A new identity or machine needs fresh approval.
+- [registration.h](registration.h) and the directory policy set `minimumVPNOS = "0.9.0"`.
+  The directory is authoritative. Numeric major, minor and patch components
+  are mandatory. Previews, build suffixes and leading zeroes fail. Update the
+  sender and [directory](https://github.com/FortisNet/vpn-page/tree/main/directory)
+  together, update floor tests and run the interoperability check before raising this value.
+- The sender checks the image orchestrator version in /etc/fortis-image, the
+  selected Node manifest, the gateway character device and a paid-exit
+  configuration. Even an eligible OS needs the FortisWire package, working
+  kernel driver, active exit and fresh monitoring. Hardware and version
+  information are signed host reports. A compromised host can misreport them.
+  The directory does not perform measured boot or hardware attestation.
+- The directory checks the approved public IPv4 against the POST source.
+  Caddy must overwrite X-Real-IP and exclusively control access to the Unix
+  socket. Gateways need matching IPv4 egress. A proxy, NAT or reserved IP
+  with a different outbound address requires separate qualification.
+- Only the compact service listing is sent to ordinary clients. Anyone can
+  explicitly request the public DID, host details and capacity over HTTPS
+  with the header `X-Fortis-Details: 1`. Keep confidential data out of location
+  fields. Machine serials, local addresses and keys are never listed.
+
+## Install and approve
+
+1. With sibling node and node-os checkouts, run `make all` and `make test`
+   here using C++23 and the Node OS build dependencies. Set NODE_OS and
+   BUILD to absolute paths for other layouts. For interoperability, run
+   `make fixture FIXTURE=/tmp/PRIVATE_DIRECTORY` with a fresh mode 0700
+   directory. Use the resulting public registration fixtures in the
+   [directory tests](https://github.com/FortisNet/vpn-page/tree/main/directory).
+   Keep the disposable key store local and delete it after the test.
+2. On Linux x86-64 run `make package OUT=/tmp/registration-package` with a new
+   destination. The output is unsigned. Have the offline release process
+   sign SHA256SUMS as SHA256SUMS.sig with the Node OS release key. Verify
+   the signature and record the manifest SHA-256 in reviewed release inputs.
+   Supply FORTIS_REGISTRATION_PACKAGE and FORTIS_REGISTRATION_MANIFEST_SHA256
+   to the Node OS direct VM image builder alongside the existing signed
+   FortisWire package and pin. The default image has no registration package.
+3. Provision a [managed gateway](https://github.com/FortisNet/node-os/blob/main/docs/fortiswire-managed-gateway.md)
+   including firewall, issuer, leases and a qualified public exit. Use
+   paid-exit in /var/lib/fortis/fortiswire/gateway.conf. Reserve UID/GID
+   10009 for the network child. Ensure working DNS, trusted HTTPS roots
+   and synchronized clocks. Configure independent exit and DNS monitoring
+   to feed [fortis-receipt](https://github.com/FortisNet/node-os/tree/main/tools/fortiswire/discovery)
+   frequently enough for the 20-second freshness limit. Never manufacture
+   a passing receipt just to get a listing.
+4. On the host run `/usr/libexec/fortis/fortis-register identity` as root.
+   Confirm its DID against the node inventory. Transfer the two public
+   fields over verified management access. Add them to a directory.json
+   entry alongside the following example fields. Omit the legacy publicKey.
+
+   ```json
+   {"id":"lon-test-01","location":"London, UK","ipv4":"138.68.172.190","vpnReady":true}
+   ```
+
+   Use a unique id, IPv4 and DID. Location must match city and two-letter
+   country code. London, UK is also accepted for GB. Approve vpnReady only
+   after the issuer can allocate working slots on this gateway. Reload by
+   restarting the directory. See the [directory build instructions](https://github.com/FortisNet/vpn-page/blob/main/test-stack/README.md).
+5. Install /etc/fortis/registration.json as a root-owned regular file,
+   mode 0600, with operator-verified geography.
+
+   ```json
+   {"id":"lon-test-01","country":"GB","region":"England","city":"London"}
+   ```
+
+   With /etc/fortis/fortiswire.enabled present, init supervises both
+   gateway and agent. Check /var/log/fortis-registration.log for HTTP 204.
+   Confirm the public listing and test an authorized device, tunnel DNS
+   and public exit address separately. Listing alone grants no user access.
+6. To stop advertising, remove registration.json. To revoke approval remove
+   the directory entry and restart the directory. Revoke leases separately
+   for active clients. For rollback keep the previous verified image and
+   matching directory configuration. A directory restart clears all leases
+   for discovery only and rotates the challenge.
+
+## Wire contract
+
+GET /api/nodes returns a per-process random 128-bit X-Fortis-Directory-Epoch
+in lower-case hex. The C++23 agent requests only this value with X-Fortis-Challenge set to 1. Cache it until a 403. Every ten seconds the agent submits
+a compact JSON envelope to https://vpn.fortisnet.io/api/nodes/register
+with Content-Type application/vnd.fortis.service+json. The body limit is
+10,240 bytes. The canonical record uses the field order in [record.cpp](record.cpp),
+default escaping and no final newline. Both implementations reject invalid
+profile fields. The receiver re-encodes the envelope and requires byte
+equality to exclude unknown fields, repeated names and alternate encodings.
+
+The common record includes version, audience, epoch, id, ipv4, issuedAt,
+node, cpuPercent and service. Node includes DID, OS and Node releases,
+kernel, geography, architecture, CPU model, logical CPUs, RAM and state
+filesystem capacity in MiB. The VPN profile supplies FortisWire, first UDP
+port 41202, 1–32 slots, free slots, check time and readiness. Slot assignment
+remains private. To add another service, define its own audience, eligibility
+rules, health evidence, permission and client rendering before accepting the
+new type. Unknown profiles fail closed.
+
+The proof is standard Base64 of three length-prefixed keyd stamped signatures
+over the same record under service.registration.v1, in ML-DSA-87, SQIsign-V,
+secp256k1 order. Lengths are unsigned big-endian 16-bit bytes. The pinned
+identity uses the same framing for the DID manifest, machine statement and
+three public keys. The verifier checks the manifest DID, root-signed machine
+statement, account key, machine stamps, increasing sequences, signing times
+within ten seconds after issue and all signatures. The PQ runtime keys are
+pinned separately from the manifest roots. A directory restart invalidates
+old proofs. Each accepted issuedAt must strictly advance for that node.
+
+The directory allows up to five seconds of positive clock skew and hides
+future reports until their time. Health and issue ages must be below 20
+seconds. Loss of health triggers a signed withdrawal. A stopped host expires
+without further traffic. A healthy full node reports zero free slots.
+Verification runs outside the listing lock with two concurrent helpers and
+a two-second timeout. HTTP 400 indicates malformed or ineligible data, 403
+indicates rejected approval, freshness or proof, 503 indicates verifier
+saturation and 204 confirms acceptance. Monitor signing-log disk usage.
+At ten-second intervals a continuously healthy host signs 25,920 times per day.

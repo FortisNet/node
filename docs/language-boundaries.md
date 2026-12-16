@@ -16,6 +16,10 @@ browser-side CSS and JavaScript for search, charts, pagination and refresh.
 The API reference HTML is generated at build time from the project's YAML
 inputs (`contracts/`, `openapi.native.yaml`) and compiled into the server.
 
+## Service registration
+
+The optional [host companion](../service-registration/README.md) uses C++23 for host sampling, outbound HTTPS and the Node OS key client. The directory verifier is also C++23. Both ship separately from the Node HTTP executable.
+
 ## Generator inputs
 
 The repository owns its generator inputs: the network catalog, the redaction

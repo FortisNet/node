@@ -540,7 +540,7 @@ struct SandboxService::Impl {
     if (left < 1) return Refusal(410, "SANDBOX_EXPIRED");
     if (job.body.empty() || job.body.size() > kProgramBytes) return Refusal(400, "INVALID_PROGRAM");
     auto image = QueryValue(job.target.c_str(), "image", 48);
-    if (image.empty()) image = "python-v1";
+    if (image.empty()) image = "native-v1";
     auto access = QueryValue(job.target.c_str(), "access", 16);
     if (access.empty()) access = "public";
     if (!Name(image, 48) || (access != "public" && access != "owner"))
@@ -574,9 +574,8 @@ struct SandboxService::Impl {
     }
     // The smallest tier. The job's time limit is what is left of the sandbox's paid time.
     // The limit on processes counts gVisor's own threads too: 32 is too few for it to start.
-    const bool python = image.starts_with("python");
     const auto spec = "{\"schemaVersion\":2,\"id\":" + Quoted(name) + ",\"image\":" + Quoted(image) +
-                      ",\"args\":" + (python ? "[\"/usr/bin/python3\",\"/bundle\"]" : "[\"/bundle\"]") +
+                      ",\"args\":[\"/bundle\"]" +
                       ",\"cpuLimitMillicores\":200,\"memoryLimitMiB\":128,\"maxProcesses\":64,\"timeoutSeconds\":" +
                       std::to_string(std::min<int64_t>(left, 3600)) +
                       ",\"scratchLimitMiB\":16,\"outputLimitBytes\":65536,\"bundleSha256\":" + Quoted(hash) +
