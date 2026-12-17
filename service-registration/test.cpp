@@ -66,6 +66,15 @@ int main(int argc, char** argv) {
     f.health = health;
     assert(!Compose(f, did, epoch, 100, 24).ready);
   }
+  for (auto suffix :
+       {R"(,"probeRttMs":3})", R"(,"probeRttMs":501,"probeLost":0})",
+        R"(,"probeRttMs":40,"probeLost":3})",
+        R"(,"probeRttMs":500,"probeLost":4})"}) {
+    f = SampleHost(100);
+    f.health.pop_back();
+    f.health += suffix;
+    assert(!Compose(f, did, epoch, 100, 24).ready);
+  }
   if (argc == 2) {
     string dir = argv[1], sock = dir + "/run/node.sock";
     auto identity = Identify(sock);
@@ -75,6 +84,11 @@ int main(int argc, char** argv) {
     auto now = std::time(nullptr);
     f = SampleHost(now);
     std::ofstream(dir + "/register")
+        << Sign(sock, Compose(f, identity.did, epoch, now, 24));
+    f.health.pop_back();
+    f.health += R"(,"probeRttMs":21,"probeLost":0})";
+    assert(Compose(f, identity.did, epoch, now, 24).ready);
+    std::ofstream(dir + "/quality")
         << Sign(sock, Compose(f, identity.did, epoch, now, 24));
     std::this_thread::sleep_until(
         std::chrono::system_clock::from_time_t(now + 1));

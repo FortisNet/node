@@ -125,3 +125,12 @@ a two-second timeout. HTTP 400 indicates malformed or ineligible data, 403
 indicates rejected approval, freshness or proof, 503 indicates verifier
 saturation and 204 confirms acceptance. Monitor signing-log disk usage.
 At ten-second intervals a continuously healthy host signs 25,920 times per day.
+
+## Monitoring samples
+
+A ready health receipt can include probeRttMs and probeLost together.
+The monitor sends three DNS probes through the tunnel and reports a delay
+of 1–500 milliseconds and a loss count of 0–3. Total loss requires 500 ms.
+Both values are covered by the same registration signatures as readiness.
+Older receipts omit both values. The directory assigns the cost after
+verification. A node cannot supply its own ranking.
