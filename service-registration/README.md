@@ -18,8 +18,8 @@ accepted healthy report. The account service still controls device access.
   sender and [directory](https://github.com/FortisNet/vpn-page/tree/main/directory)
   together, update floor tests and run the interoperability check before raising this value.
 - The sender checks the image orchestrator version in /etc/fortis-image, the
-  selected Node manifest, the gateway character device and a paid-exit
-  configuration. Even an eligible OS needs the FortisWire package, working
+  selected Node manifest, the gateway character device and a managed
+  `paid-exit` or `token-exit` configuration. Even an eligible OS needs the FortisWire package, working
   kernel driver, active exit and fresh monitoring. Hardware and version
   information are signed host reports. A compromised host can misreport them.
   The directory does not perform measured boot or hardware attestation.
@@ -50,7 +50,9 @@ accepted healthy report. The account service still controls device access.
    FortisWire package and pin. The default image has no registration package.
 3. Provision a [managed gateway](https://github.com/FortisNet/node-os/blob/main/docs/fortiswire-managed-gateway.md)
    including firewall, issuer, leases and a qualified public exit. Use
-   paid-exit in /var/lib/fortis/fortiswire/gateway.conf. Reserve UID/GID
+   `paid-exit` in /var/lib/fortis/fortiswire/gateway.conf. Only use `token-exit`
+   in an isolated ticket-capable pool with compatible monitoring. The signed
+   report does not negotiate client ticket support. Reserve UID/GID
    10009 for the network child. Ensure working DNS, trusted HTTPS roots
    and synchronized clocks. Configure independent exit and DNS monitoring
    to feed [fortis-receipt](https://github.com/FortisNet/node-os/tree/main/tools/fortiswire/discovery)
@@ -134,3 +136,16 @@ of 1–500 milliseconds and a loss count of 0–3. Total loss requires 500 ms.
 Both values are covered by the same registration signatures as readiness.
 Older receipts omit both values. The directory assigns the cost after
 verification. A node cannot supply its own ranking.
+
+## Shared authentication
+
+Build with a sibling Node OS checkout containing the pinned FortisAuth sources.
+Run `make test` and `make all` in this directory. The registration agent checks
+the canonical FDM2 manifest before signing. The verifier uses FortisAuth
+`VerifyAll` with the directory's pinned identity, the registration label and the
+ten-second signing window. Keep the separate directory freshness and epoch
+checks. Signature verification alone cannot establish freshness across reports.
+
+Node OS owns key storage, signing sequences and socket access. Node's
+registration companion links the same public verification objects through
+`native/proof.mk`. Never accept the runtime keys from a registration payload.

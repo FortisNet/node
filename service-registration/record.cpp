@@ -176,7 +176,7 @@ Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now,
           Supported(os) && v && *v != Version{});
   std::istringstream gw(f.gateway);
   string mode, ip, peer;
-  Require((gw >> mode >> ip) && mode == "paid-exit" && Public(ip));
+  Require((gw >> mode >> ip) && (mode == "paid-exit" || mode == "token-exit") && Public(ip));
   int slots = 0;
   while (gw >> peer) ++slots;
   Require(slots > 0 && slots <= 32);

@@ -28,6 +28,9 @@ int main(int argc, char** argv) {
          !Load({}, t) && !Load(t, t));
   string did = "did:fortis:pq2:" + string(128, 'a'), epoch(32, 'a');
   auto f = SampleHost(100);
+  auto tokenHost = f;
+  tokenHost.gateway.replace(0, 9, "token-exit");
+  assert(Compose(tokenHost, did, epoch, 100, 24).ready);
   assert(Compose(f, did, epoch, 100, 24).ready &&
          !Compose(f, did, epoch, 119, 24).ready);
   for (int i = 0; i < 6; ++i) {
