@@ -1,3 +1,4 @@
+#include <fortisauth/auth.hpp>
 #include <array>
 #include <charconv>
 #include <iostream>
@@ -38,21 +39,19 @@ void VerifyRecord(View input, std::string_view did,
   Check(roots && DidOf(manifest) == did);
   const auto machine = VerifyStatement(Next(identity), roots->update_root, did);
   Check(machine.has_value());
-  uint64_t previous = 0;
-  for (const auto algorithm : kAlgorithms) {
-    const auto key = Next(identity);
-    Check(key.size() == SizesOf(algorithm).public_key);
-    if (algorithm == Algorithm::Secp256k1)
-      Check(Bytes(key.begin(), key.end()) == roots->account);
-    const auto proof = DecodeStamped(Next(signatures));
-    Check(
-        proof && proof->stamp.machine == machine->machine &&
-        proof->stamp.sequence > previous && proof->stamp.time >= issued &&
-        proof->stamp.time <= issued + 10 &&
-        Verify(algorithm, key, label, message, proof->stamp, proof->signature));
-    previous = proof->stamp.sequence;
-  }
-  Check(identity.empty() && signatures.empty());
+  // The caller pins the complete identity bundle. The machine statement
+  // authenticates the machine ID, not arbitrary runtime PQ keys.
+  auto take = [](View& frame) {
+    const auto bytes = Next(frame);
+    return Bytes(bytes.begin(), bytes.end());
+  };
+  const fortis::auth::Peer peer{std::string(did), machine->machine,
+                               take(identity), take(identity), take(identity)};
+  const fortis::auth::Proof proof{take(signatures), take(signatures),
+                                 take(signatures)};
+  Check(identity.empty() && signatures.empty() &&
+        peer.secp256k1 == roots->account &&
+        fortis::auth::VerifyAll(peer, label, message, proof, issued, issued + 10));
 }
 }  // namespace
 

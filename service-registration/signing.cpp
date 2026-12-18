@@ -1,3 +1,4 @@
+#include <fortisauth/auth.hpp>
 #include <mbedtls/base64.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -43,7 +44,7 @@ Identity Identify(string_view socket) {
   auto client = Connect(socket);
   auto info = client.Info();
   auto manifest = client.Manifest();
-  if (!info.ready || info.did != DidOf(manifest))
+  if (!info.ready || fortis::auth::Did(manifest) != info.did)
     throw std::runtime_error("invalid identity");
   Identity id{info.did, {}};
   Append(id.bundle, manifest);
