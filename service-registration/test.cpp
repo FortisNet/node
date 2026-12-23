@@ -69,8 +69,18 @@ int main(int argc, char** argv) {
     f.health = health;
     assert(!Compose(f, did, epoch, 100, 24).ready);
   }
+  for (auto suffix : {R"(,"connectedClients":0})",
+                      R"(,"probeRttMs":21,"probeLost":0,"connectedClients":3})"}) {
+    f = SampleHost(100);
+    f.health.pop_back();
+    f.health += suffix;
+    auto report = Compose(f, did, epoch, 100, 24);
+    assert(report.ready && report.message.contains(suffix));
+    assert(!Compose(f, did, epoch, 119, 24).message.contains("connectedClients"));
+  }
   for (auto suffix :
-       {R"(,"probeRttMs":3})", R"(,"probeRttMs":501,"probeLost":0})",
+       {R"(,"connectedClients":9})", R"(,"connectedClients":-1})",
+        R"(,"unknown":1})", R"(,"probeRttMs":3})", R"(,"probeRttMs":501,"probeLost":0})",
         R"(,"probeRttMs":40,"probeLost":3})",
         R"(,"probeRttMs":500,"probeLost":4})"}) {
     f = SampleHost(100);
@@ -89,7 +99,7 @@ int main(int argc, char** argv) {
     std::ofstream(dir + "/register")
         << Sign(sock, Compose(f, identity.did, epoch, now, 24));
     f.health.pop_back();
-    f.health += R"(,"probeRttMs":21,"probeLost":0})";
+    f.health += R"(,"probeRttMs":21,"probeLost":0,"connectedClients":3})";
     assert(Compose(f, identity.did, epoch, now, 24).ready);
     std::ofstream(dir + "/quality")
         << Sign(sock, Compose(f, identity.did, epoch, now, 24));
