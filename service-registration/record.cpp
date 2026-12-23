@@ -51,15 +51,20 @@ class Object {
   BoundedJsonToken tokens[32]{};
 
  public:
-  Object(string_view input, size_t fields, size_t optionalPair = 0) {
+  Object(string_view input, size_t fields, bool health = false) {
     BoundedJsonError error;
     Require(doc.Parse(reinterpret_cast<const unsigned char*>(input.data()),
                       input.size(), tokens, 32, &error) &&
-            (doc.token_count() == 1 + fields * 2 ||
-             doc.token_count() == 1 + (fields + optionalPair) * 2) &&
             tokens[doc.root()].type == BoundedJsonType::kObject);
+    if (health) {
+      if (has("probeRttMs")) fields += 2;
+      if (has("connectedClients")) ++fields;
+    }
+    Require(doc.token_count() == 1 + fields * 2);
   }
-  bool quality() const { return doc.token_count() == 17; }
+  bool has(const char* key) const {
+    return doc.token(doc.FindObjectValue(doc.root(), key)) != nullptr;
+  }
   string Text(const char* key) const {
     char out[128];
     size_t n = 0;
@@ -84,13 +89,15 @@ class Object {
   }
 };
 struct Health {
-  int64_t checked = 0, available = 0, latency = 0, lost = 0;
+  int64_t checked = 0, available = 0, latency = 0, lost = 0, connected = -1;
 };
 Health Evidence(string_view raw, int slots, int64_t now) {
   try {
-    Object o(raw, 6, 2);
+    Object o(raw, 6, true);
+    auto connected = o.has("connectedClients") ? o.Count("connectedClients") : -1;
+    Require(connected <= slots);
     int64_t latency = 0, lost = 0;
-    if (o.quality()) {
+    if (o.has("probeRttMs")) {
       latency = o.Count("probeRttMs");
       lost = o.Count("probeLost");
       Require(latency >= 1 && latency <= 500 && lost <= 3 &&
@@ -100,7 +107,7 @@ Health Evidence(string_view raw, int slots, int64_t now) {
     if (checked > now - 20 && checked <= now && available <= slots &&
         o.True("gateway") && o.True("forwarding") && o.True("dns") &&
         o.True("exit"))
-      return {checked, available, latency, lost};
+      return {checked, available, latency, lost, connected};
   } catch (const std::runtime_error&) {
   }
   return {};
@@ -208,6 +215,8 @@ Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now,
   if (health.latency)
     out << R"(,"probeRttMs":)" << health.latency << R"(,"probeLost":)"
         << health.lost;
+  if (health.connected >= 0)
+    out << R"(,"connectedClients":)" << health.connected;
   out << "}}";
   Require(out.view().size() <= 2048);
   return {out.str(), health.checked != 0};

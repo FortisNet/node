@@ -130,6 +130,12 @@ At ten-second intervals a continuously healthy host signs 25,920 times per day.
 
 ## Monitoring samples
 
+The optional integer `connectedClients` follows the probe fields in the
+signed service record. It counts live customer tunnel interfaces, including
+standbys. Zero is a valid reading. Omit it when unknown or stale. Reject a
+count outside zero through the configured slot count. Never derive it from
+`availableSlots`, which measures allocation capacity.
+
 A ready health receipt can include probeRttMs and probeLost together.
 The monitor sends three DNS probes through the tunnel and reports a delay
 of 1–500 milliseconds and a loss count of 0–3. Total loss requires 500 ms.
