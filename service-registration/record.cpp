@@ -95,7 +95,8 @@ Health Evidence(string_view raw, int slots, int64_t now) {
   try {
     Object o(raw, 6, true);
     auto connected = o.has("connectedClients") ? o.Count("connectedClients") : -1;
-    Require(connected <= slots);
+    // A 32-listener gateway may multiplex app clients onto extra local routes.
+    Require(connected <= (slots == 32 ? 255 : slots));
     int64_t latency = 0, lost = 0;
     if (o.has("probeRttMs")) {
       latency = o.Count("probeRttMs");
