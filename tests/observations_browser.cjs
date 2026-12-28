@@ -12,6 +12,7 @@ const { chromium } = require('playwright');
       await page.waitForSelector('article');
       await page.locator('summary').first().click();
       await page.getByText(/98.00% coverage/).waitFor();
+      await page.getByText(/Recording using elapsed time.*History expiry paused.*4 isolated samples/).waitFor();
       assert.equal(await page.getByRole('heading',{name:'Paid',exact:true}).count(),
         view==='vpn' && !process.argv[3] ? 1 : 0);
       assert.equal(await page.getByRole('heading',{name:'Signed checkpoint age seconds',exact:true}).count(),

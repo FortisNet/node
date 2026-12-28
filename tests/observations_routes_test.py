@@ -40,7 +40,7 @@ def main():
                 assert request(port, path, 'HEAD')[2] == b''
             health='/observations.json?health=1'
             assert json.loads(request(port,health)[2])==dict(version=0)
-            fixture=dict(version=1,time=int(time.time()),trusted=1,corrections=0,bytes=500000,budget=50000000,
+            fixture=dict(version=1,time=int(time.time()),trusted=0,holdover=1,isolated=4,expiryPaused=1,corrections=0,bytes=500000,budget=50000000,
                          pages=3,oldest=0,newest=0,missing=2,samples=98,errors=1,retried=1,pending=0,
                          discarded=0,recovered=0,dailyPageBytes=-1)
             (public/'recorder-health.json').write_text(json.dumps(fixture))

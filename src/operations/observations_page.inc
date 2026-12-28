@@ -22,7 +22,7 @@ output{font-size:12px;font-variant-numeric:tabular-nums}footer{padding:24px 0}#w
 <h1 id="heading"></h1>
 <details style="margin:14px 0"><summary style="cursor:pointer;color:var(--accent)">Recorder health</summary>
 <p id="recorder">Waiting for the recorder…</p>
-<small>Coverage and errors are since recorder start. History dates refer to five-minute rows. Page writes exclude checkpoints, retention and filesystem overhead.</small></details><div id="status" role="status">Loading host observations…</div>
+<small>Coverage is since recorder start. Retry and error counts can survive restarts. History dates refer to five-minute rows. Page writes exclude checkpoints, retention and filesystem overhead.</small></details><div id="status" role="status">Loading host observations…</div>
 <nav id="controls"><select id="step" aria-label="Sample interval"><option value="5">5 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="3600">1 hour</option><option value="86400">1 day</option></select><button id="older">← Older</button><button id="newer">Newer →</button><button id="pause">Pause</button></nav>
 <p id="warning"></p><div id="charts"></div>
 <footer>Times are UTC. 100 basis points (bp) equal 1%. Each card shows the last recorded interval and the highest value in view. Point to a chart or use the arrow keys. Gaps are unknown. Rates and gauges use sample averages. Events are totals per interval. CPU excludes wait and steal. NIC rates include management traffic. TCP and UDP counters refer to the host stack and do not inspect customer packets. Overlapping errors are not additive.</footer></main>
@@ -99,8 +99,9 @@ async function health(seq){
    const date=t=>t?new Date(t*1000).toISOString().slice(0,19).replace('T',' ')+' UTC':'—';
    const mb=n=>(n/1e6).toFixed(2)+' MB';
    const coverage=h.samples+h.missing?(100*h.samples/(h.samples+h.missing)).toFixed(2)+'%':'—';
-   const state=!h.trusted?'Waiting for stable time':Math.abs(Date.now()/1000-h.time)>120?'Delayed':'Clock synchronized';
-   text=[state+' · '+date(h.time),h.corrections+' clock corrections',
+   const state=h.holdover?'Recording using elapsed time':!h.trusted?'Uncertain clock · recording separately':Math.abs(Date.now()/1000-h.time)>120?'Delayed':'Clock synchronized';
+   text=[state+' · '+date(h.time),h.corrections+' clock corrections',h.expiryPaused?'History expiry paused':'Normal retention',
+    (h.isolated??0)+' isolated samples',
     mb(h.bytes)+' of '+mb(h.budget)+' · '+h.pages+' pages',
     date(h.oldest)+' to '+date(h.newest),coverage+' coverage · '+h.missing+' missing samples',
     h.errors+' errors · '+h.retried+' successful retries · '+h.pending+' pending · '+h.discarded+' discarded',
