@@ -88,6 +88,13 @@ int main(int argc, char** argv) {
     f.health += suffix;
     assert(!Compose(f, did, epoch, 100, 24).ready);
   }
+  for (int clients : {32, 64, 128, 255, 256}) {
+    auto expanded = tokenHost;
+    for (int i=8; i<32; ++i) expanded.gateway += " roam";
+    expanded.health.pop_back();
+    expanded.health += R"(,"connectedClients":)" + std::to_string(clients) + "}";
+    assert(Compose(expanded,did,epoch,100,24).ready == (clients < 256));
+  }
   if (argc == 2) {
     string dir = argv[1], sock = dir + "/run/node.sock";
     auto identity = Identify(sock);
