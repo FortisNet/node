@@ -135,6 +135,41 @@ bool ReadHostFile(const char* name, std::string* out, size_t limit) {
   }
   return true;
 }
+// Select a fixed file from the read-only OS mount. The URL never supplies
+// path components. Generation checks prevent old ring pages looking fresh.
+void HandleObservations(int client, const http::HttpRequest& request, bool head, void*) {
+  if (std::strcmp(request.path, "/observations.json") != 0) {
+    static constexpr char page[] =
+#include "observations_page.inc"
+        ;
+    Reply(client, head, 200, "text/html; charset=utf-8", page, sizeof(page) - 1);
+    return;
+  }
+  const auto query = http::query_string::Query::FromTarget(request.raw_target ? request.raw_target : request.path);
+  http::query_string::Component field;
+  uint64_t step = 5, age = 0;
+  const bool valid = query.Valid() && (!query.First("step", &field) || field.Unsigned(86400, &step)) &&
+                     (!query.First("page", &field) || field.Unsigned(365, &age));
+  uint64_t count = 0;
+  for (const auto& level :
+       std::array<std::array<uint64_t, 2>, 5>{{{5, 13}, {60, 25}, {300, 217}, {3600, 147}, {86400, 366}}})
+    if (step == level[0]) count = level[1];
+  if (!valid || age >= count) {
+    constexpr char invalid[] = R"({"error":"invalid_range"})";
+    Reply(client, head, 400, "application/json", invalid, sizeof(invalid) - 1);
+    return;
+  }
+  const auto now = time(nullptr);
+  const auto current = now > 0 ? static_cast<uint64_t>(now) / (120 * step) : 0;
+  const auto generation = current >= age ? current - age : 0;
+  auto name = "metrics-" + std::to_string(step) + "-" + std::to_string(generation % count) + ".json";
+  std::string data;
+  const auto prefix = "{\"version\":1,\"step\":" + std::to_string(step) +
+                      ",\"generation\":" + std::to_string(generation) + ",\"points\":[";
+  if (!CopyHostPage(name.c_str(), &data) || !data.starts_with(prefix)) data = prefix + "]}";
+  Reply(client, head, 200, "application/json", data.data(), data.size());
+}
+
 void HandleHealth(int client, const http::HttpRequest& request, bool head, void*) {
   const bool json = std::strcmp(request.path, "/health.json") == 0;
   std::string body;
@@ -222,7 +257,10 @@ bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory)
   std::memcpy(release_directory.data(), directory.data(), directory.size());
   release_directory[directory.size()] = '\0';
   cached_second = -1;
-  return router.Add("GET", "/releases", HandlePage) && router.Add("GET", "/releasesz", HandleSnapshot) &&
+  return router.Add("GET", "/dashboard/host", HandleObservations) &&
+         router.Add("GET", "/dashboard/vpn", HandleObservations) &&
+         router.Add("GET", "/observations.json", HandleObservations) &&
+         router.Add("GET", "/releases", HandlePage) && router.Add("GET", "/releasesz", HandleSnapshot) &&
          router.Add("GET", "/releasesz/history", HandleSnapshot) && router.Add("GET", "/health", HandleHealth) &&
          router.Add("GET", "/health.json", HandleHealth) && router.Add("GET", "/node.json", HandleNodeReport) &&
          router.Add("GET", "/firewall", HandleFirewall) && router.Add("GET", "/firewall.json", HandleFirewall) &&

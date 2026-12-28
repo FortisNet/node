@@ -155,3 +155,33 @@ checks. Signature verification alone cannot establish freshness across reports.
 Node OS owns key storage, signing sequences and socket access. Node's
 registration companion links the same public verification objects through
 `native/proof.mk`. Never accept the runtime keys from a registration payload.
+
+## Stage 3.10 optional host summary
+
+The agent reads at most 512 bytes from the trusted root-owned regular file
+`/run/fortis-observation`. It starts with a sampler timestamp, then 28 signed
+integers. Only the 28 integers become `service.hostMetrics`. The existing
+signature covers the field. The sender drops an absent, malformed, future,
+20-second-old or oversized extension. The complete message still has a
+2048-byte limit. During upgrades install the directory reader first.
+
+| Array positions | Values |
+|---|---|
+| 0 | Start of the immediately preceding closed UTC five-minute bucket |
+| 1–3 | Used RAM %, mean steal %, maximum steal % |
+| 4–7 | Mean RX and TX kbps, RX and TX packets per second |
+| 8–11 | RX drops, TX drops, TCP retransmissions, UDP input errors |
+| 12–13 | Last admission limit, peak connected tunnels |
+| 14–18 | Mean paid, free, dedicated, unknown and pending associations |
+| 19–21 | Sample count, distinct bursts, unanswered probes |
+| 22–23 | Mean monitor RTT in ms, peak CPU % |
+| 24–27 | UDP receive and send buffer errors, RX and TX interface errors |
+
+A missing value is -1. A missing field means no usable closed bucket.
+Zero is an observation. Burst and miss counts must be missing together or
+satisfy 0 ≤ misses ≤ 3 × bursts and bursts ≤ samples. A 10:07 registration
+can carry only the 10:00 bucket. Repeated registrations in the same period
+carry the same closed summary. The collector deduplicates by gateway and
+collection bucket. See [local data](../docs/observability.md) for the distinct
+high-resolution format. Never serialize a customer ID, internal worker PID,
+individual receipt, address, credential or raw input file in this extension.

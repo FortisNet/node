@@ -489,6 +489,54 @@ paths:
           description: No retained history page with this ID.
         '503':
           description: Corrupt, unreadable or oversized metadata.
+  /dashboard/host:
+    get:
+      tags: [System]
+      operationId: nodeHostDashboard
+      summary: Node OS resources and transport diagnostics
+      security: []
+      responses:
+        '200':
+          description: Interactive charts from the read-only Node OS report.
+          content:
+            text/html:
+              schema: { type: string }
+  /dashboard/vpn:
+    get:
+      tags: [System]
+      operationId: nodeVpnDashboard
+      summary: VPN tunnel, probe and capacity charts
+      security: []
+      responses:
+        '200':
+          description: Interactive charts from the read-only Node OS report.
+          content:
+            text/html:
+              schema: { type: string }
+  /observations.json:
+    get:
+      tags: [System]
+      operationId: nodeObservations
+      summary: Bounded aggregate host and VPN measurements
+      description: Each page holds up to 120 closed intervals. Page zero is the current UTC page. Missing samples are unknown. See docs/observability.md for the version one column order.
+      security: []
+      parameters:
+        - { name: step, in: query, schema: { type: integer, enum: [5,60,300,3600,86400], default: 5 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, maximum: 365, default: 0 } }
+      responses:
+        '200':
+          description: One versioned history page. Empty when unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  step: { type: integer }
+                  generation: { type: integer }
+                  points: { type: array, items: { type: array, items: { type: integer, nullable: true } } }
+        '400':
+          description: Unsupported step or page outside retention.
   /dashboard:
     get:
       tags: [System]
