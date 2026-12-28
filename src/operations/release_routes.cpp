@@ -21,7 +21,7 @@ constexpr size_t kHostPageCapacity = 512 * 1024;
 constexpr int64_t kHealthFreshMs = 60 * 1000;
 base::Mutex release_mutex;
 std::array<char, 1024> release_directory{};
-std::array<char,kMetricsTokenMaxBytes+1> observation_token{};
+std::array<char, kMetricsTokenMaxBytes + 1> observation_token{};
 std::array<char, kCapacity> snapshot{};
 std::array<codec::BoundedJsonToken, 8192> release_tokens{};
 size_t snapshot_length = 0;
@@ -299,11 +299,11 @@ bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory,
   cached_second = -1;
   return router.Add("GET", "/dashboard/host", HandleObservations) &&
          router.Add("GET", "/dashboard/vpn", HandleObservations) &&
-         router.Add("GET", "/observations.json", HandleObservations) &&
-         router.Add("GET", "/releases", HandlePage) && router.Add("GET", "/releasesz", HandleSnapshot) &&
-         router.Add("GET", "/releasesz/history", HandleSnapshot) && router.Add("GET", "/health", HandleHealth) &&
-         router.Add("GET", "/health.json", HandleHealth) && router.Add("GET", "/node.json", HandleNodeReport) &&
-         router.Add("GET", "/firewall", HandleFirewall) && router.Add("GET", "/firewall.json", HandleFirewall) &&
+         router.Add("GET", "/observations.json", HandleObservations) && router.Add("GET", "/releases", HandlePage) &&
+         router.Add("GET", "/releasesz", HandleSnapshot) && router.Add("GET", "/releasesz/history", HandleSnapshot) &&
+         router.Add("GET", "/health", HandleHealth) && router.Add("GET", "/health.json", HandleHealth) &&
+         router.Add("GET", "/node.json", HandleNodeReport) && router.Add("GET", "/firewall", HandleFirewall) &&
+         router.Add("GET", "/firewall.json", HandleFirewall) &&
          router.Add("GET", "/firewall-kernel.json", HandleFirewall) && router.Add("GET", "/cache", HandleCache) &&
          router.Add("GET", "/sandbox.json", HandleSandboxHost);
 }
