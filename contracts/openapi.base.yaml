@@ -524,7 +524,7 @@ paths:
       security: [{observationBearer: []}]
       parameters:
         - { name: step, in: query, schema: { type: integer, enum: [5,60,300,3600,86400], default: 5 } }
-        - { name: page, in: query, schema: { type: integer, minimum: 0, maximum: 216, default: 0 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, maximum: 72, default: 0 } }
       responses:
         '401': {description: Operator credentials required.}
         '200':

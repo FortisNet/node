@@ -38,7 +38,7 @@ const groups=[
  ['UDP',[[20,'Received datagrams'],[21,'Sent datagrams'],[22,'Input errors'],[23,'No listener'],[24,'Receive buffer errors'],[25,'Send buffer errors'],[26,'Checksum errors']]],
  ['TCP',[[37,'Received segments'],[38,'Sent segments'],[39,'Established sockets'],[15,'Retransmitted segments'],[16,'Failed opens'],[17,'Established resets'],[18,'Listen drops'],[19,'Listen overflows']]]];
 const stamp=t=>new Date(t*1000).toISOString().slice(0,19).replace('T',' '),fmt=n=>n==null?'—':n.toLocaleString('en',{maximumFractionDigits:2});
-const pages={5:13,60:49,300:217,3600:147,86400:32};
+const pages={5:13,60:49,300:73,3600:7,86400:2};
 let age=0,step=5,paused=false,request=0;
 function chart(grid,[key,title,unit=''],rows,color){
  const vals=rows.map(r=>key===-1?(r[49]>0&&r[50]!=null?100*r[50]/(3*r[49]):null):r[key]);

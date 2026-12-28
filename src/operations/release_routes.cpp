@@ -164,7 +164,11 @@ void HandleObservations(int client, const http::HttpRequest& request, bool head,
   for (const auto& level :
        std::array<std::array<uint64_t, 2>, 5>{{{5, 13}, {60, 49}, {300, 217}, {3600, 147}, {86400, 32}}})
     if (step == level[0]) count = level[1];
-  if (!valid || age >= count) {
+  // Keep the original on-disk slot moduli during rolling upgrades. Only
+  // page ages intersecting the 30-day history are valid for operators.
+  const auto width = step == 60 ? 60u : 120u;
+  constexpr uint64_t horizon = 30 * 86400;
+  if (!valid || age >= count || age > horizon / (step * width) + (horizon % (step * width) != 0)) {
     constexpr char invalid[] = R"({"error":"invalid_range"})";
     Reply(client, head, 400, "application/json", invalid, sizeof(invalid) - 1);
     return;
@@ -182,7 +186,25 @@ void HandleObservations(int client, const http::HttpRequest& request, bool head,
                               : release_directory.data();
   if (!ReadHostFile(name.c_str(), &data, kHostPageCapacity, directory) || !data.starts_with(prefix))
     data = prefix + "]}";
-  Reply(client, head, 200, "application/json", data.data(), data.size());
+  // Enforce expiry even when the recorder is stopped or still upgrading.
+  // The producer encodes flat integer/null rows in chronological order.
+  std::string result = prefix;
+  auto pos = prefix.size();
+  const auto wall = now > 0 ? static_cast<uint64_t>(now) : 0;
+  while (pos < data.size() && data[pos] == '[') {
+    const auto end = data.find(']', pos);
+    if (end == std::string::npos) break;
+    uint64_t stamp{};
+    const auto parsed = std::from_chars(data.data() + pos + 1, data.data() + end, stamp);
+    if (parsed.ec != std::errc{} || parsed.ptr == data.data() + end || *parsed.ptr != ',') break;
+    if (stamp <= wall && wall - stamp <= horizon && stamp / (step * width) == generation) {
+      if (result.size() > prefix.size()) result += ',';
+      result.append(data, pos, end - pos + 1);
+    }
+    pos = end + 2;
+  }
+  result += "]}";
+  Reply(client, head, 200, "application/json", result.data(), result.size());
 }
 
 void HandleHealth(int client, const http::HttpRequest& request, bool head, void*) {

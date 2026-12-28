@@ -38,12 +38,23 @@ def main():
                 status, _, body = request(port, path)
                 assert status == 200 and b'Probe loss' in body
                 assert request(port, path, 'HEAD')[2] == b''
-            for query in ['step=60&page=49','step=86400&page=32','step=6', 'page=13', 'step=300&page=217', 'step=..%2Fetc', 'page=-1']:
+            for query in ['step=60&page=49','step=300&page=73','step=3600&page=7','step=86400&page=2','step=86400&page=32','step=6', 'page=13', 'step=300&page=217', 'step=..%2Fetc', 'page=-1']:
                 assert request(port, '/observations.json?' + query)[0] == 400
             def read():
                 status, _, body = request(port, '/observations.json')
                 assert status == 200
                 return json.loads(body)
+            # Simulate a stopped or old recorder with expired rows still on disk.
+            today=int(time.time())//86400
+            for day in (today-32,today-2):
+                gen=day//120
+                stamps=[x*86400 for x in (today-32,today-2,today+1) if x//120==gen]
+                path=public / f'metrics-86400-{gen%32}.json'
+                doc=dict(version=1,step=86400,generation=gen,points=[[x,1] for x in stamps])
+                path.write_text(json.dumps(doc,separators=(',',':')))
+                status,_,payload=request(port,f'/observations.json?step=86400&page={today//120-gen}')
+                assert status==200
+                assert json.loads(payload)['points']==[[x,1] for x in stamps if x==(today-2)*86400]
             g = read()['generation']
             assert not read()['points']
             page(public, g - 13, True)
