@@ -494,8 +494,9 @@ paths:
       tags: [System]
       operationId: nodeHostDashboard
       summary: Node OS resources and transport diagnostics
-      security: []
+      security: [{observationBearer: []}]
       responses:
+        '401': {description: Operator credentials required.}
         '200':
           description: Interactive charts from the read-only Node OS report.
           content:
@@ -506,8 +507,9 @@ paths:
       tags: [System]
       operationId: nodeVpnDashboard
       summary: VPN tunnel, probe and capacity charts
-      security: []
+      security: [{observationBearer: []}]
       responses:
+        '401': {description: Operator credentials required.}
         '200':
           description: Interactive charts from the read-only Node OS report.
           content:
@@ -519,11 +521,12 @@ paths:
       operationId: nodeObservations
       summary: Bounded aggregate host and VPN measurements
       description: Each page holds up to 120 closed intervals. Page zero is the current UTC page. Missing samples are unknown. See docs/observability.md for the version one column order.
-      security: []
+      security: [{observationBearer: []}]
       parameters:
         - { name: step, in: query, schema: { type: integer, enum: [5,60,300,3600,86400], default: 5 } }
-        - { name: page, in: query, schema: { type: integer, minimum: 0, maximum: 365, default: 0 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, maximum: 216, default: 0 } }
       responses:
+        '401': {description: Operator credentials required.}
         '200':
           description: One versioned history page. Empty when unavailable.
           content:
@@ -2862,6 +2865,10 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
 components:
   securitySchemes:
+    observationBearer:
+      type: http
+      scheme: bearer
+      description: Operator metrics credential. Only use over authenticated TLS.
     deviceBearer:
       type: http
       scheme: bearer

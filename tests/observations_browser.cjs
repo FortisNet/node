@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 (async () => {
   const browser = await chromium.launch({channel:'chrome'});
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({extraHTTPHeaders:{Authorization:'Bearer observation-fixture'}});
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.setDefaultTimeout(4000);
@@ -12,6 +12,9 @@ const { chromium } = require('playwright');
       await page.waitForSelector('article');
       assert.equal(await page.getByRole('heading',{name:'Paid',exact:true}).count(),
         view==='vpn' && !process.argv[3] ? 1 : 0);
+      assert.equal(await page.getByRole('heading',{name:'Signed checkpoint age seconds',exact:true}).count(),
+        view==='vpn' && !process.argv[3] ? 1 : 0);
+      assert.equal(await page.getByRole('heading',{name:'CPU pressure 10s (bp)',exact:true}).count(),1);
       for(const width of [1280,375]){
         await page.setViewportSize({width,height:820});
         assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));

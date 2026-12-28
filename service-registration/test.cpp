@@ -116,8 +116,9 @@ int main(int argc, char** argv) {
     f = SampleHost(now);
     f.observation = std::to_string(now) + " " + std::to_string(now - now % 300 - 300) +
                     " 25 3 8 10 11 12 13 0 0 1 0 64 2 1 1 0 0 0 58 29 1 5 44 0 0 0 0";
-    std::ofstream(dir + "/register")
-        << Sign(sock, Compose(f, identity.did, epoch, now, 24));
+    f.observation += " 2430 311 275 290 0 32 0 0 20 20 29 0 0 0 0 0 3 60 8192 0 0 0";
+    assert(Compose(f, identity.did, epoch, now, 24).message.contains("hostMetrics"));
+    std::ofstream(dir + "/register") << Sign(sock, Compose(f, identity.did, epoch, now, 24));
     f.health.pop_back();
     f.health += R"(,"probeRttMs":21,"probeLost":0,"connectedClients":3})";
     assert(Compose(f, identity.did, epoch, now, 24).ready);

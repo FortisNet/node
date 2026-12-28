@@ -7,11 +7,14 @@ import sys
 import tempfile
 import time
 
-from operations_routes_test import request, start, stop
+from operations_routes_test import request as raw, start, stop
+
+def request(port, path, method="GET"):
+    return raw(port,path,method,headers={"Authorization":"Bearer observation-fixture"})
 
 
 def page(directory, generation, active):
-    row = [int(time.time()) // 5 * 5 - 5] + [None] * 58
+    row = [int(time.time()) // 5 * 5 - 5] + [None] * 119
     row[1], row[28], row[29], row[43] = 14, int(active), 0 if active else None, int(active)
     row[44], row[45] = (1, 2) if active else (None, None)
     doc = dict(version=1, step=5, generation=generation, points=[row])
@@ -25,13 +28,17 @@ def main():
         public = root / "public"
         public.mkdir()
         proc, port = start(sys.argv[1], root / "kv", {
-            "FORTIS_RELEASE_STATUS_DIR": str(public), "FORTIS_NATIVE_ADDRESS_CANARY": "0"})
+            "METRICS_TOKEN":"observation-fixture","FORTIS_RELEASE_STATUS_DIR": str(public), "FORTIS_NATIVE_ADDRESS_CANARY": "0"})
         try:
+            for path in ('/dashboard/host','/dashboard/vpn','/observations.json','/observations.json?step=5&token=observation-fixture'):
+                for method in ('GET','HEAD'):
+                    assert raw(port,path,method)[0]==401
+                    assert raw(port,path,method,headers={'Authorization':'Bearer bad','X-Real-IP':'127.0.0.1'})[0]==401
             for path in ('/dashboard/host', '/dashboard/vpn'):
                 status, _, body = request(port, path)
                 assert status == 200 and b'Probe loss' in body
                 assert request(port, path, 'HEAD')[2] == b''
-            for query in ['step=6', 'page=13', 'step=300&page=217', 'step=..%2Fetc', 'page=-1']:
+            for query in ['step=60&page=49','step=86400&page=32','step=6', 'page=13', 'step=300&page=217', 'step=..%2Fetc', 'page=-1']:
                 assert request(port, '/observations.json?' + query)[0] == 400
             def read():
                 status, _, body = request(port, '/observations.json')

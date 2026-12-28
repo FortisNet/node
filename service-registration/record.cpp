@@ -7,6 +7,7 @@
 
 #include "bounded_json.h"
 #include "registration.h"
+#include "observation_limits.h"
 
 namespace registration {
 namespace {
@@ -167,13 +168,12 @@ static string Observation(const string& text, int64_t now) {
   std::istringstream input(text);
   int64_t tick = 0;
   if (!(input >> tick) || tick > now || tick <= now - 20) return {};
-  constexpr int64_t max = 1000000000000LL;
-  constexpr int64_t bounds[] = {10000000000LL, 100, 100, 100, max, max, max, max, max, max, max, max, 8192, 8192,
-                                255,           255, 255, 255, 255, 68,  68,  204, 500, 100, max, max, max,  max};
+  constexpr auto& bounds = observation_limits;
   string result;
   std::array<int64_t, std::size(bounds)> fields{};
   size_t index = 0;
   for (auto bound : bounds) {
+    if (index == 28 && (input >> std::ws).eof()) break;
     int64_t v = 0;
     if (!(input >> v) || v < -1 || v > bound) return {};
     fields[index++] = v;
@@ -185,6 +185,7 @@ static string Observation(const string& text, int64_t now) {
   if (input >> extra) return {};
   // Match the directory's cross-field checks. A broken optional report
   // must not invalidate the independently measured service registration.
+  if (index > 28 && (fields[30] > fields[31] || fields[31] > fields[19] * 5 || fields[32] > fields[19] * 5)) return {};
   const auto bursts = fields[20], misses = fields[21];
   if (fields[19] < 1 || bursts > fields[19] || ((bursts == -1) != (misses == -1)) ||
       (bursts >= 0 && misses > 3 * bursts))
@@ -192,8 +193,7 @@ static string Observation(const string& text, int64_t now) {
   return ",\"hostMetrics\":[" + result + "]";
 }
 
-Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now,
-               std::optional<int> cpu) {
+Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now, std::optional<int> cpu) {
   Object conf(f.config, 4);
   auto id = conf.Text("id"), city = conf.Text("city"),
        region = conf.Text("region"), country = conf.Text("country");
