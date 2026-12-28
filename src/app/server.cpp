@@ -401,7 +401,7 @@ int Application::Run(int argc, char** argv) {
   operations_context.landing_counts = operations::LandingCountsFromCapabilities(
       network_registry, landing_capabilities, landing_networks);
   if (!RegisterOperationsRoutes(router, &operations_context) ||
-      !operations::RegisterReleaseRoutes(router, config.release_status_dir) ||
+      !operations::RegisterReleaseRoutes(router, config.release_status_dir, config.metrics_token) ||
       (operations_context.services.prices && !operations::RegisterTokenPricesRoutes(router, planes.price_kv)))
     return fail("Failed to register the operations routes");
   if (!hooks.RegisterOperationsRoutes(router, planes)) return fail(nullptr);

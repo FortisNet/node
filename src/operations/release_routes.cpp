@@ -1,4 +1,5 @@
 #include "release_routes.h"
+#include "metrics_auth.h"
 #include "bounded_json.h"
 #include "file_descriptor.h"
 #include "query_string.h"
@@ -20,6 +21,7 @@ constexpr size_t kHostPageCapacity = 512 * 1024;
 constexpr int64_t kHealthFreshMs = 60 * 1000;
 base::Mutex release_mutex;
 std::array<char, 1024> release_directory{};
+std::array<char, kMetricsTokenMaxBytes + 1> observation_token{};
 std::array<char, kCapacity> snapshot{};
 std::array<codec::BoundedJsonToken, 8192> release_tokens{};
 size_t snapshot_length = 0;
@@ -116,9 +118,9 @@ void HandleSnapshot(int client, const http::HttpRequest& request, bool head, voi
 }
 /** One regular file of the status directory, at most `limit` bytes. The
  * directory is fixed at registration, before any worker runs. */
-bool ReadHostFile(const char* name, std::string* out, size_t limit) {
+bool ReadHostFile(const char* name, std::string* out, size_t limit, const char* directory = release_directory.data()) {
   char path[1200];
-  const int length = std::snprintf(path, sizeof(path), "%s/%s", release_directory.data(), name);
+  const int length = std::snprintf(path, sizeof(path), "%s/%s", directory, name);
   if (length <= 0 || static_cast<size_t>(length) >= sizeof(path)) return false;
   base::FileDescriptor file(::open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
   struct stat info {};
@@ -135,6 +137,76 @@ bool ReadHostFile(const char* name, std::string* out, size_t limit) {
   }
   return true;
 }
+// Select a fixed file from the read-only OS mount. The URL never supplies
+// path components. Generation checks prevent old ring pages looking fresh.
+void HandleObservations(int client, const http::HttpRequest& request, bool head, void*) {
+  // Protect the data and both HTML routes with the existing metrics
+  // policy. Never accept query parameters, forwarding headers or cookies.
+  if (!MatchesMetricsBearer(request.authorization, observation_token.data())) {
+    auto denied = http::JsonResponse(401, "Unauthorized", R"({"error":"UNAUTHORIZED"})");
+    std::snprintf(denied.www_authenticate, sizeof(denied.www_authenticate), "Bearer realm=\"fortis-metrics\"");
+    WriteHttpResponse(client, denied, head);
+    return;
+  }
+  if (std::strcmp(request.path, "/observations.json") != 0) {
+    static constexpr char page[] =
+#include "observations_page.inc"
+        ;
+    Reply(client, head, 200, "text/html; charset=utf-8", page, sizeof(page) - 1);
+    return;
+  }
+  const auto query = http::query_string::Query::FromTarget(request.raw_target ? request.raw_target : request.path);
+  http::query_string::Component field;
+  uint64_t step = 5, age = 0;
+  const bool valid = query.Valid() && (!query.First("step", &field) || field.Unsigned(86400, &step)) &&
+                     (!query.First("page", &field) || field.Unsigned(365, &age));
+  uint64_t count = 0;
+  for (const auto& level :
+       std::array<std::array<uint64_t, 2>, 5>{{{5, 13}, {60, 49}, {300, 217}, {3600, 147}, {86400, 32}}})
+    if (step == level[0]) count = level[1];
+  // Keep the original on-disk slot moduli during rolling upgrades. Only
+  // page ages intersecting the 30-day history are valid for operators.
+  const auto width = step == 60 ? 60u : 120u;
+  constexpr uint64_t horizon = 30 * 86400;
+  if (!valid || age >= count || age > horizon / (step * width) + (horizon % (step * width) != 0)) {
+    constexpr char invalid[] = R"({"error":"invalid_range"})";
+    Reply(client, head, 400, "application/json", invalid, sizeof(invalid) - 1);
+    return;
+  }
+  const auto now = time(nullptr);
+  const auto current = now > 0 ? static_cast<uint64_t>(now) / ((step == 60 ? 60 : 120) * step) : 0;
+  const auto generation = current >= age ? current - age : 0;
+  auto name = "metrics-" + std::to_string(step) + "-" + std::to_string(generation % count) + ".json";
+  std::string data;
+  const auto prefix = "{\"version\":1,\"step\":" + std::to_string(step) +
+                      ",\"generation\":" + std::to_string(generation) + ",\"points\":[";
+  // Managed images mount the memory ring separately from persistent pages.
+  const auto* directory = step == 5 && std::string_view(release_directory.data()) == "/deployment"
+                              ? "/observations"
+                              : release_directory.data();
+  if (!ReadHostFile(name.c_str(), &data, kHostPageCapacity, directory) || !data.starts_with(prefix))
+    data = prefix + "]}";
+  // Enforce expiry even when the recorder is stopped or still upgrading.
+  // The producer encodes flat integer/null rows in chronological order.
+  std::string result = prefix;
+  auto pos = prefix.size();
+  const auto wall = now > 0 ? static_cast<uint64_t>(now) : 0;
+  while (pos < data.size() && data[pos] == '[') {
+    const auto end = data.find(']', pos);
+    if (end == std::string::npos) break;
+    uint64_t stamp{};
+    const auto parsed = std::from_chars(data.data() + pos + 1, data.data() + end, stamp);
+    if (parsed.ec != std::errc{} || parsed.ptr == data.data() + end || *parsed.ptr != ',') break;
+    if (stamp <= wall && wall - stamp <= horizon && stamp / (step * width) == generation) {
+      if (result.size() > prefix.size()) result += ',';
+      result.append(data, pos, end - pos + 1);
+    }
+    pos = end + 2;
+  }
+  result += "]}";
+  Reply(client, head, 200, "application/json", result.data(), result.size());
+}
+
 void HandleHealth(int client, const http::HttpRequest& request, bool head, void*) {
   const bool json = std::strcmp(request.path, "/health.json") == 0;
   std::string body;
@@ -215,17 +287,23 @@ int HostHealthStatus() {
   const int64_t now_ms = static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
   return status == 200 && now_ms >= written && now_ms - written <= kHealthFreshMs ? 200 : 503;
 }
-bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory) {
+bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory, const char* metrics_token) {
+  observation_token.fill(0);
+  if (metrics_token && std::strlen(metrics_token) <= kMetricsTokenMaxBytes)
+    std::memcpy(observation_token.data(), metrics_token, std::strlen(metrics_token));
   if (directory.empty() || directory.front() != '/' || directory.find('\0') != std::string_view::npos ||
       directory.size() >= release_directory.size())
     return false;
   std::memcpy(release_directory.data(), directory.data(), directory.size());
   release_directory[directory.size()] = '\0';
   cached_second = -1;
-  return router.Add("GET", "/releases", HandlePage) && router.Add("GET", "/releasesz", HandleSnapshot) &&
-         router.Add("GET", "/releasesz/history", HandleSnapshot) && router.Add("GET", "/health", HandleHealth) &&
-         router.Add("GET", "/health.json", HandleHealth) && router.Add("GET", "/node.json", HandleNodeReport) &&
-         router.Add("GET", "/firewall", HandleFirewall) && router.Add("GET", "/firewall.json", HandleFirewall) &&
+  return router.Add("GET", "/dashboard/host", HandleObservations) &&
+         router.Add("GET", "/dashboard/vpn", HandleObservations) &&
+         router.Add("GET", "/observations.json", HandleObservations) && router.Add("GET", "/releases", HandlePage) &&
+         router.Add("GET", "/releasesz", HandleSnapshot) && router.Add("GET", "/releasesz/history", HandleSnapshot) &&
+         router.Add("GET", "/health", HandleHealth) && router.Add("GET", "/health.json", HandleHealth) &&
+         router.Add("GET", "/node.json", HandleNodeReport) && router.Add("GET", "/firewall", HandleFirewall) &&
+         router.Add("GET", "/firewall.json", HandleFirewall) &&
          router.Add("GET", "/firewall-kernel.json", HandleFirewall) && router.Add("GET", "/cache", HandleCache) &&
          router.Add("GET", "/sandbox.json", HandleSandboxHost);
 }

@@ -51,3 +51,5 @@ credentials, provider data, or a host helper. For example, sandbox
 execution depends on the configured Linux broker. Production enrollment
 also depends on the deployed platform policy and client validation.
 [Open network and production work](../TODO.md)
+
+- [Host and VPN charts, public observations API and examples](observability.md)

@@ -78,6 +78,7 @@ Facts Sample() {
   f.health = Trusted("/run/fortiswire-health.json", 512);
   std::ifstream("/proc/sys/kernel/osrelease") >> f.kernel;
   f.hardware = Capacity();
+  f.observation = Trusted("/run/fortis-observation", 512);
   return f;
 }
 }  // namespace registration

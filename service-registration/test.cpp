@@ -28,6 +28,17 @@ int main(int argc, char** argv) {
          !Load({}, t) && !Load(t, t));
   string did = "did:fortis:pq2:" + string(128, 'a'), epoch(32, 'a');
   auto f = SampleHost(100);
+  auto observed = SampleHost(905);
+  observed.observation = "900 600 25 3 8 10 11 12 13 0 0 1 0 64 2 1 1 0 0 0 58 29 1 5 44 0 0 0 0";
+  assert(Compose(observed, did, epoch, 905, 24).message.contains("hostMetrics"));
+  for (const auto& invalid :
+       {observed.observation + " 1", string("900 600 25 3 8 10 11 12 13 0 0 1 0 64 2 1 1 0 0 0 58 1 4 5 44 0 0 0 0"),
+        string("900 600"), string("800") + observed.observation.substr(3)}) {
+    auto bad = observed;
+    bad.observation = invalid;
+    auto report = Compose(bad, did, epoch, 905, 24);
+    assert(report.ready && !report.message.contains("hostMetrics"));
+  }
   auto tokenHost = f;
   tokenHost.gateway.replace(0, 9, "token-exit");
   assert(Compose(tokenHost, did, epoch, 100, 24).ready);
@@ -103,8 +114,11 @@ int main(int argc, char** argv) {
                identity.bundle.size());
     auto now = std::time(nullptr);
     f = SampleHost(now);
-    std::ofstream(dir + "/register")
-        << Sign(sock, Compose(f, identity.did, epoch, now, 24));
+    f.observation = std::to_string(now) + " " + std::to_string(now - now % 300 - 300) +
+                    " 25 3 8 10 11 12 13 0 0 1 0 64 2 1 1 0 0 0 58 29 1 5 44 0 0 0 0";
+    f.observation += " 2430 311 275 290 0 32 0 0 20 20 29 0 0 0 0 0 3 60 8192 0 0 0";
+    assert(Compose(f, identity.did, epoch, now, 24).message.contains("hostMetrics"));
+    std::ofstream(dir + "/register") << Sign(sock, Compose(f, identity.did, epoch, now, 24));
     f.health.pop_back();
     f.health += R"(,"probeRttMs":21,"probeLost":0,"connectedClients":3})";
     assert(Compose(f, identity.did, epoch, now, 24).ready);

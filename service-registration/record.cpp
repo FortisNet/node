@@ -7,6 +7,7 @@
 
 #include "bounded_json.h"
 #include "registration.h"
+#include "observation_limits.h"
 
 namespace registration {
 namespace {
@@ -161,8 +162,38 @@ std::optional<int> Load(Times a, Times b) {
   if (idle > total) return {};
   return static_cast<int>(100.0 * (total - idle) / total + 0.5);
 }
-Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now,
-               std::optional<int> cpu) {
+// These fields are optional. A broken metrics producer must not suppress
+// a valid registration or make a stale sample appear current.
+static string Observation(const string& text, int64_t now) {
+  std::istringstream input(text);
+  int64_t tick = 0;
+  if (!(input >> tick) || tick > now || tick <= now - 20) return {};
+  constexpr auto& bounds = observation_limits;
+  string result;
+  std::array<int64_t, std::size(bounds)> fields{};
+  size_t index = 0;
+  for (auto bound : bounds) {
+    if (index == 28 && (input >> std::ws).eof()) break;
+    int64_t v = 0;
+    if (!(input >> v) || v < -1 || v > bound) return {};
+    fields[index++] = v;
+    if (result.empty() && v != now - now % 300 - 300) return {};
+    if (!result.empty()) result += ',';
+    result += std::to_string(v);
+  }
+  string extra;
+  if (input >> extra) return {};
+  // Match the directory's cross-field checks. A broken optional report
+  // must not invalidate the independently measured service registration.
+  if (index > 28 && (fields[30] > fields[31] || fields[31] > fields[19] * 5 || fields[32] > fields[19] * 5)) return {};
+  const auto bursts = fields[20], misses = fields[21];
+  if (fields[19] < 1 || bursts > fields[19] || ((bursts == -1) != (misses == -1)) ||
+      (bursts >= 0 && misses > 3 * bursts))
+    return {};
+  return ",\"hostMetrics\":[" + result + "]";
+}
+
+Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now, std::optional<int> cpu) {
   Object conf(f.config, 4);
   auto id = conf.Text("id"), city = conf.Text("city"),
        region = conf.Text("region"), country = conf.Text("country");
@@ -216,8 +247,9 @@ Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now,
   if (health.latency)
     out << R"(,"probeRttMs":)" << health.latency << R"(,"probeLost":)"
         << health.lost;
-  if (health.connected >= 0)
-    out << R"(,"connectedClients":)" << health.connected;
+  if (health.connected >= 0) out << R"(,"connectedClients":)" << health.connected;
+  auto extra = Observation(f.observation, now);
+  if (out.view().size() + extra.size() + 2 <= 2048) out << extra;
   out << "}}";
   Require(out.view().size() <= 2048);
   return {out.str(), health.checked != 0};

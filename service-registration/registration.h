@@ -20,6 +20,7 @@ struct Facts {
   string config, image, manifest, gateway, kernel, health;
   Hardware hardware;
   bool driver = false;
+  string observation{};
 };
 struct Times {
   uint64_t total = 0, idle = 0;

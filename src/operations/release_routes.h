@@ -11,7 +11,7 @@ namespace fortis::operations {
  * Missing metadata reports unmanaged; corruption/unreadable snapshots return
  * a fixed 503 without paths or contents. Guest builds need no host facilities.
  */
-bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory);
+bool RegisterReleaseRoutes(http::HttpRouter& router, std::string_view directory, const char* metrics_token = nullptr);
 
 /** The host's own pages. The host orchestrator, not this node, is the author
  * of what the address `/` and `/health` show: it writes finished files into

@@ -1504,6 +1504,7 @@ test-current-contracts: test-prereqs
 	python3 tests/operations_routes_test.py build/fortis_node_operations_test
 	python3 tests/release_routes_test.py build/fortis_node_operations_test
 	python3 tests/firewall_routes_test.py build/fortis_node_operations_test
+	python3 tests/observations_routes_test.py build/fortis_node_operations_test
 	python3 tests/statusz_route_test.py build/fortis_node_operations_test
 	python3 tests/data_backup_test.py
 	python3 tests/peer_history_test.py

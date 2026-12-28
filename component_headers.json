@@ -228,6 +228,7 @@
         "operations/telemetry_aggregate.h",
         "operations/node_home.inc",
         "operations/node_assets.inc",
+        "operations/observations_page.inc",
         "operations/release_page.inc"
       ]
     },

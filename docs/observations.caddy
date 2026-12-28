@@ -1,0 +1,23 @@
+# Optional separate operator listener. Bind only on loopback, then use a
+# private SSH tunnel or a single-user workstation. Never import this into
+# the public website. Both the password hash and upstream are mandatory.
+http://localhost:9191 {
+    bind 127.0.0.1
+    @reports {
+        path /dashboard/host /dashboard/vpn /observations.json
+        method GET HEAD
+    }
+    handle @reports {
+        basic_auth {
+            operator {$OPERATOR_PASSWORD_HASH}
+        }
+        header Cache-Control "private, no-store"
+        header X-Frame-Options DENY
+        reverse_proxy https://{$NODE_HOST} {
+            header_up Host {$NODE_HOST}
+            header_up Authorization "Bearer {env.METRICS_TOKEN}"
+            header_up -Cookie
+        }
+    }
+    respond 404
+}
