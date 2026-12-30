@@ -69,3 +69,17 @@ All indices are zero based. Values are integers or null. Never coerce null to ze
 The HTTP process selects an allowlisted file from the read-only release status mount. It never opens the gateway registry. Root-owned reports are trusted inputs. No client addresses, certificate identifiers, destinations or payloads are returned. Keep responses private. A single tunnel can be visible at this resolution.
 
 Run `python3 -B tests/observations_routes_test.py build/fortis_node` after building. Set `OBS_BROWSER=1` with Chrome and Playwright available for keyboard, mobile, desktop and enabled/disabled checks. An optional second argument is an offline directory of recent Node OS pages. See [signed registration](../service-registration/README.md) for the smaller fleet export.
+
+## Recorder health
+
+Expand **Recorder health** on either private dashboard. The same bearer protects `/observations.json?health=1`. The fixed, read-only runtime file is limited to 2 KiB. Version 0 means no report is available, as during an upgrade. Version 1 is a process snapshot refreshed roughly once a minute. The dashboard warns when the report differs from browser time by more than two minutes. Verify both clocks before investigating a gap.
+
+For example, 98 samples and two missed ticks show 98% coverage. This describes sampling since process start, including any gap carried from the previous checkpoint. A pending count of three just after midnight means three tiers have a closed row awaiting storage. If the next snapshot shows zero pending, three successful retries and zero discarded, those writes recovered. A discarded row requires a gap investigation. Approximate page write volume extrapolates successful persistent page commits since startup. It excludes checkpoints, trimming, incident files, the journal and physical write amplification. The size gauge counts logical page, capture and checkpoint bytes. It includes volatile pages. The oldest and newest times describe five-minute history alone.
+
+If time is unstable the recorder suspends history changes. Check the host clock and NTP before trusting the age of the newest row. Never copy these diagnostics onto the public network site.
+
+## Reading the clock status
+
+With a steady clock and a previously synchronized baseline in this boot, **Recording using elapsed time** means signed intervals continue and the recorder defers destructive retention. **Uncertain clock** means the recorder cannot assign safe UTC timestamps. It isolates host readings in a temporary one-day ring. The isolated sample counter counts ticks since process start, including ticks whose history has since rotated. They do not enter signed or public data. Expiry can remain paused for a day after time has recovered.
+
+After an interruption, retry, discard, failure and correction counters can include restored values. Coverage is local to the recording process. On a six-minute service restart expect gaps in the underlying samples. A current signed interval can resume at the next full five-minute boundary. Never reset a clock merely to clear an alert.

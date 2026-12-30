@@ -157,6 +157,16 @@ void HandleObservations(int client, const http::HttpRequest& request, bool head,
   }
   const auto query = http::query_string::Query::FromTarget(request.raw_target ? request.raw_target : request.path);
   http::query_string::Component field;
+  // Recorder health lives in volatile storage. Never use a query value
+  // as a filename, or fall back to a public health route on an old image.
+  if (query.Valid() && query.First("health", &field)) {
+    const auto* runtime =
+        std::string_view(release_directory.data()) == "/deployment" ? "/observations" : release_directory.data();
+    std::string health;
+    if (!ReadHostFile("recorder-health.json", &health, 2048, runtime)) health = R"({"version":0})";
+    Reply(client, head, 200, "application/json", health.data(), health.size());
+    return;
+  }
   uint64_t step = 5, age = 0;
   const bool valid = query.Valid() && (!query.First("step", &field) || field.Unsigned(86400, &step)) &&
                      (!query.First("page", &field) || field.Unsigned(365, &age));

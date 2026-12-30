@@ -30,7 +30,7 @@ def main():
         proc, port = start(sys.argv[1], root / "kv", {
             "METRICS_TOKEN":"observation-fixture","FORTIS_RELEASE_STATUS_DIR": str(public), "FORTIS_NATIVE_ADDRESS_CANARY": "0"})
         try:
-            for path in ('/dashboard/host','/dashboard/vpn','/observations.json','/observations.json?step=5&token=observation-fixture'):
+            for path in ('/dashboard/host','/dashboard/vpn','/observations.json','/observations.json?health=1','/observations.json?step=5&token=observation-fixture'):
                 for method in ('GET','HEAD'):
                     assert raw(port,path,method)[0]==401
                     assert raw(port,path,method,headers={'Authorization':'Bearer bad','X-Real-IP':'127.0.0.1'})[0]==401
@@ -38,6 +38,13 @@ def main():
                 status, _, body = request(port, path)
                 assert status == 200 and b'Probe loss' in body
                 assert request(port, path, 'HEAD')[2] == b''
+            health='/observations.json?health=1'
+            assert json.loads(request(port,health)[2])==dict(version=0)
+            fixture=dict(version=1,time=int(time.time()),trusted=0,holdover=1,isolated=4,expiryPaused=1,corrections=0,bytes=500000,budget=50000000,
+                         pages=3,oldest=0,newest=0,missing=2,samples=98,errors=1,retried=1,pending=0,
+                         discarded=0,recovered=0,dailyPageBytes=-1)
+            (public/'recorder-health.json').write_text(json.dumps(fixture))
+            assert json.loads(request(port,health)[2])==fixture
             for query in ['step=60&page=49','step=300&page=73','step=3600&page=7','step=86400&page=2','step=86400&page=32','step=6', 'page=13', 'step=300&page=217', 'step=..%2Fetc', 'page=-1']:
                 assert request(port, '/observations.json?' + query)[0] == 400
             def read():
