@@ -200,6 +200,6 @@ individual receipt, address, credential or raw input file in this extension.
 
 ## Native VPN transport and service registration
 
-The signed service name remains `FortisWire`. It identifies the VPN service. It cannot attest to a particular DTLS version. The Node registration agent never accepts a VPN handshake and has no reason to load wolfSSL. Keep the gateway certificate, retry state, session keys and packet processing in the dedicated gateway and its driver.
+The signed service name remains `FortisWire`. It identifies the VPN service. It cannot attest to a particular DTLS version. The Node registration agent never accepts a VPN handshake and does not link the VPN transport. Keep the gateway certificate, retry state, session keys and packet processing in the dedicated gateway and its driver.
 
 For a DTLS 1.3 rollout, check the installed gateway with `doas fortis vpn protocol` on an updated Node OS controller and verify a managed connection with a matching client before enabling discovery. A healthy registration alone does not establish transport compatibility. Do not infer DTLS support from the Node version or advertise a protocol switch based only on the registration agent build.
