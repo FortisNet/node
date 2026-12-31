@@ -203,3 +203,21 @@ individual receipt, address, credential or raw input file in this extension.
 The signed service name remains `FortisWire`. It identifies the VPN service. It cannot attest to a particular DTLS version. The Node registration agent never accepts a VPN handshake and does not link the VPN transport. Keep the gateway certificate, retry state, session keys and packet processing in the dedicated gateway and its driver.
 
 For a DTLS 1.3 rollout, check the installed gateway with `doas fortis vpn protocol` on an updated Node OS controller and verify a managed connection with a matching client before enabling discovery. A healthy registration alone does not establish transport compatibility. Do not infer DTLS support from the Node version or advertise a protocol switch based only on the registration agent build.
+
+### Checking the same enrollment after a reboot
+
+A reboot can change the time in the signed machine statement. Comparing two
+complete identity files byte for byte would reject that normal change.
+
+The issuer can run `fortis-proof verify-reboot DID`. Feed standard input two
+frames in order, the approved public identity and the current public identity.
+Each frame is a two-byte big-endian length followed by the decoded bytes.
+Exit status zero requires the same root manifest, the expected DID, two valid
+machine statements for the same machine and key, and all three unchanged
+runtime keys. Extra bytes or truncated frames fail. This comparison does not
+establish initial trust or prove the gateway is online. The caller still checks
+the approval fingerprint and the separate VPN public key.
+
+For example, after a power cycle the same machine can present a freshly
+signed timestamp. A replacement machine at the same address needs operator
+review. Never substitute the replacement's record for the approved frame.
