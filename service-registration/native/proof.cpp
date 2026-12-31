@@ -1,4 +1,5 @@
 #include <fortisauth/auth.hpp>
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <iostream>
@@ -21,6 +22,25 @@ View Next(View& input) {
   const auto result = input.first(n);
   input = input.subspan(n);
   return result;
+}
+
+// A new boot produces a new signed time. Only that evidence may change.
+// Never substitute a different machine, root manifest or runtime public key.
+void VerifyReboot(View input, std::string_view did) {
+  auto approved = Next(input);
+  auto current = Next(input);
+  Check(input.empty());
+  const auto manifest = Next(approved);
+  Check(std::ranges::equal(manifest, Next(current)));
+  const auto roots = ParseManifest(manifest);
+  Check(roots && DidOf(manifest) == did);
+  const auto before = VerifyStatement(Next(approved), roots->update_root, did);
+  const auto after = VerifyStatement(Next(current), roots->update_root, did);
+  Check(before && after && before->machine == after->machine &&
+        before->machine_public_key == after->machine_public_key);
+  for (unsigned i = 0; i < 3; ++i)
+    Check(std::ranges::equal(Next(approved), Next(current)));
+  Check(approved.empty() && current.empty());
 }
 
 void VerifyRecord(View input, std::string_view did,
@@ -57,6 +77,13 @@ void VerifyRecord(View input, std::string_view did,
 
 int main(int argc, char** argv) try {
   using namespace fortis::keys;
+  if (argc == 3 && std::string_view(argv[1]) == "verify-reboot") {
+    std::array<uint8_t, 30005> pair{};
+    std::cin.read(reinterpret_cast<char*>(pair.data()), pair.size());
+    Check(std::cin.eof() && std::cin.gcount() > 0);
+    VerifyReboot(View(pair.data(), static_cast<size_t>(std::cin.gcount())), argv[2]);
+    return 0;
+  }
   Check(argc == 4 && std::string_view(argv[1]) == "verify");
   std::array<uint8_t, 24577> buffer{};
   std::cin.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
