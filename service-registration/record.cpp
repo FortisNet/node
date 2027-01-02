@@ -252,6 +252,11 @@ Report Compose(const Facts& f, string_view did, string_view epoch, int64_t now, 
   if (out.view().size() + extra.size() + 2 <= 2048) out << extra;
   out << "}}";
   Require(out.view().size() <= 2048);
-  return {out.str(), health.checked != 0};
+  // Signing and publishing an older sample does not make it newer. Aim
+  // to refresh before age 16, leaving four seconds for network latency.
+  // Limit a stalled producer to one attempt every five seconds.
+  const int age = health.checked ? static_cast<int>(now - health.checked) : 0;
+  const int refresh = age <= 6 ? 10 : age >= 11 ? 5 : 16 - age;
+  return {out.str(), health.checked != 0, refresh};
 }
 }  // namespace registration

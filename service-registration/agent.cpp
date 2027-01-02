@@ -16,7 +16,7 @@ class Agent {
   bool advertised = false;
 
  public:
-  string Tick() {
+  string Tick(int& interval) {
     string line;
     std::getline(std::ifstream("/proc/stat"), line);
     auto current = Cpu(line);
@@ -32,6 +32,7 @@ class Agent {
       epoch = Exchange({});
       report = Compose(facts, did, epoch, std::time(nullptr), load);
     }
+    interval = report.refreshSeconds;
     auto payload = Sign(socketPath, report);
     if (report.ready) advertised = true;
     auto code = Exchange(payload);
@@ -60,12 +61,13 @@ int main(int argc, char** argv) try {
   Agent agent;
   string previous;
   for (;;) {
-    auto next = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    const auto start = std::chrono::steady_clock::now();
+    int interval = 10;
     string status;
     // Init restarts the service if keyd or the network stops responding.
     alarm(15);
     try {
-      status = agent.Tick();
+      status = agent.Tick(interval);
     } catch (const std::exception& e) {
       status = e.what();
     }
@@ -74,7 +76,7 @@ int main(int argc, char** argv) try {
       std::cerr << "registration: " << status << '\n';
       previous = status;
     }
-    std::this_thread::sleep_until(next);
+    std::this_thread::sleep_until(start + std::chrono::seconds(interval));
   }
 } catch (const std::exception& e) {
   std::cerr << e.what() << '\n';
