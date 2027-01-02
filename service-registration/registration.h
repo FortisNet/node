@@ -28,6 +28,8 @@ struct Times {
 struct Report {
   string message;
   bool ready;
+  // Scheduling metadata only. It never changes the signed timestamp.
+  int refreshSeconds = 10;
 };
 struct Identity {
   string did;

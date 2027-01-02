@@ -91,7 +91,7 @@ accepted healthy report. The account service still controls device access.
 ## Wire contract
 
 GET /api/nodes returns a per-process random 128-bit X-Fortis-Directory-Epoch
-in lower-case hex. The C++23 agent requests only this value with X-Fortis-Challenge set to 1. Cache it until a 403. Every ten seconds the agent submits
+in lower-case hex. The C++23 agent requests only this value with X-Fortis-Challenge set to 1. Cache it until a 403. Every five to ten seconds the agent submits
 a compact JSON envelope to https://vpn.fortisnet.io/api/nodes/register
 with Content-Type application/vnd.fortis.service+json. The body limit is
 10,240 bytes. The canonical record uses the field order in [record.cpp](record.cpp),
@@ -221,3 +221,12 @@ the approval fingerprint and the separate VPN public key.
 For example, after a power cycle the same machine can present a freshly
 signed timestamp. A replacement machine at the same address needs operator
 review. Never substitute the replacement's record for the approved frame.
+
+
+### Renewal timing for a delayed gateway sample
+
+The gateway records when it last proved readiness. The agent signs that time unchanged. Network delay, signing time and the gateway check cycle mean the reading may already be several seconds old at publication.
+
+The next report is scheduled from the start of the current attempt. For health age A in seconds, wait between 5 and 10 seconds, aiming for age 16. A reading aged 3 seconds keeps the normal 10-second cadence. At age 9 the interval is 7 seconds. At age 12 it is 5 seconds. A missing or expired check stays unready and uses the normal interval. This scheduling value is local and never changes the wire format.
+
+The directory expires readiness at age 20 even if the agent is still alive. Repeated or delayed delivery cannot extend the proof. The agent can submit up to twice as often during a stall. Check signing CPU and registration throughput before a wide rollout. The registration test exercises ages 1 through 20. Running nodes need the rebuilt agent through the normal Node OS package process.

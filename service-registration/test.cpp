@@ -42,6 +42,14 @@ int main(int argc, char** argv) {
   auto tokenHost = f;
   tokenHost.gateway.replace(0, 9, "token-exit");
   assert(Compose(tokenHost, did, epoch, 100, 24).ready);
+  // SampleHost(100) was checked at 99. A late reading must trigger a
+  // faster recheck, never an extension of the signed readiness deadline.
+  for (int age = 1; age <= 20; ++age) {
+    const auto report = Compose(f, did, epoch, 99 + age, 24);
+    assert(report.ready == (age < 20));
+    const int expected = age <= 6 || age >= 20 ? 10 : age >= 11 ? 5 : 16 - age;
+    assert(report.refreshSeconds == expected);
+  }
   assert(Compose(f, did, epoch, 100, 24).ready &&
          !Compose(f, did, epoch, 119, 24).ready);
   for (int i = 0; i < 6; ++i) {
